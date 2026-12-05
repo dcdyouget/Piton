@@ -16,7 +16,7 @@ Piton 基于 Zeron，定位仍是本地优先的 coding agent 工作台与多设
 
 | 项目 | 首期要求 |
 | --- | --- |
-| 名称 | 应用显示为 Piton，保留上游许可证、版权及来源说明 |
+| 名称与隔离 | 软件中的产品名称统一为 Piton；所有由应用创建的自身路径和运行身份使用独立 Piton 命名空间，与 Zeron 数据完全分开；保留上游许可证、版权及来源说明 |
 | 本地使用 | 保留原版无需登录的本地流程，不额外设计一个“本地模式”入口 |
 | 网络入口 | 设置中叫 **“链接”**，输入服务器域名和密钥即可加入对应网络 |
 | 网络行为 | 沿用原版可信节点、设备发现、同步会话可见性及远程控制逻辑 |
@@ -37,11 +37,24 @@ Piton 基于 Zeron，定位仍是本地优先的 coding agent 工作台与多设
 5. 切换链接状态要遵守 engine 的启动时 profile 边界，审查重启与在运行任务的处理，不在已打开的存储上热切换身份或悄悄终止任务。
 6. 现有开发 bearer 绕过认证的机制不能直接作为生产服务端认证方案。
 
-### 改名与并存
+### 全面改名与客户端数据隔离（强制要求）
 
-检查应用名称、bundle ID、URL scheme、图标/About、数据目录、IPC 端口、后台 helper 与安装脚本，让 Piton 能与现有 Zeron 独立运行。旧 Zeron 数据不自动迁移，首期不要求复制现有账户或会话。
+软件内的产品名称统一改为 **Piton**，覆盖窗口、菜单、设置、引导、通知、错误提示、CLI 帮助、图标/About、安装包和卸载提示。同时修改创建路径及运行身份，不能只改界面名称。Piton 与 Zeron 必须能够同时安装和运行，各自使用自己的数据、凭据和后台服务。
 
-正式包及开发包都要检查官方 endpoint、登录 client ID、更新下载地址、签名来源和遥测配置。未建立 Piton 发布渠道前，关闭指向官方包的自更新入口，避免 Piton 被替换回 Zeron。用户自己配置的 Provider/插件外部服务仍应正常工作。不做全仓机械字符串替换，内部 crate 或兼容协议名称可按必要性保留。
+| 隔离对象 | 实施要求 |
+| --- | --- |
+| 主数据目录 | macOS 正式环境 `~/.zeron` 改为 `~/.piton`，开发/staging 环境 `~/.zeron-staging` 改为 `~/.piton-staging`；审查所有旧目录别名、迁移和 fallback 路径，不能回落到 Zeron 数据 |
+| 应用管理的数据 | 配置、SQLite/其他存储、profile、会话、device ID、注册表、附件、索引、应用管理的 Agent 账号资料全部落在 Piton 自有空间；不继承 Zeron 的身份或凭据 |
+| 派生路径 | 缓存、日志、临时文件、PID/锁文件、socket、下载、更新暂存、备份和崩溃记录使用 Piton 路径或前缀；如使用 macOS Application Support/Caches/Logs/Preferences/Saved Application State，也使用 Piton 对应目录或标识 |
+| 工作区与扩展 | Piton 自动创建的 worktree、工作区辅助目录、仓库级应用元数据、插件/模板/主题安装目录及其配置缓存全部隔离；检查自有 MCP 服务注册名、工具命名空间和内建主题 ID；用户主动打开的项目仓库保持原位置，不对其做全局重命名 |
+| 系统身份 | 使用独立 bundle ID、代码签名 identifier/entitlements、URL scheme、Keychain service/account/access group、通知与偏好标识；涉及 launchd/login item/helper 时也要独立命名和注册；深链不能遗漏 `zeron://`、`zeron-chat:`、`zeron-invoke:`、`zeron-annotation:` 等分支 |
+| 进程与 IPC | 应用、CLI、engine/helper 使用 Piton 产品名称；IPC 端口/socket、单实例锁和服务发现独立，不能连接、重启或退出现有 Zeron engine |
+| 配置入口 | 应用自有环境变量、路径覆盖参数、启动脚本和测试配置改为 Piton 命名，防止继承 `ZERON_*` 后连接旧进程或读写旧目录 |
+| 安装与更新 | `Piton.app`、CLI/helper 安装目标、包名、更新源及清理逻辑均属于 Piton；升级、重置、清理和卸载只能影响 Piton 的资源 |
+
+不自动读取、复制、合并、迁移或删除旧 Zeron 数据，不通过软链接或兼容 fallback 复用它。已有 Zeron 数据、账号和 device ID 保持原样。第三方 CLI 自己的原生目录和用户项目并非应用品牌路径，不盲目重命名；但 Piton 自己创建或托管的账号、会话、缓存等必须隔离，不能借用 Zeron 的托管目录。
+
+正式包及开发包都要检查官方 endpoint、登录 client ID、更新下载地址、签名来源和遥测配置。未建立 Piton 发布渠道前，关闭指向官方包的自更新入口，避免 Piton 被替换回 Zeron。用户自己配置的 Provider/插件外部服务仍应正常工作。改名按语义逐项处理；保留许可证、版权和上游来源中的 Zeron。内部 crate 或兼容协议标识仅在不影响产品显示、应用自建路径及运行隔离时才可保留，不能以此为由保留旧的数据路径。
 
 ## 云端实现方向
 
@@ -72,6 +85,7 @@ Piton 基于 Zeron，定位仍是本地优先的 coding agent 工作台与多设
 | `apps/zgx/src/auth.rs` | 开发/正式 endpoint、账号状态与 beta 配置 |
 | `apps/zgx/src/engine/manager.rs` | engine 启动、配置传递、切换与重启 |
 | `apps/zgx/src/main.rs`、`apps/zgx/ui/screens/` | onboarding、Profile、设置、“链接”入口、云功能与预览入口 |
+| `crates/launch/src/lib.rs`、`dist/macos/Info.plist`、`apps/zgx/src/chat.rs` | 应用/helper 身份、启动与安装路径、环境变量、bundle 配置及会话深链 |
 | `crates/engine/src/lib.rs`、`profile.rs` | WorkspaceScope、稳定身份、存储分区、LocalImporter、PreviewService |
 | `edge/src/`、`edge/wrangler.jsonc` | auth、路由、DO、绑定、云沙箱与存储依赖 |
 | `apps/admin-web/` | 精简管理页及健康/设备信息补充 |
@@ -83,7 +97,7 @@ Piton 基于 Zeron，定位仍是本地优先的 coding agent 工作台与多设
 
 ## 分阶段推进
 
-1. **盘点与可运行基线**：读取架构和构建说明，确认依赖、当前测试状态；写出调用链及删除/保留清单，设计稳定空间身份与数据路径。先独立隔离 Piton 应用身份，避免碰到正在运行的 Zeron。
+1. **盘点与可运行基线**：读取架构和构建说明，确认依赖、当前测试状态；写出调用链及删除/保留清单，设计稳定空间身份与数据路径。列出产品名称、路径、凭据及进程标识的完整映射；先完成 Piton 运行身份和存储隔离，再首次启动，避免碰到正在运行的 Zeron。
 2. **核心协议小切片**：验证 workerd 的必需对象和持久化，完成最小服务端密钥验证及稳定空间映射，让隔离客户端能够注册设备、连接并重连。先解决关键兼容性，不先大面积删 UI。
 3. **macOS“链接”**：域名/密钥、Keychain、连接状态、断开/重连和 engine 生命周期；完成去账户启动，保留本地历史与 Provider 登录。
 4. **功能删减与改名收尾**：逐项裁掉商业云、账户 UI、公开卡片和远程网页预览；完善 Piton 应用/包信息和基本管理页，清理无用依赖。
@@ -93,7 +107,9 @@ Piton 基于 Zeron，定位仍是本地优先的 coding agent 工作台与多设
 
 ## 首期验收
 
-- macOS 包可安装启动，无 Piton 账号也可使用本机会话与 agent；Piton 不占用原 Zeron 的数据目录和 IPC。
+- macOS 包可安装启动，无 Piton 账号也可使用本机会话与 agent；应用、CLI、安装包和用户可见的产品名称均为 Piton。
+- 在已有 Zeron 安装和测试数据的环境验证两者并存：Piton 创建独立目录、配置、数据库、device ID、Keychain 项及进程/IPC；启动、会话操作、链接、更新、重置和卸载不会读写、迁移或清理 Zeron 的自有数据，也不会连接或控制其 engine。正式和开发配置都要检查；具有破坏性的重置/卸载回归使用隔离测试环境，不对用户现有 Zeron 做试验。
+- 记录实际创建的文件路径和运行端点，并检查路径解析、旧别名/fallback、环境变量及重启恢复分支；源码字符串替换通过不等于隔离验收通过。
 - 正确 endpoint/密钥能链接，错误或撤销的密钥被拒绝；断线重连、程序重启及密钥轮换行为正确。
 - 两台 macOS 设备进入同一空间后设备/同步会话可见，原版远程会话、终端、文件能力可用。只有单机多实例测试时必须明确说明覆盖范围。
 - 原本地历史不被自动上传；断开后历史仍在；两个服务器的同步数据隔离，密钥不出现在路径、URL、日志或仓库中。
