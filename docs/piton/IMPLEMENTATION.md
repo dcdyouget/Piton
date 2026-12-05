@@ -1,0 +1,42 @@
+# Piton 首期实施记录
+
+## 基线与顺序
+
+2026-12-06 开始实施。当前 checkout 的 `main` 与 origin/main 一致且无未提交业务改动；保留原版历史。未读取、合并或操作旧 Zeron 工作区或数据。实现前已读取 START_PROMPT、PLAN、ARCHITECTURE、ZGX README 和本机交接/服务器预检。
+
+1. 建立产品身份、存储和进程隔离，再启动程序。正式 `.piton` / 开发 `.piton-staging`，IPC 28654 / 28871，bundle `com.dcdyouget.piton`，只接受 `PITON_*` 应用变量。保留内部 Rust crate 名及第三方工具目录。
+2. 独立 workerd 入口复用原 RegistryRoom、DeviceRoom、ChatRoom 协议，验证 SQLite 持久化及附件适配。`GET /link/identity` 用 Authorization header 验证随机密钥，返回稳定 server/space/user 身份。
+3. Keychain 保存密钥，非秘密配置保存 endpoint 与稳定身份。按 engine 启动时的 local/synced 边界切换；不自动导入本地历史。UI 设置入口为“链接”。切换拒绝仍有运行任务或终端的 engine。
+4. 从 UI 与后台入口一起裁掉账户、商业 Cloud/Vault、计费、公开卡片、远程网页预览；保留 Provider 登录及本机 MCP、插件、模板、终端和 Git。
+5. 本机隔离回归与 macOS 打包。部署前产出独立监听、Caddy 路由、备份和回滚配置；仅在缺少必要认证时提出具体阻塞。原服务器现有服务及 GitHub Actions 维持原状态。
+
+## 分工与详细映射
+
+- `IDENTITY.md`：存储、运行身份和路径映射。
+- `LINK.md`：Rust 链接核心、身份与 profile。
+- `EDGE.md`：最小云端及兼容性实测。
+- `UI.md` / `HOST.md`：macOS 设置、产品显示和宿主调用。
+- `FEATURES.md`：保留/删除依赖图，尤其 PreviewService 与 Vault。
+- `BUILD.md`：构建依赖与打包实测。
+
+以上文件随实现更新；未执行项目不能算作验收通过。单机多实例测试不等于两台 macOS 联测。
+
+## 当前已验证
+
+最小端到端切片已跑通，并继续完成了后端裁剪、产品改名、独立云端运行包与 macOS 打包流程。首期仍未全部验收；外部部署、真实设备及生产签名/登录 Keychain 限制见下文。
+
+- 同机两个真实 engine + workerd + 独立临时 Keychain 的 **12 组端到端断言全部通过**：本地完整历史隔离、设备互见、远程文件、远程终端、远程任务与转录同步、云端重启、密钥撤销与轮换、断开回本地及重新链接。详见 E2E.md。
+
+- 根 Rust workspace `cargo check -p zeron --tests` 与 macOS 独立 workspace `cargo check --features beta --bin piton-zgx` 通过；debug engine、测试 probe 与桌面程序已实际构建。
+- 修复第一轮发现的测试 fixture/内部符号遗漏后，身份路径、CLI 入口、safe-stop、linked profile、显式导入、插件/模板、Preview 保留边界及 client 编译回归通过。完整命令和数量见 BUILD.md。
+- WebSocket 认证已从旧 query token 改为敏感 Authorization 请求头，sync/engine/实际 HostRelay+LinkCache 本机 WS 测试通过；服务端继续拒绝 query token。
+- workerd 的真实单机协议、持久化、强制重启、备份恢复、附件、空间隔离、密钥轮换及公钥证明验证通过，详见 EDGE.md。Linux 服务器未部署。
+- 2026-12-06 原型 `.app` 实际启动：数据根 `<checkout>/.local/gui-smoke/data`、IPC `127.0.0.1:65418`，EngineInfo 返回 local。原 Zeron engine 同时继续监听 `127.0.0.1:27654`；未向该端口发送控制请求，未读写其数据。
+- 本次 GUI fixture 的 app 日志无 Luau 运行错误，存在原有 lint 警告；创建的 engine 数据、device ID、profile、凭据目录及日志都在隔离根下。最后仅终止本次 app，并通过自己的认证 IPC 执行 `StopEngine {onlyIfIdle:true}` 成功。
+
+## 验收限制与外部条件
+
+- CUA 能发现 Piton 应用，但读取该窗口返回 `cgWindowNotFound`，因此尚未验证真实窗口视觉、设置点击或桌面密钥输入。启动/IPC 正常不等于完成 UI 验收。
+- 用户登录 Keychain 当前锁定。已请求用户在 macOS 中自行解锁；未获取密码或改动用户默认 Keychain。独立临时 Keychain 用于测试 ACL/授权/拒绝/轮换/清理，不冒充默认登录 Keychain 验收。
+- SSH BatchMode 到目标服务器返回认证失败，已请求用户配置 SSH 密钥登录。未部署、未修改 Caddy/容器/系统服务。拟用独立子域 `piton.dcdyouget.top` 尚无 A 记录，部署前需确认 DNS 和 TLS。
+- 两台真实 macOS、真实 Provider OAuth、远程交互终端、Linux 资源测量、签名升级及安装/卸载并存验收仍需完成。现有测试不冒充上述验收。

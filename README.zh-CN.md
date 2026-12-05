@@ -1,56 +1,34 @@
-# Zeron
+# Piton
 
-在本地管理你的编码 agent（Claude Code、Codex、Cursor、OpenCode、Devin、Grok、Hermes、Pi、Antigravity、Muse Code、fx），也可以打开多设备同步。
+Piton 是基于 [Zeron](https://github.com/zeronsh/zeron) 的个人衍生项目，保留上游完整历史和 MIT 许可证。首期只做 **macOS 客户端 + 自托管 Linux 中转**，继续保留无需 Piton 账户的本地 agent 工作台。
 
-*[English](README.md) | 简体中文 | [한국어](README.ko.md) | [日本語](README.ja.md) | [Español](README.es.md)*
+在设置的「链接」中输入自己的服务器域名和密钥，即可让可信设备进入同一空间，沿用原版会话同步与远程工作区控制。Claude、Codex 等 Provider 的登录仍独立保留。
 
-![Zeron 桌面应用](docs/media/readme/app-screenshot.jpg)
+## 数据与运行边界
 
-## 桌面应用
+- 正式数据目录为 `~/.piton`，开发目录为 `~/.piton-staging`。
+- 本地历史留在 local profile；链接不自动上传、合并或删除。断开后重新打开原本地 profile。
+- 链接 profile 按 endpoint 与稳定服务器/空间/用户身份隔离；密钥轮换不改变归属。
+- 密钥保存在 macOS Keychain，普通配置只保存域名与稳定身份。
+- 链接切换需要停止并重启 engine；运行中的会话、后台命令、终端或 Provider 登录会阻止切换。
+- 应用名称、bundle、CLI、环境变量、IPC、插件/模板和更新路径与 Zeron 分离。不会迁移或复用 Zeron 数据，也不会控制其 engine。
 
-从 [GitHub Releases](https://github.com/zeronsh/zeron/releases/latest) 下载对应平台的最新版本：
+原版账户、商业云沙箱、计费、Cloud/Vault、公开卡片与远程网页预览已裁剪。保留本机 Provider、终端流、OAuth 回调、文件、Git、本机 MCP、插件和模板。
 
-- **macOS**（Apple 芯片，macOS 13+）— `zeron-<version>-macos-arm64.dmg`
-- **Windows** — `zeron-<version>-windows-x86_64-setup.exe`
-- **Linux** — `zeron-<version>-linux-<arch>.tar.gz`，解压后运行里面的 `install.sh`
+## 当前状态与使用
 
-不用账号，也不用联网，会话就存在这台设备上。桌面应用基于 [zgx](https://zgx.zeron.sh) 构建（原生 Rust 与支持热重载的 Luau 界面，支持插件、模板和主题），并会自动更新。
+首期正在实施，未发布正式版本。请以[实施记录](docs/piton/IMPLEMENTATION.md)、[构建实测](docs/piton/BUILD.md)和[端到端验证](docs/piton/E2E.md)为准。单机多实例验证不等于两台 macOS 联测。
 
-## 无界面运行（CLI）
-
-适用于服务器等没有显示器的机器，比如在你合上笔记本之后继续跑 agent 的 VPS。仅支持 Linux：
-
-```bash
-curl -fsSL https://zeron.sh/install.sh | sh
-zeron status
+```sh
+cargo build -p zeron --bin piton-engine
+bash scripts/build-piton-macos.sh
+bash scripts/package-piton-macos.sh
 ```
 
-安装脚本会把引擎作为后台服务拉起来，重启之后也会自己回来。
+详见[macOS 构建说明](docs/piton/BUILD.md)。内部 Cargo package 名暂时保留；产物使用 Piton 名称。未建立可信 Piton 发布渠道前，应用自更新关闭。原版安装器和 Cloudflare 发布配置不用于 Piton。
 
-```bash
-zeron status      # 查看本地/同步模式和引擎状态
-zeron update      # 更新到最新版本
-zeron daemon start|stop|restart|status
-```
+云端采用 workerd 与 SQLite Durable Objects，独立认证入口复用原版同步与控制协议。生产链接要求 HTTPS，加入密钥和管理密钥分开。部署、备份与回滚见[自托管说明](docs/piton/EDGE.md)。
 
-## 多设备同步（可选）
+项目范围与验收见 [PLAN.md](docs/piton/PLAN.md)，路径映射见 [IDENTITY.md](docs/piton/IDENTITY.md)，链接生命周期见 [LINK.md](docs/piton/LINK.md)，删减依赖见 [FEATURES.md](docs/piton/FEATURES.md)。
 
-登录后，可以在一台设备上起 agent，换另一台设备接着看、接着操作：
-
-```bash
-zeron daemon stop
-zeron login        # 或者 zeron logout 切回纯本地模式
-zeron daemon start
-```
-
-登录同一账号的设备可以读写彼此工作区里的文件，所以只登录你信任的设备。已有的本地会话不会被上传。
-
-## 赞助
-
-感谢 [The Context Company](https://www.thecontextcompany.com/) 对 Zeron 的赞助。你也可以[通过 GitHub 成为赞助者](https://github.com/sponsors/zeronsh)，资助 Zeron 的开发。
-
----
-
-想参与开发，或者好奇它怎么跑起来的？[Ask DeepWiki](https://deepwiki.com/zeronsh/zeron)，阅读 [ARCHITECTURE.md](ARCHITECTURE.md)，或查看 [CONTRIBUTORS.md](CONTRIBUTORS.md) 和 [apps/zgx/README.md](apps/zgx/README.md)。
-
-采用 [MIT License](LICENSE)。
+这是独立衍生项目，并非 Zeron 官方版本。保留[许可证](LICENSE)、上游版权及 Git 历史；不影响产品显示或数据隔离的内部 crate 名和兼容协议标识可继续沿用。

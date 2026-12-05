@@ -1,69 +1,46 @@
 # Piton
 
-Piton is a personal derivative of [Zeron](https://github.com/zeronsh/zeron), retaining its local agent workflow and preparing a macOS-first client with a self-hosted relay connection. Zeron's MIT license and copyright notices are preserved.
+Piton is a personal, local-first coding-agent workspace derived from [Zeron](https://github.com/zeronsh/zeron). It retains the upstream repository history and MIT license. The first release targets **macOS**, with an optional self-hosted Linux relay.
 
-**Project status: repository preparation only.** The application code below is still upstream Zeron; Piton's branding, account removal, and relay have not been implemented or deployed. The existing GitHub repository is used as an independent repository with upstream Git history, rather than a GitHub fork.
+Use local agents without a Piton account. To connect trusted devices, open **Settings → Link**, enter your own server domain and join key, and connect. Provider sign-ins (Claude, Codex and others) remain independent.
 
-- [首期改造范围与实施计划](docs/piton/PLAN.md)
-- [新会话启动 Prompt](docs/piton/START_PROMPT.md)
+## Data boundaries
 
-The documentation below describes upstream Zeron, including its downloads and hosted services. Those links are not Piton releases or Piton infrastructure.
+- Release data: `~/.piton`; development data: `~/.piton-staging`.
+- Local transcripts stay in the local profile. Linking does not upload, merge or delete them. Disconnecting returns to that profile.
+- Linked profiles are isolated by normalized endpoint and stable server, space and user identity. Rotating a key does not change their ownership.
+- Join keys live in macOS Keychain. Configuration stores only endpoint and stable identity.
+- Devices in one linked space are trusted peers under the upstream workspace-control model.
+- Changing a link restarts the engine. Finish active work and close terminals first.
 
----
+Piton does not reuse, migrate or control Zeron data or its engine. Its bundle, IPC, CLI, environment variables, plugins, templates and update paths are separate. Upstream product accounts, commercial Cloud/Vault, billing, public cards and remote web previews are disabled. Local terminal streams and provider callbacks remain.
 
-## Upstream Zeron
+## Build and run
 
-Control your coding agents (Claude Code, Codex, Cursor, OpenCode, Devin, Grok, Hermes, Pi, Antigravity, Muse Code, fx) locally by default, with optional multi-device sync.
+This checkout is under active first-release development. See [implementation status](docs/piton/IMPLEMENTATION.md), [build instructions](docs/piton/BUILD.md) and [actual end-to-end coverage](docs/piton/E2E.md) before treating it as a released product.
 
-*English | [简体中文](README.zh-CN.md) | [한국어](README.ko.md) | [日本語](README.ja.md) | [Español](README.es.md)*
-
-![Zeron desktop app](docs/media/readme/app-screenshot.jpg)
-
-## Desktop app
-
-Download the latest release for your platform from [GitHub Releases](https://github.com/zeronsh/zeron/releases/latest):
-
-- **macOS** (Apple silicon, macOS 13+) — `zeron-<version>-macos-arm64.dmg`
-- **Windows** — `zeron-<version>-windows-x86_64-setup.exe`
-- **Linux** — `zeron-<version>-linux-<arch>.tar.gz`, then run its `install.sh`
-
-No account or network connection is needed; sessions stay on your device. The desktop app is built on [zgx](https://zgx.zeron.sh) (native Rust with a hot-reloading Luau UI supporting plugins, templates, and themes) and updates itself.
-
-## Headless (CLI)
-
-For servers and other machines without a display, such as a VPS that keeps agents running after you close your laptop. Linux only:
-
-```bash
-curl -fsSL https://zeron.sh/install.sh | sh
-zeron status
+```sh
+# From this repository; requires Rust and the documented macOS dependencies.
+cargo build -p zeron --bin piton-engine
+# ZGX is a separate Cargo workspace. The package/crate names remain internal.
+bash scripts/build-piton-macos.sh
+bash scripts/package-piton-macos.sh
 ```
 
-The installer starts the engine as a background service that survives reboots.
+The macOS scripts build Piton only; they do not install over an existing application. Until a verified Piton release channel exists, application self-update is disabled.
 
-```bash
-zeron status      # local/synced mode and engine status
-zeron update      # update to the latest release
-zeron daemon start|stop|restart|status
-```
+## Self-hosting
 
-## Multi-device sync (optional)
+The relay uses open-source workerd with SQLite-backed Durable Objects. It reuses the upstream registry, chat and device protocols, with a separate authenticated Piton entry point and SQLite attachment storage. See [relay setup, backups and rollback](docs/piton/EDGE.md). Production endpoints require HTTPS. Join and management keys are separate.
 
-Sign in to start an agent on one device and follow or drive it from another:
+The original Cloudflare deployment and public installer are not Piton deployment paths. GitHub Actions remain disabled while the new macOS release process is validated.
 
-```bash
-zeron daemon stop
-zeron login        # or: zeron logout to return to local-only
-zeron daemon start
-```
+## Project notes
 
-Devices signed in to the same account can read and write each other's workspace files, so only sign in devices you trust. Existing local sessions are never uploaded.
+- [First-release scope and acceptance](docs/piton/PLAN.md)
+- [Identity and storage mapping](docs/piton/IDENTITY.md)
+- [Link lifecycle](docs/piton/LINK.md)
+- [Retained and removed features](docs/piton/FEATURES.md)
+- [中文说明](README.zh-CN.md)
 
-## Sponsors
-
-Thank you to [The Context Company](https://www.thecontextcompany.com/) for sponsoring Zeron. You can help fund Zeron's development too by [becoming a sponsor on GitHub](https://github.com/sponsors/zeronsh).
-
----
-
-Developing or curious how it works? [Ask DeepWiki](https://deepwiki.com/zeronsh/zeron), read [ARCHITECTURE.md](ARCHITECTURE.md), or see [CONTRIBUTORS.md](CONTRIBUTORS.md) and [apps/zgx/README.md](apps/zgx/README.md).
-
-Licensed under the [MIT License](LICENSE).
+Piton is an independent derivative, not an official Zeron release. Upstream authors' rights and attribution are preserved in [LICENSE](LICENSE) and Git history. Internal `zeron_*` crate names and compatible protocol identifiers remain where they do not affect product display, storage or runtime isolation.

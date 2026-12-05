@@ -4,7 +4,7 @@
 
 Piton 基于 Zeron，定位仍是本地优先的 coding agent 工作台与多设备协作工具。首期只改造和发布 **macOS**；Windows、Android、iOS 的专项改造留到后续。服务端以 Linux 单机部署为目标，不因此增加 Linux 桌面端的首期范围。
 
-本次只准备仓库、源码、计划与交接文件，尚未改动业务代码、构建 Piton 安装包或部署云端。
+2026-12-06 已开始首期实施：运行身份隔离、独立云端入口、macOS「链接」和功能裁剪已进入构建/回归阶段。此文件保留范围与验收约定；实际完成项、失败修正与未验收项以 [IMPLEMENTATION.md](IMPLEMENTATION.md) 及其链接报告为准。尚未部署目标服务器。
 
 - 用户仓库：`https://github.com/dcdyouget/Piton`，沿用原有空仓库。
 - 上游：`https://github.com/zeronsh/zeron`，本地 remote 为 `upstream`。
