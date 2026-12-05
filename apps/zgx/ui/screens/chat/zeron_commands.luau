@@ -1,4 +1,4 @@
--- Zeron's own `/` commands, beside the agent's (crates/ui/src/composer.rs `WorkspaceCommand`, run by shell.rs): each does something in the window rather than goin
+-- Piton's own `/` commands, beside the agent's (crates/ui/src/composer.rs `WorkspaceCommand`, run by shell.rs): each does something in the window rather than goin
 
 local locale = require("@ds/locale")
 
@@ -7,14 +7,14 @@ local M = {}
 export type Command = { name: string, detail: string, chat: boolean }
 
 M.CATALOG = {
-	{ name = "model", detail = "Zeron: choose agent, model, and reasoning", chat = false },
-	{ name = "new", detail = "Zeron: start a new conversation", chat = false },
-	{ name = "resume", detail = "Zeron: search and open conversations", chat = false },
-	{ name = "settings", detail = "Zeron: open settings", chat = false },
-	{ name = "files", detail = "Zeron: open project files", chat = true },
-	{ name = "terminal", detail = "Zeron: open a terminal", chat = true },
-	{ name = "rename", detail = "Zeron: rename this conversation", chat = true },
-	{ name = "stop", detail = "Zeron: stop the active run", chat = true },
+	{ name = "model", detail = "Piton: choose agent, model, and reasoning", chat = false },
+	{ name = "new", detail = "Piton: start a new conversation", chat = false },
+	{ name = "resume", detail = "Piton: search and open conversations", chat = false },
+	{ name = "settings", detail = "Piton: open settings", chat = false },
+	{ name = "files", detail = "Piton: open project files", chat = true },
+	{ name = "terminal", detail = "Piton: open a terminal", chat = true },
+	{ name = "rename", detail = "Piton: rename this conversation", chat = true },
+	{ name = "stop", detail = "Piton: stop the active run", chat = true },
 } :: { Command }
 
 function M.rows(taken: { [string]: boolean }, in_chat: boolean): { any }

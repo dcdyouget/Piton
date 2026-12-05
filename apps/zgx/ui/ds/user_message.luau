@@ -122,7 +122,7 @@ local function chip(a: Attachment, open: ((target: string) -> ())?): Node
 		cursor = if chat and open then "pointer" else nil,
 		on_press = if chat and open
 			then function()
-				(open :: (string) -> ())(`zeron-chat:{chat}`)
+				(open :: (string) -> ())(`piton-chat:{chat}`)
 			end
 			else nil,
 		h = 56,

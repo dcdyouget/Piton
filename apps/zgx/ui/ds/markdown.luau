@@ -378,7 +378,7 @@ end
 
 local CHIP_PADDING = { 2, 7, 2 }
 local CHIP_PADDING_TIGHT = { 2, 7, 3 }
-local CHIP_RADIUS = ui.raw(5, "Zeron's inline chip corner (chip.rs)")
+local CHIP_RADIUS = ui.raw(5, "Piton's inline chip corner (chip.rs)")
 local function chip_padding(span: { [any]: any }): { number }
 	return if span.text_size ~= nil then CHIP_PADDING_TIGHT else CHIP_PADDING
 end
@@ -392,7 +392,7 @@ local function chip_icon(icon: { [string]: any }): { [string]: any }
 end
 
 local function mention_chip(span: { [any]: any }, target: string, name: string)
-	local chat = string.match(target, "^zeron%-chat:") ~= nil
+	local chat = string.match(target, "^piton%-chat:") ~= nil
 	local dir = string.sub(target, -1) == "/"
 	local file = string.match(string.match(target, "^[^#]*") or target, "([^/]+)/?$") or name
 	file = string.match(file, "^(.-):%d") or file
@@ -660,7 +660,7 @@ local function runs_now(list: { MarkdownRun }, style: { [string]: any }?, ctx: C
 			span.bg = "$zeron.prose.code_wash"
 			span.color = accented_ink(span.color)
 			span.padding = { 4, 1 }
-			span.radius = ui.raw(4.5, "Zeron's inline code corner")
+			span.radius = ui.raw(4.5, "Piton's inline code corner")
 			span.text_size = inline
 		end
 		local pending = r.a == PENDING_LINK
@@ -668,14 +668,14 @@ local function runs_now(list: { MarkdownRun }, style: { [string]: any }?, ctx: C
 		local named = (r :: any).attached
 		if named and ctx and ctx.attached and ctx.attached[named] then
 			attachment_chip(span, named, ctx.attached[named])
-		elseif r.a and string.match(r.a, "^zeron%-invoke:") then
+		elseif r.a and string.match(r.a, "^piton%-invoke:") then
 			invocation_chip(span, r.x)
 		elseif r.a and (string.match(r.a, "^zeron%-image:%d+$") or string.match(r.a, "^zeron%-attachment:%d+$")) then
 			local is_image = string.match(r.a, "^zeron%-image:") ~= nil
 				or AttachmentMentions.is_image_name(r.x)
 				or (ctx ~= nil and ctx.attached ~= nil and ctx.attached[r.x] ~= nil and ctx.attached[r.x].kind == "image")
 			attachment_chip(span, r.x, { kind = if is_image then "image" else "file" })
-		elseif r.a and string.match(r.a, "^zeron%-annotation:") then
+		elseif r.a and string.match(r.a, "^piton%-annotation:") then
 			attachment_chip(span, r.x, { kind = "file", icon = "cursor" })
 		elseif chip and chip.skill then
 			invocation_chip(span, "$" .. chip.skill)
@@ -686,8 +686,8 @@ local function runs_now(list: { MarkdownRun }, style: { [string]: any }?, ctx: C
 			span.hover = { underline = true, color = "$accent" }
 			if not pending then
 				if
-					string.match(r.a, "^zeron%-file:")
-					or string.match(r.a, "^zeron%-chat:")
+					string.match(r.a, "^piton%-file:")
+					or string.match(r.a, "^piton%-chat:")
 					or (chip and chip.file)
 				then
 					mention_chip(span, r.a, r.x)

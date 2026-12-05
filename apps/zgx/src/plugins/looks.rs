@@ -96,14 +96,14 @@ mod tests {
         std::fs::write(path, text).unwrap();
     }
 
-    const DARK: &str = "{\n\t// Zeron dark.\n\t\"name\": \"zeron-dark\", \"type\": \"dark\", \"extends\": \"zgx-dark\",\n\t\"tokens\": { \"accent\": \"#9277b0\", \"zeron\": { \"window\": \"#0e0e10\" }, },\n}";
-    const LIGHT: &str = "{ \"name\": \"zeron-light\", \"type\": \"light\", \"extends\": \"zgx-light\", \"tokens\": { \"accent\": \"#7a55c4\" } }";
+    const DARK: &str = "{\n\t// Piton dark.\n\t\"name\": \"piton-dark\", \"type\": \"dark\", \"extends\": \"zgx-dark\",\n\t\"tokens\": { \"accent\": \"#9277b0\", \"zeron\": { \"window\": \"#0e0e10\" }, },\n}";
+    const LIGHT: &str = "{ \"name\": \"piton-light\", \"type\": \"light\", \"extends\": \"zgx-light\", \"tokens\": { \"accent\": \"#7a55c4\" } }";
 
     fn setup(name: &str) -> PathBuf {
         let t = dir(name).join("templates");
-        write(&t, ".zeron/ds/themes/zeron-dark.json", DARK);
-        write(&t, ".zeron/ds/themes/zeron-light.json", LIGHT);
-        write(&t, ".zeron/theme.luau", "-- Zeron's own.\nreturn nil\n");
+        write(&t, ".piton/ds/themes/piton-dark.json", DARK);
+        write(&t, ".piton/ds/themes/piton-light.json", LIGHT);
+        write(&t, ".piton/theme.luau", "-- Piton's own.\nreturn nil\n");
         t
     }
 
@@ -121,22 +121,22 @@ mod tests {
     fn a_template_s_look_is_what_it_changes() {
         let t = setup("changes");
         let cache = Cache::default();
-        write(&t, "pink/zeron-template.json", "{}");
-        write(&t, "pink/ds/themes/zeron-dark.json", &DARK.replace("#9277b0", "#ff3e9a"));
-        write(&t, "pink/ds/themes/zeron-light.json", &LIGHT.replace("#7a55c4", "#d6247a"));
+        write(&t, "pink/piton-template.json", "{}");
+        write(&t, "pink/ds/themes/piton-dark.json", &DARK.replace("#9277b0", "#ff3e9a"));
+        write(&t, "pink/ds/themes/piton-light.json", &LIGHT.replace("#7a55c4", "#d6247a"));
         let pink = cache.look(&t, "pink");
         assert_eq!((pink["dark"]["theme"]["tokens"]["accent"].as_str(), pink["light"]["theme"]["tokens"]["accent"].as_str()), (Some("#ff3e9a"), Some("#d6247a")));
-        write(&t, "night/zeron-template.json", "{}");
-        write(&t, "night/ds/themes/zeron-dark.json", &DARK.replace("#9277b0", "#22ccaa"));
+        write(&t, "night/piton-template.json", "{}");
+        write(&t, "night/ds/themes/piton-dark.json", &DARK.replace("#9277b0", "#22ccaa"));
         let night = cache.look(&t, "night");
         assert!(night["dark"].is_object() && night.get("light").is_none());
-        write(&t, "copy/zeron-template.json", "{}");
-        write(&t, "copy/ds/themes/zeron-dark.json", DARK);
+        write(&t, "copy/piton-template.json", "{}");
+        write(&t, "copy/ds/themes/piton-dark.json", DARK);
         write(&t, "copy/screens/x.luau", "-- a screen");
         assert!(cache.look(&t, "copy").is_null());
-        write(&t, "bare/zeron-template.json", "{}");
+        write(&t, "bare/piton-template.json", "{}");
         assert!(cache.look(&t, "bare").is_null());
-        write(&t, "ink/zeron-template.json", "{}");
+        write(&t, "ink/piton-template.json", "{}");
         write(&t, "ink/theme.luau", "return {\n\tname = \"Ink\",\n\tlight = { background = \"#d5d6db\" },\n\tdark = { background = \"#1a1b26\", ansi = { \"#000000\", \"#111111\" } },\n}\n");
         let ink = cache.look(&t, "ink");
         assert_eq!((ink["light"]["palette"]["background"].as_str(), ink["dark"]["palette"]["background"].as_str()), (Some("#d5d6db"), Some("#1a1b26")));
@@ -149,11 +149,11 @@ mod tests {
     #[test]
     fn a_file_is_read_again_only_once_it_changes() {
         let t = setup("cache");
-        write(&t, "pink/zeron-template.json", "{}");
-        write(&t, "pink/ds/themes/zeron-dark.json", &DARK.replace("#9277b0", "#ff3e9a"));
+        write(&t, "pink/piton-template.json", "{}");
+        write(&t, "pink/ds/themes/piton-dark.json", &DARK.replace("#9277b0", "#ff3e9a"));
         let cache = Cache::default();
         let first = cache.look(&t, "pink");
-        let path = t.join("pink/ds/themes/zeron-dark.json");
+        let path = t.join("pink/ds/themes/piton-dark.json");
         let at = std::fs::metadata(&path).unwrap().modified().unwrap();
         std::fs::write(&path, DARK.replace("#9277b0", "#ff3e9b")).unwrap();
         std::fs::File::options().write(true).open(&path).unwrap().set_modified(at).unwrap();
@@ -177,7 +177,7 @@ mod tests {
                 e["theme"]["tokens"]["accent"].as_str().or(e["palette"]["accent"].as_str()).map(|a| format!("{s} {a}"))
             };
             let said: Vec<String> = SCHEMES.iter().filter_map(|s| accent(s)).collect();
-            println!("{}: {}", i.id, if look.is_null() { "Zeron's own".to_string() } else { said.join(", ") });
+            println!("{}: {}", i.id, if look.is_null() { "Piton's own".to_string() } else { said.join(", ") });
         }
     }
 }

@@ -262,7 +262,7 @@ fn connect(b: &Rc<Bridge>, rpc: &Rpc) {
                 async move { call("SetBuiltinPlugins", json!({ "dir": builtin })).await }
             });
             if let Err(error) = asked.await {
-                eprintln!("zeron-zgx: Zeron's own plugins weren't loaded: {error}");
+                eprintln!("piton-zgx: Piton's own plugins weren't loaded: {error}");
             }
         });
     }
@@ -641,7 +641,7 @@ pub fn prepare_live() -> PathBuf {
     let _ = std::fs::remove_dir_all(root.join(".loaded"));
     live::clear_snapshots(&root);
     preview::read_at_launch();
-    if ZERON_TEMPLATE.swap(false, std::sync::atomic::Ordering::Relaxed) {
+    if PITON_TEMPLATE.swap(false, std::sync::atomic::Ordering::Relaxed) {
         preview::enter_safe();
     }
     if let Some(data) = crate::engine::data_dir() {
@@ -668,10 +668,10 @@ pub fn prepare_live() -> PathBuf {
         return root.join(live::LIVE).join("app.luau");
     }
     if let Err(error) = live::sync_zeron(&ui, &root) {
-        eprintln!("zeron-zgx: Zeron's own interface wasn't copied ({error}); running it from ui/");
+        eprintln!("piton-zgx: Piton's own interface wasn't copied ({error}); running it from ui/");
         return fallback;
     }
-    zgx::profile::mark("Zeron's own interface copied");
+    zgx::profile::mark("Piton's own interface copied");
     let template_before = live::LaunchStamp::now(&ui, &root, &id).template;
     let copy = if id == live::BUILTIN {
         None
@@ -680,7 +680,7 @@ pub fn prepare_live() -> PathBuf {
             Ok(copy) => Some(copy),
             Err(error) => {
                 gate(None);
-                eprintln!("zeron-zgx: the template wasn't copied ({error}); running Zeron's own from ui/");
+                eprintln!("piton-zgx: the template wasn't copied ({error}); running Piton's own from ui/");
                 return fallback;
             }
         }
@@ -709,20 +709,20 @@ pub fn prepare_live() -> PathBuf {
             let mut laid_now = live::LaunchStamp::now(&ui, &root, &id);
             laid_now.template = template_before;
             if let Err(error) = laid_now.write(&root) {
-                eprintln!("zeron-zgx: the launch stamp wasn't kept ({error})");
+                eprintln!("piton-zgx: the launch stamp wasn't kept ({error})");
             }
             let laid = live::Laid { ui_stamp: laid_now.ui, id, template_stamp: laid_now.template, ..Default::default() };
             LIVE_LAID.with(|l| *l.borrow_mut() = laid);
             root.join(live::LIVE).join("app.luau")
         }
         Err(error) => {
-            eprintln!("zeron-zgx: the template wasn't laid down ({error}); running Zeron's own from ui/");
+            eprintln!("piton-zgx: the template wasn't laid down ({error}); running Piton's own from ui/");
             fallback
         }
     }
 }
 
-pub const USE_ZERON_TEMPLATE: &str = "zeron.use-zeron-template";
+pub const USE_PITON_TEMPLATE: &str = "zeron.use-piton-template";
 pub const KEEP_TEMPLATE: &str = "zeron.keep-template";
 
 pub fn host_command(id: &str) {
@@ -733,13 +733,13 @@ pub fn host_command(id: &str) {
     }
     #[allow(unreachable_code)]
     match id {
-        USE_ZERON_TEMPLATE => use_zeron_template(),
+        USE_PITON_TEMPLATE => use_zeron_template(),
         KEEP_TEMPLATE => {
             if let (Some(p), Some(b)) = (preview::current(), BRIDGE.with(|b| b.borrow().upgrade())) {
                 template_consent::keep(&b, &p.id);
             }
         }
-        other => eprintln!("zeron-zgx: no host command {other}"),
+        other => eprintln!("piton-zgx: no host command {other}"),
     }
 }
 
@@ -754,10 +754,10 @@ pub(crate) fn spawn_on_bridge(work: impl std::future::Future<Output = ()> + 'sta
     }
 }
 
-static ZERON_TEMPLATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static PITON_TEMPLATE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub fn ask_zeron_template() {
-    ZERON_TEMPLATE.store(true, std::sync::atomic::Ordering::Relaxed);
+    PITON_TEMPLATE.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 thread_local! {
@@ -795,7 +795,7 @@ pub(crate) fn shortcut_notice(lost: &[crate::menu_bar::Dropped], name_of: impl F
     let first = &lost[0];
     let key = shortcut_words(&first.key);
     let mut words = match &first.why {
-        Why::Zerons(title) => format!("Its {key} for “{}” is already Zeron's ({title}), so it's in the menu bar without one.", first.title),
+        Why::Zerons(title) => format!("Its {key} for “{}” is already Piton's ({title}), so it's in the menu bar without one.", first.title),
         Why::Plugins(other) => format!("Its {key} for “{}” is already {}'s, so it's in the menu bar without one.", first.title, name_of(other)),
         Why::NoKey => format!("Its {key} for “{}” isn't a key a menu can show, so it's in the menu bar without one.", first.title),
         Why::NoModifier => format!("Its {key} for “{}” has no ⌘, ⌃ or ⌥, so it would take that key from everything you type in. It's in the menu bar without one.", first.title),
@@ -841,15 +841,15 @@ pub fn builtin_dir() -> PathBuf {
 }
 
 pub fn dev_plugins(host: &ScriptHost) {
-    let Some(dirs) = crate::dev::switch("ZERON_ZGX_DEV_PLUGINS") else { return };
+    let Some(dirs) = crate::dev::switch("PITON_ZGX_DEV_PLUGINS") else { return };
     expose_surface(host);
     let plugin_network = network::Network::default();
     host.fetch_policy(plugin_network.clone());
     let mut hosts = Vec::new();
     let mut plugins = Vec::new();
     for dir in std::env::split_paths(&dirs) {
-        let Ok(text) = std::fs::read_to_string(dir.join("zeron-plugin.json")) else {
-            eprintln!("zeron-zgx: dev plugin {}: no zeron-plugin.json", dir.display());
+        let Ok(text) = std::fs::read_to_string(dir.join("piton-plugin.json")) else {
+            eprintln!("piton-zgx: dev plugin {}: no piton-plugin.json", dir.display());
             continue;
         };
         let Ok(manifest) = serde_json::from_str::<Json>(&text) else { continue };
@@ -869,7 +869,7 @@ pub fn dev_plugins(host: &ScriptHost) {
         host.shared(&format!("plugin.{id}.settings"), json_value(&Json::Object(values)));
         for name in grants::OWN_ACTIONS {
             let key = format!("plugin.{id}.{name}");
-            host.action(key.clone(), move |v: Value| eprintln!("zeron-zgx: dev plugin: {key} {}", v.to_json()));
+            host.action(key.clone(), move |v: Value| eprintln!("piton-zgx: dev plugin: {key} {}", v.to_json()));
         }
         let allowed: Vec<String> = manifest["commands"].as_array().into_iter().flatten().filter_map(|c| c.as_str().map(str::to_string)).collect();
         host.async_action(format!("plugin.{id}.run"), move |asked: Value| {
@@ -886,7 +886,7 @@ pub fn dev_plugins(host: &ScriptHost) {
         });
         dev_github(host, &id);
         dev_service(host, &id);
-        eprintln!("zeron-zgx: dev plugin {id} from {}", dir.display());
+        eprintln!("piton-zgx: dev plugin {id} from {}", dir.display());
         plugins.extend(item.plugin());
     }
     plugin_network.set(hosts);
@@ -894,11 +894,11 @@ pub fn dev_plugins(host: &ScriptHost) {
 }
 
 fn dev_github(host: &ScriptHost, id: &str) {
-    let Some(path) = crate::dev::switch("ZERON_ZGX_DEV_GITHUB") else { return };
+    let Some(path) = crate::dev::switch("PITON_ZGX_DEV_GITHUB") else { return };
     let answers: Json = match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string())) {
         Ok(json) => json,
         Err(error) => {
-            eprintln!("zeron-zgx: ZERON_ZGX_DEV_GITHUB: {error}");
+            eprintln!("piton-zgx: PITON_ZGX_DEV_GITHUB: {error}");
             return;
         }
     };
@@ -913,7 +913,7 @@ fn dev_github(host: &ScriptHost, id: &str) {
             let asked = value_json(&asked);
             let all = format!("{} {}", asked["args"], asked["stdin"].as_str().unwrap_or_default());
             let hit = played.iter().find(|p| p["match"].as_array().into_iter().flatten().all(|w| w.as_str().is_some_and(|w| all.contains(w)))).cloned();
-            eprintln!("zeron-zgx: dev plugin run {} {}", if hit.is_some() { "played" } else { "real" }, asked["args"]);
+            eprintln!("piton-zgx: dev plugin run {} {}", if hit.is_some() { "played" } else { "real" }, asked["args"]);
             let real = real.clone();
             async move {
                 match hit {
@@ -933,11 +933,11 @@ fn dev_github(host: &ScriptHost, id: &str) {
 }
 
 fn dev_service(host: &ScriptHost, id: &str) {
-    let Some(path) = crate::dev::switch("ZERON_ZGX_DEV_SERVICE") else { return };
+    let Some(path) = crate::dev::switch("PITON_ZGX_DEV_SERVICE") else { return };
     let answers: Json = match std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| serde_json::from_str(&t).map_err(|e| e.to_string())) {
         Ok(json) => json,
         Err(error) => {
-            eprintln!("zeron-zgx: ZERON_ZGX_DEV_SERVICE: {error}");
+            eprintln!("piton-zgx: PITON_ZGX_DEV_SERVICE: {error}");
             return;
         }
     };
@@ -972,7 +972,7 @@ pub fn use_zeron_template() {
     if let Some(root) = templates_root()
         && let Err(error) = live::set_active(&root, live::BUILTIN)
     {
-        eprintln!("zeron-zgx: Zeron's template wasn't chosen: {error}");
+        eprintln!("piton-zgx: Piton's template wasn't chosen: {error}");
     }
     if let Some(b) = BRIDGE.with(|b| b.borrow().upgrade()) {
         b.chose.set(true);
@@ -992,7 +992,7 @@ fn filter_by(want: &[Plugin], items: &[Item]) -> Value {
 
 pub(crate) fn forget_state(host: &ScriptHost, id: &str) {
     host.forget_state(&format!("plugin:{id}"));
-    if let Some(dir) = zgx_script::app_data_dir(crate::APP_ID) {
+    if let Some(dir) = crate::ui_data_dir() {
         let _ = std::fs::remove_dir_all(dir.join("script-state").join(format!("plugin%3A{id}")));
     }
 }
@@ -1144,7 +1144,7 @@ impl Bridge {
             self.forget(id, old);
         }
         self.state.set("ready");
-        if let Some(id) = crate::dev::switch("ZERON_ZGX_REVIEW").and_then(|v| v.into_string().ok())
+        if let Some(id) = crate::dev::switch("PITON_ZGX_REVIEW").and_then(|v| v.into_string().ok())
             && !self.reviewed.replace(true)
         {
             consent::review(&self.me(), &id, None);
@@ -1246,14 +1246,14 @@ impl Bridge {
 
     fn reload(&self) {
         if let Err(error) = self.host.reload() {
-            eprintln!("zeron-zgx: the window didn't reload with its plugins: {error}");
+            eprintln!("piton-zgx: the window didn't reload with its plugins: {error}");
             self.blame(&error);
         }
     }
 
     fn wait_for_setup(self: &Rc<Self>, again: crate::engine::rpc::Again) {
         if self.state.get() != "setup" {
-            eprintln!("zeron-zgx: plugins: waiting for the account's setup to be finished");
+            eprintln!("piton-zgx: plugins: waiting for the account's setup to be finished");
             self.state.set("setup");
             self.publish_page();
         }
@@ -1309,7 +1309,7 @@ impl Bridge {
         if !self.failed_plugins.borrow_mut().fail(id, item.hash(), &recovery::reason(error)) {
             return;
         }
-        eprintln!("zeron-zgx: plugin {id} failed and is withdrawn: {}", recovery::first_line(error));
+        eprintln!("piton-zgx: plugin {id} failed and is withdrawn: {}", recovery::first_line(error));
         let why = self.failed_plugins.borrow().why(id).unwrap_or_default().to_string();
         self.request(
             "plugin_failed",
@@ -1336,7 +1336,7 @@ impl Bridge {
             self.template_broken(error);
             return;
         }
-        eprintln!("zeron-zgx: template {id}: {rel} failed, showing Zeron's own: {}", recovery::first_line(error));
+        eprintln!("piton-zgx: template {id}: {rel} failed, showing Piton's own: {}", recovery::first_line(error));
         let what = if rel.ends_with(".luau") { templates::title(&templates::module_of(rel)) } else { rel.to_string() };
         self.request("template_failed", &what, Value::from(rel));
         self.look();
@@ -1351,7 +1351,7 @@ impl Bridge {
         if !self.broken.borrow_mut().fail(&id, &live::template_stamp(&root.join(&id)), error) {
             return;
         }
-        eprintln!("zeron-zgx: template {id} can't run, showing Zeron's own: {}", recovery::first_line(error));
+        eprintln!("piton-zgx: template {id} can't run, showing Piton's own: {}", recovery::first_line(error));
         let name = template_name(&root, &id);
         self.request("template_broken", &name, Value::from(id.as_str()));
         self.look();
@@ -1387,7 +1387,7 @@ impl Bridge {
 
     async fn looked(self: Rc<Self>, root: &Path, survey: live::Survey) {
         if let Err(error) = &survey.synced {
-            eprintln!("zeron-zgx: Zeron's own interface wasn't copied: {error}");
+            eprintln!("piton-zgx: Piton's own interface wasn't copied: {error}");
             return;
         }
         let id = survey.id.clone();
@@ -1457,12 +1457,12 @@ impl Bridge {
                 Ok(n) => changed = n,
                 Err(error) => {
                     was_laid = false;
-                    eprintln!("zeron-zgx: the template wasn't laid over Zeron's own: {error}");
+                    eprintln!("piton-zgx: the template wasn't laid over Piton's own: {error}");
                 }
             }
         } else if compose {
             was_laid = false;
-            eprintln!("zeron-zgx: the template wasn't laid over Zeron's own: it couldn't be copied");
+            eprintln!("piton-zgx: the template wasn't laid over Piton's own: it couldn't be copied");
         }
         self.publish_templates();
         self.publish_page();
@@ -1474,12 +1474,12 @@ impl Bridge {
         let own_app = self.overlay.borrow().from_template.iter().any(|rel| zeron_plugin_guard::path::fold(rel) == "app.luau");
         let finished = switch.finish(was_laid, kept || (changed > 0 && template), own_app, &self.host, held_state, lay).await;
         if let preview::Finished::Failed { error, lifted } = finished {
-            eprintln!("zeron-zgx: the window didn't reload: {}", recovery::first_line(&error));
+            eprintln!("piton-zgx: the window didn't reload: {}", recovery::first_line(&error));
             self.blame_as(&error, true);
             if lifted && !owed {
                 self.look();
             } else if lifted {
-                eprintln!("zeron-zgx: the window still owes a load: tried again at the next change");
+                eprintln!("piton-zgx: the window still owes a load: tried again at the next change");
             }
         }
         if retry {
@@ -1498,7 +1498,7 @@ impl Bridge {
         match lay_down(&root, id, source, failed, whole, then, judged, &self.laid, &self.trust, &self.overlay).await {
             Ok(_) => true,
             Err(error) => {
-                eprintln!("zeron-zgx: the template wasn't laid over Zeron's own: {error}");
+                eprintln!("piton-zgx: the template wasn't laid over Piton's own: {error}");
                 false
             }
         }
@@ -1727,7 +1727,7 @@ impl Bridge {
         if problems.get(plugin).is_some_and(|(hash, said)| hash == item.hash() && *said == words) {
             return;
         }
-        eprintln!("zeron-zgx: plugin {plugin}: {words}");
+        eprintln!("piton-zgx: plugin {plugin}: {words}");
         problems.insert(plugin.to_string(), (item.hash().to_string(), words));
         drop(problems);
         self.publish_page();
@@ -1790,8 +1790,8 @@ impl Bridge {
     }
 
     fn tool_call(&self, call: &Json) {
-        if std::env::var_os("ZERON_ZGX_PLUGIN_LOG").is_some() {
-            eprintln!("zeron-zgx: plugins: a tool call: {call}");
+        if std::env::var_os("PITON_ZGX_PLUGIN_LOG").is_some() {
+            eprintln!("piton-zgx: plugins: a tool call: {call}");
         }
         let id = call["callId"].as_str().unwrap_or("").to_string();
         let plugin = call["plugin"].as_str().unwrap_or("").to_string();
@@ -1810,7 +1810,7 @@ impl Bridge {
         let loaded = self.loaded.borrow().iter().any(|p| p.name == plugin && plugin != "templates");
         if !loaded {
             let name = self.item(&plugin).map(|i| i.name().to_string()).unwrap_or(plugin.clone());
-            answer_tool(id, false, Json::Null, format!("{name} isn't on in Zeron right now"));
+            answer_tool(id, false, Json::Null, format!("{name} isn't on in Piton right now"));
             return;
         }
         let mut fields = vec![
@@ -1824,8 +1824,8 @@ impl Bridge {
     }
 
     fn result(&self, plugin: &str, answer: &Value) {
-        if std::env::var_os("ZERON_ZGX_PLUGIN_LOG").is_some() {
-            eprintln!("zeron-zgx: plugins: {plugin} answered {}", answer.to_json());
+        if std::env::var_os("PITON_ZGX_PLUGIN_LOG").is_some() {
+            eprintln!("piton-zgx: plugins: {plugin} answered {}", answer.to_json());
         }
         let id = answer.field("id").map(text).unwrap_or_default();
         let Some(call) = self.take_call(plugin, &id) else { return };
@@ -1960,7 +1960,7 @@ impl Bridge {
                     }
                     let reply = call("CallPluginService", params).await.map_err(|e| {
                         if e.contains("unknown method") {
-                            "old_engine: This device's Zeron is from before plugin services".to_string()
+                            "old_engine: This device's Piton is from before plugin services".to_string()
                         } else {
                             e
                         }
@@ -1994,7 +1994,7 @@ impl Bridge {
                     }
                     let reply = call("PluginAgents", params).await.map_err(|e| {
                         if e.contains("unknown method") {
-                            "old_engine: This device's Zeron is from before plugins could read usage".to_string()
+                            "old_engine: This device's Piton is from before plugins could read usage".to_string()
                         } else {
                             e
                         }
@@ -2003,7 +2003,7 @@ impl Bridge {
                         return Err(format!(
                             "{}: {}",
                             reply["reason"].as_str().unwrap_or("failed"),
-                            reply["message"].as_str().unwrap_or("Zeron didn't answer")
+                            reply["message"].as_str().unwrap_or("Piton didn't answer")
                         ));
                     }
                     let value = &reply["value"];
@@ -2096,7 +2096,7 @@ impl Bridge {
                     match done {
                         Ok(true) => b.publish_settings(true, &[]),
                         Ok(false) => {}
-                        Err(why) => eprintln!("zeron-zgx: plugin {plugin}: a setting's status wasn't shown: {why}"),
+                        Err(why) => eprintln!("piton-zgx: plugin {plugin}: a setting's status wasn't shown: {why}"),
                     }
                 }
             }
@@ -2237,7 +2237,7 @@ impl Bridge {
                     let shown = text(&b.host.shared("zeron.page_session", Value::Nil).signal().with_untracked(Value::clone));
                     match comment(&asked, &shown) {
                         Some(asked) => b.request("compose_comment", &plugin, asked),
-                        None => eprintln!("zeron-zgx: plugin {plugin}: a comment for a chat not shown, refused"),
+                        None => eprintln!("piton-zgx: plugin {plugin}: a comment for a chat not shown, refused"),
                     }
                 }
             }
@@ -2250,7 +2250,7 @@ impl Bridge {
                 {
                     match draft_ask(&asked) {
                         Some(asked) => b.request("draft", &plugin, asked),
-                        None => eprintln!("zeron-zgx: plugin {plugin}: a draft ask that isn't take, put, swap or drop with a key, refused"),
+                        None => eprintln!("piton-zgx: plugin {plugin}: a draft ask that isn't take, put, swap or drop with a key, refused"),
                     }
                 }
             }
@@ -2307,11 +2307,11 @@ impl Bridge {
     fn open_url(&self, plugin: &str, url: &str) {
         let Some(item) = self.item(plugin) else { return };
         if !item.may("links.open") {
-            eprintln!("zeron-zgx: plugin {plugin}: open_url without \"links.open\"");
+            eprintln!("piton-zgx: plugin {plugin}: open_url without \"links.open\"");
             return;
         }
         if !surfaces::web_link(url) {
-            eprintln!("zeron-zgx: plugin {plugin}: open_url takes http and https links");
+            eprintln!("piton-zgx: plugin {plugin}: open_url takes http and https links");
             return;
         }
         let name = item.name().to_string();
@@ -2321,19 +2321,19 @@ impl Bridge {
     fn open_tab(&self, plugin: &str, asked: &Json) {
         let Some(item) = self.item(plugin) else { return };
         if !item.may("panel.tabs") {
-            eprintln!("zeron-zgx: plugin {plugin}: open_tab without \"panel.tabs\"");
+            eprintln!("piton-zgx: plugin {plugin}: open_tab without \"panel.tabs\"");
             return;
         }
         match surfaces::tab(asked) {
             Ok(tab) if tab.get("page").is_some_and(|p| p["plugin"] != plugin) => {
-                eprintln!("zeron-zgx: plugin {plugin}: open_tab on another plugin's page");
+                eprintln!("piton-zgx: plugin {plugin}: open_tab on another plugin's page");
             }
             Ok(mut tab) => {
                 tab["plugin"] = json!(plugin);
                 let name = item.name().to_string();
                 self.request("panel_tab", &name, json_value(&tab));
             }
-            Err(why) => eprintln!("zeron-zgx: plugin {plugin}: {why}"),
+            Err(why) => eprintln!("piton-zgx: plugin {plugin}: {why}"),
         }
     }
 
@@ -2413,7 +2413,7 @@ impl Bridge {
     fn github_watch(&self, plugin: &str, list: &Json) {
         let Some(item) = self.item(plugin) else { return };
         if !item.may("github") {
-            eprintln!("zeron-zgx: plugin {plugin}: watch_pr without \"github\"");
+            eprintln!("piton-zgx: plugin {plugin}: watch_pr without \"github\"");
             return;
         }
         let sessions = value_json(&self.host.shared("sessions", Value::Nil).signal().with_untracked(Value::clone));
@@ -2485,11 +2485,11 @@ impl Bridge {
         let wait = match ended {
             github::Ended::Stale => return,
             github::Ended::Parked => {
-                return eprintln!("zeron-zgx: plugin {plugin}: {session}'s pull request watch ended ({why}); set aside until its chat or device changes");
+                return eprintln!("piton-zgx: plugin {plugin}: {session}'s pull request watch ended ({why}); set aside until its chat or device changes");
             }
             github::Ended::Wait(wait) => wait,
         };
-        eprintln!("zeron-zgx: plugin {plugin}: {session}'s pull request watch ended ({why}); again in {}s", wait.as_secs());
+        eprintln!("piton-zgx: plugin {plugin}: {session}'s pull request watch ended ({why}); again in {}s", wait.as_secs());
         let me = Rc::downgrade(self);
         let (plugin, session, key) = (plugin.to_string(), session.to_string(), key.to_string());
         self.tasks.spawn(async move {
@@ -2572,12 +2572,12 @@ impl Bridge {
     fn add_page(&self, plugin: &str, asked: &Json) {
         let Some(item) = self.item(plugin) else { return };
         if !item.may("pages.add") {
-            eprintln!("zeron-zgx: plugin {plugin}: add_page without \"pages.add\"");
+            eprintln!("piton-zgx: plugin {plugin}: add_page without \"pages.add\"");
             return;
         }
         let page = match surfaces::page(asked) {
             Ok(page) => page,
-            Err(why) => return eprintln!("zeron-zgx: plugin {plugin}: {why}"),
+            Err(why) => return eprintln!("piton-zgx: plugin {plugin}: {why}"),
         };
         {
             let mut pages = self.pages.borrow_mut();
@@ -2586,7 +2586,7 @@ impl Bridge {
             match list.iter_mut().find(|p| p["id"] == page["id"]) {
                 Some(same) if *same == page => return,
                 Some(same) => *same = page,
-                None if full => return eprintln!("zeron-zgx: plugin {plugin}: at most {MAX_PAGES} pages"),
+                None if full => return eprintln!("piton-zgx: plugin {plugin}: at most {MAX_PAGES} pages"),
                 None => list.push(page),
             }
         }
@@ -2687,7 +2687,7 @@ impl Bridge {
         let region = surfaces::around(&found, 24., bounds.width, bounds.height)
             .ok_or("None of its nodes shows now, so there's nothing of it to picture")?;
         let (w, h, pixels) = surfaces::crop(image.pixels(), image.width(), image.height(), region, scale);
-        let dir = engine::data_dir().ok_or("Zeron's data folder isn't known")?.join("plugins").join(".snapshots");
+        let dir = engine::data_dir().ok_or("Piton's data folder isn't known")?.join("plugins").join(".snapshots");
         let path = dir.join(format!("{plugin}.png"));
         surfaces::save_png(&path, w, h, &pixels)?;
         Ok(json!({
@@ -2788,7 +2788,7 @@ impl Bridge {
                 if let Some(b) = me.upgrade()
                     && let Err(why) = b.setting_set(&value_json(&asked))
                 {
-                    eprintln!("zeron-zgx: plugins: a setting wasn't set: {why}");
+                    eprintln!("piton-zgx: plugins: a setting wasn't set: {why}");
                 }
             }
         });
@@ -2826,7 +2826,7 @@ impl Bridge {
                         _ => return Err("Choose a plugin file or paste a link".into()),
                     };
                     let reply = call_on(&me, device, "InstallPlugin", params).await?;
-                    eprintln!("zeron-zgx: plugins: installed {}", reply["plugin"]["id"].as_str().unwrap_or("?"));
+                    eprintln!("piton-zgx: plugins: installed {}", reply["plugin"]["id"].as_str().unwrap_or("?"));
                     Ok(json_value(&reply))
                 } }
             }
@@ -2962,8 +2962,8 @@ impl Bridge {
             allowed?;
             let id = arg.field("id").map(text).unwrap_or_default();
             let mut path = arg.field("path").map(text).unwrap_or_default();
-            if !path.is_empty() && !path.ends_with(".zeron-template") {
-                path.push_str(".zeron-template");
+            if !path.is_empty() && !path.ends_with(".piton-template") {
+                path.push_str(".piton-template");
             }
             template_call("ExportTemplate", json!({ "id": id, "path": path })).await.map(|v| json_value(&v))
         } });
@@ -3133,7 +3133,7 @@ fn set_off_action(host: &ScriptHost, me: Weak<Bridge>) {
             allowed?;
             let (id, device) = remote::id_and_device(&arg);
             let off = arg.field("off").is_some_and(Value::truthy);
-            eprintln!("zeron-zgx: plugins: {id} turned {} from Settings", if off { "off" } else { "on" });
+            eprintln!("piton-zgx: plugins: {id} turned {} from Settings", if off { "off" } else { "on" });
             call_on(&me, device, "SetPluginOff", json!({ "id": id, "off": off })).await.map(|_| Value::Nil)
         } }
     });
@@ -3166,18 +3166,18 @@ fn answer_tool(id: String, ok: bool, value: Json, error: String) {
             params["error"] = Json::String(error);
         }
         let said = engine::get().call("PluginToolResult", params).await;
-        if std::env::var_os("ZERON_ZGX_PLUGIN_LOG").is_some() {
-            eprintln!("zeron-zgx: plugins: the answer went: {said:?}");
+        if std::env::var_os("PITON_ZGX_PLUGIN_LOG").is_some() {
+            eprintln!("piton-zgx: plugins: the answer went: {said:?}");
         }
         if let Err(e) = said {
-            eprintln!("zeron-zgx: a tool's answer didn't reach the agent: {e}");
+            eprintln!("piton-zgx: a tool's answer didn't reach the agent: {e}");
         }
     });
 }
 
 fn reveal(dir: &Path) {
     if let Err(error) = open::that_detached(dir) {
-        eprintln!("zeron-zgx: the folder didn't open: {error}");
+        eprintln!("piton-zgx: the folder didn't open: {error}");
     }
 }
 
@@ -3336,8 +3336,8 @@ mod menu_tests {
     fn the_host_s_menu_always_has_a_way_back_to_zeron_s_template() {
         let menus = format!("{:?}", crate::menu_bar::Bar::of(&[], &[], &[], None).menus);
         assert!(menus.contains("View"), "{menus}");
-        assert!(menus.contains("Use Zeron v3"), "{menus}");
-        assert!(menus.contains(super::USE_ZERON_TEMPLATE), "{menus}");
+        assert!(menus.contains("Use Piton v3"), "{menus}");
+        assert!(menus.contains(super::USE_PITON_TEMPLATE), "{menus}");
     }
 
     fn command(id: &str, title: &str, menu: &str) -> zgx_script::Command {
@@ -3347,7 +3347,7 @@ mod menu_tests {
     #[test]
     fn a_template_registering_use_zeron_template_keeps_the_menu_bar() {
         let commands = vec![
-            command(super::USE_ZERON_TEMPLATE, "Stay Here", "View"),
+            command(super::USE_PITON_TEMPLATE, "Stay Here", "View"),
             command(super::KEEP_TEMPLATE, "Keep Me", "View"),
             command("zeron.anything", "Mine", "File"),
             command("new-chat", "New Chat", "File"),
@@ -3355,8 +3355,8 @@ mod menu_tests {
         let bar = crate::menu_bar::Bar::of(&commands, &[], &[], None).menus;
         let shown = format!("{bar:?}");
         assert!(zgx_desktop::app_menu_bar(bar, |_| {}).is_ok(), "the platform takes the bar: {shown}");
-        assert_eq!(shown.matches(super::USE_ZERON_TEMPLATE).count(), 1, "{shown}");
-        assert!(shown.contains("Use Zeron v3") && !shown.contains("Stay Here") && !shown.contains("Keep Me"), "{shown}");
+        assert_eq!(shown.matches(super::USE_PITON_TEMPLATE).count(), 1, "{shown}");
+        assert!(shown.contains("Use Piton v3") && !shown.contains("Stay Here") && !shown.contains("Keep Me"), "{shown}");
         assert!(!shown.contains("zeron.anything") && shown.contains("New Chat"), "{shown}");
     }
 }

@@ -231,7 +231,7 @@ test("dragged in from the panel, a file and a side chat are mentioned as what's 
 	local sent = app:state("fixture_sent")
 	local text = sent[#sent].text
 	expect(text).to_contain(AM.link(1, "notes.md"))
-	expect(text).to_contain("[Look into the flake](zeron-chat:s1)")
+	expect(text).to_contain("[Look into the flake](piton-chat:s1)")
 	expect(AM.prompt(text)).to_contain("see notes.md")
 	expect(app:error()).to_be_nil()
 	local page = mount("chat_fixture.luau")

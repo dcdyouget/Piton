@@ -8,7 +8,7 @@ return ui.column {
 	w_full = true,
 	h_full = true,
 	theme = function(): string
-		return if light:get() then "zeron-light" else "zeron-dark"
+		return if light:get() then "piton-light" else "piton-dark"
 	end,
 	bg = "$zeron.window",
 	ui.column {

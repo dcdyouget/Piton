@@ -69,10 +69,10 @@ end
 M.previews = ui.state("templates_previews", {} :: { [string]: { string } })
 ui.effect(function()
 	local list = M.list:get()
-	local own = { light = "zeron-light", dark = "zeron-dark" }
+	local own = { light = "piton-light", dark = "piton-dark" }
 	local out: { [string]: { string } } = {}
 	for _, t in list do
-		if t.id == "zeron" and t.look then
+		if t.id == "piton" and t.look then
 			local names = wear(t.id, t.look, own)
 			if #names == 2 then
 				own = { light = names[1], dark = names[2] }
@@ -80,7 +80,7 @@ ui.effect(function()
 		end
 	end
 	for _, t in list do
-		local names = if t.look and t.id ~= "zeron" then wear(t.id, t.look, own) else {}
+		local names = if t.look and t.id ~= "piton" then wear(t.id, t.look, own) else {}
 		out[t.id] = if #names > 0 then names else { own.light, own.dark }
 	end
 	M.previews:set(out)

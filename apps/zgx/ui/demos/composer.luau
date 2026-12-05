@@ -753,7 +753,7 @@ local function behind(): Node
 		ui.column {
 			w_full = true,
 			gap = "$space.4",
-			UserMessage { text = "Port the composer dock to zgx: the queue tray first, then the plan. Keep Zeron's tuck." },
+			UserMessage { text = "Port the composer dock to zgx: the queue tray first, then the plan. Keep Piton's tuck." },
 			Markdown {
 				text = "Read `composer_dock.rs` and `queue.rs`. The dock is one element that travels between the new chat and a session; the trays tuck 18 points under the pill with their top corners at 16. I'll port the queue's rows first, then the plan's folding, and leave the handoff fade for last.",
 			},

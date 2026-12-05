@@ -136,7 +136,7 @@ pub fn review(bridge: &Rc<Bridge>, pending: &str) {
     let window = bridge.windows.open(options(), move |cx| {
         let Some(bridge) = weak.upgrade() else { return };
         let host = host(cx, &bridge, names.clone(), slot.clone(), gen_.clone(), last_.clone());
-        crate::serve_sheet(cx, host, "template_consent.luau", crate::dev::switch("ZERON_ZGX_TEMPLATE_REVIEW").is_some());
+        crate::serve_sheet(cx, host, "template_consent.luau", crate::dev::switch("PITON_ZGX_TEMPLATE_REVIEW").is_some());
         cx.on_closed(move || {
             OPEN.with(|open| open.borrow_mut().take());
         });
@@ -149,7 +149,7 @@ pub fn review(bridge: &Rc<Bridge>, pending: &str) {
 fn options() -> WindowOptions {
     WindowOptions {
         resizable: false,
-        ..crate::zeron_window(SIZE.0, SIZE.1)
+        ..crate::piton_window(SIZE.0, SIZE.1)
     }
 }
 
@@ -161,7 +161,7 @@ fn host(
     generation: Rc<Cell<u64>>,
     last: Last,
 ) -> ScriptHost {
-    let host = ScriptHost::new(&cx.ui.runtime, crate::ui_dir().join("template_consent.luau")).app_id(crate::APP_ID);
+    let host = crate::stored_host(ScriptHost::new(&cx.ui.runtime, crate::ui_dir().join("template_consent.luau")));
     host.window_chrome(cx.window_info.titlebar_area.clone(), cx.window_info.controls.clone());
     host.window_zoom(&cx.ui);
     crate::transparency::install(cx, &host);
@@ -201,7 +201,7 @@ fn host(
                         super::preview::approve(&id, &hash)
                     })
             };
-            eprintln!("zeron-zgx: templates: {id} {}", if allow { "kept" } else { "not kept (Not now)" });
+            eprintln!("piton-zgx: templates: {id} {}", if allow { "kept" } else { "not kept (Not now)" });
             match kept {
                 Ok(()) => {
                     if let Some(b) = weak.upgrade() {
@@ -219,7 +219,7 @@ fn host(
             return;
         }
         let name = arg.field("pending").map(text).unwrap_or_default();
-        eprintln!("zeron-zgx: templates: {name} {}", if allow { "allowed" } else { "not allowed (Not now)" });
+        eprintln!("piton-zgx: templates: {name} {}", if allow { "allowed" } else { "not allowed (Not now)" });
         generation.set(generation.get() + 1);
         out.set(record(last.borrow().as_ref(), true, None));
         let (weak, window, out, pending, generation, last) =
@@ -233,7 +233,7 @@ fn host(
                 })
                 .await {
                     Ok(reply) => params["review"] = reply["review"].clone(),
-                    Err(error) => eprintln!("zeron-zgx: templates: no review for {name}: {error}"),
+                    Err(error) => eprintln!("piton-zgx: templates: no review for {name}: {error}"),
                 }
             }
             let result = crate::auth::after_setup(|| {
@@ -246,7 +246,7 @@ fn host(
                 && let Some(root) = super::templates_root()
                 && let Err(error) = super::preview::approve(id, &super::preview::digest(&root.join(id)))
             {
-                eprintln!("zeron-zgx: templates: {id} installed, not kept: {error}");
+                eprintln!("piton-zgx: templates: {id} installed, not kept: {error}");
             }
             if let Some(b) = weak.upgrade() {
                 b.look();
@@ -265,7 +265,7 @@ fn host(
 
 fn said(error: &str) -> String {
     match error {
-        "offline" | "closed" => "Zeron isn't running right now. Try again in a moment.".into(),
+        "offline" | "closed" => "Piton isn't running right now. Try again in a moment.".into(),
         other => other.to_string(),
     }
 }

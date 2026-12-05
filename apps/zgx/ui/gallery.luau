@@ -169,7 +169,7 @@ local GROUPS: { Group } = {
 						gap = "$space.6",
 						block(
 							"STYLES",
-							ds.Text { "Welcome to Zeron", style = "display" },
+							ds.Text { "Welcome to Piton", style = "display" },
 							ds.Text { "Choose a look", style = "title" },
 							ds.Text { "Heading", style = "heading" },
 							ds.Text { "Body copy sits at thirteen points, in Geist.", style = "body" },
@@ -467,7 +467,7 @@ local GROUPS: { Group } = {
 				id = "sidebar",
 				title = "App shell",
 				fill = true,
-				about = "The window as Zeron's: its title bar, its sidebar (grouped, sorted, your sections, dragged), a new chat over its wallpaper, a session's page, the composer travelling between them.",
+				about = "The window as Piton's: its title bar, its sidebar (grouped, sorted, your sections, dragged), a new chat over its wallpaper, a session's page, the composer travelling between them.",
 				demo = function()
 					local compact = ui.persist("demo_sidebar_compact", true)
 					local collapsed = ui.state("demo_sidebar_collapsed", false)
@@ -477,9 +477,9 @@ local GROUPS: { Group } = {
 					}
 					local projects: { SidebarTypes.Project } = {
 						{
-							id = "zeron",
-							name = "Zeron",
-							src = "assets/favicons/zeron.png",
+							id = "piton",
+							name = "Piton",
+							src = "assets/favicons/piton.png",
 							hue = "violet",
 							sessions = {
 								{ id = "s-onboarding", created = "2d", title = "Onboarding in zgx", status = "working", time = "now", agent = "claude", device = "MacBook Pro", branch = "zeron/zgx-onboarding", pr = { number = 1094, state = "draft", title = "zgx onboarding and design system" } },
@@ -684,7 +684,7 @@ local GROUPS: { Group } = {
 					local page_ref = ui.ref()
 					local DOCK: SpringOptions = { stiffness = 730, damping = 54 }
 					local dock_ref = ui.ref()
-					local project = ui.state("demo_sidebar_project", "zeron" :: string?)
+					local project = ui.state("demo_sidebar_project", "piton" :: string?)
 					local project_choices: { ComposerTypes.Project } = {}
 					for _, p in projects do
 						table.insert(project_choices, { value = p.id, label = p.name, hue = p.hue, src = p.src })
@@ -1492,7 +1492,7 @@ local GROUPS: { Group } = {
 			{
 				id = "marks",
 				title = "Marks",
-				about = "The agents Zeron runs, each on its tile.",
+				about = "The agents Piton runs, each on its tile.",
 				demo = function()
 					return block(
 						"MARKS",
@@ -1874,7 +1874,7 @@ return ui.overlay {
 	w_full = true,
 	h_full = true,
 	theme = function()
-		return if dark:get() then "zeron-dark" else "zeron-light"
+		return if dark:get() then "piton-dark" else "piton-light"
 	end,
 	bg = function()
 		return if frosted:get() then "$background" else "$zeron.window"

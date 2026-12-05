@@ -172,7 +172,7 @@ Next: replies.]],
 	[[No. The reply's text is committed on its own timer, about 30 times a second, and each commit parses only the text added since the last one. The display then draws at its own rate.
 
 - Faster commits make no visible difference above roughly 30 a second.
-- Slower ones (Zeron's 8 a second) make the text arrive in visible lumps.
+- Slower ones (Piton's 8 a second) make the text arrive in visible lumps.
 
 So the cadence is fixed, and the cost of each commit is the size of what arrived, not the size of the reply.]],
 }
@@ -212,7 +212,7 @@ local TOOLS: { { { any } } } = {
 		{ "exec", "Ran", "cargo test -p zeron-ui fold_" },
 		{ "todo", "Updated", "the plan" },
 	},
-	{ { "edit", "Edited", "ds/themes/zeron-light.json", 1, 1 } },
+	{ { "edit", "Edited", "ds/themes/piton-light.json", 1, 1 } },
 	{
 		{ "read", "Read", "crates/ui/src/transcript.rs" },
 		{ "write", "Wrote", "ds/user_message.luau", 118 },

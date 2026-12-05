@@ -24,9 +24,9 @@ end
 
 templates.now:set({
 	state = "ready",
-	active = "zeron",
+	active = "piton",
 	list = {
-		{ id = "zeron", name = "Zeron", builtin = true, active = true, status = "ok" },
+		{ id = "piton", name = "Piton", builtin = true, active = true, status = "ok" },
 		{ id = "ledger", name = "Ledger", author = "you", builtin = false, active = false, status = "ok" },
 	},
 } :: any)
@@ -136,7 +136,7 @@ end }
 ui.command { id = "read", title = "Read what's worn", run = function()
 	local slots = palettes.slots(data.LEDGER_FILE :: any)
 	worn:set(`{ui.theme.current:peek()} {ui.theme.get("zeron.window")}`)
-	slots_said:set(`{if slots.light then slots.light.id else "zeron"} {if slots.dark then slots.dark.id or "ledger" else "zeron"}`)
+	slots_said:set(`{if slots.light then slots.light.id else "piton"} {if slots.dark then slots.dark.id or "ledger" else "piton"}`)
 end }
 
 publish()

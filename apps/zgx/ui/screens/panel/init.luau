@@ -1,4 +1,4 @@
--- The session page's right panel: tabs, as Zeron's right panel has them (crates/ui/src/shell.rs `render_right_tab_strip`, surface_chrome.rs), each tab a file view
+-- The session page's right panel: tabs, as Piton's right panel has them (crates/ui/src/shell.rs `render_right_tab_strip`, surface_chrome.rs), each tab a file view
 
 local ds = require("@ds")
 local control = require("@ds/control")
@@ -40,7 +40,7 @@ do
 	if ok then
 		Terminal = found
 	else
-		print(`zeron-zgx: the panel's terminals didn't load: {found}`)
+		print(`piton-zgx: the panel's terminals didn't load: {found}`)
 	end
 end
 
@@ -63,7 +63,7 @@ do
 		Lanes = found
 		lanes_card = (require :: any)("@app/screens/chat/lanes")
 	else
-		print(`zeron-zgx: the panel's side chats didn't load: {found}`)
+		print(`piton-zgx: the panel's side chats didn't load: {found}`)
 	end
 end
 
@@ -83,7 +83,7 @@ do
 	if ok then
 		Browser = found
 	else
-		print(`zeron-zgx: the panel's browser didn't load: {found}`)
+		print(`piton-zgx: the panel's browser didn't load: {found}`)
 	end
 end
 
@@ -96,7 +96,7 @@ do
 	if ok then
 		Home = found
 	else
-		print(`zeron-zgx: the panel's home didn't load: {found}`)
+		print(`piton-zgx: the panel's home didn't load: {found}`)
 	end
 end
 
@@ -1259,7 +1259,7 @@ M.Panel = ui.component(function(props: Props): Node
 		if ok then
 			return built
 		end
-		print(`zeron-zgx: a panel tab didn't build: {built}`)
+		print(`piton-zgx: a panel tab didn't build: {built}`)
 		return ds.EmptyState {
 			icon = "danger-triangle",
 			size = "sm",

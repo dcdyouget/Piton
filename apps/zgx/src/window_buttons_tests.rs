@@ -275,12 +275,12 @@ fn every_menu_item_is_in_the_command_palette() {
         assert!(app.host.run_command("shell.palette"), "the palette didn't open");
         app.wait_until(|app| app.find(field).is_some());
         app.frames(20);
-        let label = if id == crate::plugins::USE_ZERON_TEMPLATE { "Use Zeron v3".to_owned() } else { title.clone() };
+        let label = if id == crate::plugins::USE_PITON_TEMPLATE { "Use Piton v3".to_owned() } else { title.clone() };
         app.type_text(field, &label);
         app.frames(20);
         let row = format!("role:option \"{label}\"");
         assert!(app.find(&row).is_some(), "{id} (\"{title}\") isn't in the palette: {}", app.texts().join("|"));
-        if !own.contains(&id.as_str()) && (id == "shell.pin" || id == crate::plugins::USE_ZERON_TEMPLATE) {
+        if !own.contains(&id.as_str()) && (id == "shell.pin" || id == crate::plugins::USE_PITON_TEMPLATE) {
             ran.borrow_mut().clear();
             app.click(&row);
             app.frames(20);
@@ -296,7 +296,7 @@ fn every_menu_item_is_in_the_command_palette() {
         }
     }
     let ids: Vec<String> = items.iter().map(|i| text(i, "id")).collect();
-    assert!(ids.iter().any(|i| i == crate::plugins::USE_ZERON_TEMPLATE), "the way back to the default interface: {ids:?}");
+    assert!(ids.iter().any(|i| i == crate::plugins::USE_PITON_TEMPLATE), "the way back to the default interface: {ids:?}");
     assert!(!ids.iter().any(|i| i == crate::plugins::KEEP_TEMPLATE), "Keep is the preview toast's alone");
 }
 

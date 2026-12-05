@@ -21,7 +21,7 @@ local Warm = require("@app/screens/chat/warm")
 local DropOverlay = require("@ds/drop_overlay")
 local Asks = require("@app/screens/chat/asks")
 local Invocations = require("@app/screens/chat/invocations")
-local ZeronCommands = require("@app/screens/chat/zeron_commands")
+local PitonCommands = require("@app/screens/chat/zeron_commands")
 local Appshots = require("@app/screens/chat/appshots")
 local Carried = require("@app/screens/chat/carried")
 local ComposerAtoms = require("@ds/composer_atoms")
@@ -687,7 +687,7 @@ local function Composer(): Node
 			return session_id:get() ~= nil
 		end,
 		run = function(name: string)
-			ZeronCommands.run(name, session_id:peek())
+			PitonCommands.run(name, session_id:peek())
 		end,
 		cargo = function(): { any }
 			return shared.cargo:get()
@@ -764,7 +764,7 @@ local function Composer(): Node
 				shared.text:set("")
 				shared.atoms:set({})
 			end)
-			ZeronCommands.run(zeron, session_id:peek())
+			PitonCommands.run(zeron, session_id:peek())
 			return
 		end
 		local typed, carried, raw_draft, raw_atoms = shared.take()

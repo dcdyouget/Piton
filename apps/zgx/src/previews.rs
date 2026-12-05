@@ -203,13 +203,13 @@ mod tests {
     fn a_snapshot_names_each_service_through_the_proxy() {
         let item = json!({
             "proxyPort": 27800,
-            "services": [{ "id": "a", "name": "web", "port": 3000, "hostname": "web.zeron.localhost", "projectName": "site", "deviceName": "mac", "cwd": "/w" }],
+            "services": [{ "id": "a", "name": "web", "port": 3000, "hostname": "web.piton.localhost", "projectName": "site", "deviceName": "mac", "cwd": "/w" }],
             "remote": false
         });
         let v = snapshot("c1", &item);
         let Value::List(list) = v.field("services").unwrap() else { panic!("services") };
         assert_eq!(list.len(), 1);
-        assert_eq!(crate::auth::text(&list[0].field("url").unwrap()), "http://web.zeron.localhost:27800");
+        assert_eq!(crate::auth::text(&list[0].field("url").unwrap()), "http://web.piton.localhost:27800");
         assert!(v.field("ready").unwrap().truthy());
         assert_eq!(crate::auth::text(&list[0].field("process").unwrap()), "");
     }
@@ -265,7 +265,7 @@ mod tests {
             ]),
             "cargo test zeron_engine"
         );
-        assert_eq!(label(&["/usr/bin/zeron-engine", "serve"]), "zeron-engine");
+        assert_eq!(label(&["/usr/bin/piton-engine", "serve"]), "piton-engine");
         assert_eq!(label(&["node", "/w/server.js"]), "node server.js");
         assert_eq!(
             label(&["node", "/w/node_modules/.bin/vite", "--port", "5173"]),

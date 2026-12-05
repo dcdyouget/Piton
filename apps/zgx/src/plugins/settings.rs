@@ -86,7 +86,7 @@ pub fn declared(plugin: &str, manifest: &Json, builtin: bool) -> Vec<Setting> {
     let mut out: Vec<Setting> = Vec::new();
     let Some(list) = manifest["settings"].as_array() else { return out };
     for raw in list.iter().take(MAX_SETTINGS) {
-        let skip = |why: &str| eprintln!("zeron-zgx: plugin {plugin}: a setting left out: {why}");
+        let skip = |why: &str| eprintln!("piton-zgx: plugin {plugin}: a setting left out: {why}");
         let id = raw["id"].as_str().or(match raw["kind"].as_str() {
             Some("permission") => raw["permission"].as_str(),
             Some("wallpaper") => Some("wallpaper"),
@@ -123,7 +123,7 @@ pub fn declared(plugin: &str, manifest: &Json, builtin: bool) -> Vec<Setting> {
         }
         if kind == "permission" {
             if !builtin {
-                skip(&format!("{id}: a permission row is Zeron's own plugins' alone"));
+                skip(&format!("{id}: a permission row is Piton's own plugins' alone"));
                 continue;
             }
             let Some(permission) = raw["permission"].as_str().filter(|p| PERMISSIONS.contains(p)) else {
@@ -227,7 +227,7 @@ fn plain(text: &str, most: usize) -> String {
 
 pub fn status(setting: &Setting, asked: &Json) -> Result<Option<Json>, String> {
     if zeron_s(&setting.kind) {
-        return Err(format!("A {} row's status is Zeron's", setting.kind));
+        return Err(format!("A {} row's status is Piton's", setting.kind));
     }
     if asked.is_null() {
         return Ok(None);
@@ -425,7 +425,7 @@ impl Book {
 }
 
 pub fn manifest_in(snapshot: &Path) -> Option<Json> {
-    let text = std::fs::read_to_string(snapshot.join("zeron-plugin.json")).ok()?;
+    let text = std::fs::read_to_string(snapshot.join("piton-plugin.json")).ok()?;
     serde_json::from_str(&text).ok()
 }
 
@@ -659,13 +659,13 @@ mod tests {
         let v = book.values("appshots");
         assert_eq!((v["enabled"].clone(), v["sound"].clone(), v["shortcut"].clone(), v["destination"].clone()), (json!(false), json!(true), json!("ctrl+alt+space"), json!("automatic")));
         assert!(book.set_status("appshots", "shortcut", &json!({ "badge": "Set up", "tone": "warning", "text": "This shortcut is unavailable. Choose a different key combination." })).unwrap());
-        assert!(book.set_status("appshots", "screen-recording", &json!({ "badge": "Ready" })).is_err(), "a permission's status is Zeron's");
+        assert!(book.set_status("appshots", "screen-recording", &json!({ "badge": "Ready" })).is_err(), "a permission's status is Piton's");
     }
 
     #[test]
     fn a_page_may_say_what_it_is_in_plain_words() {
         let mut m = manifest();
-        assert_eq!(page_description(&m), None, "none: Zeron's own line");
+        assert_eq!(page_description(&m), None, "none: Piton's own line");
         m["settings_description"] = json!("Set up once,\n\tone permission at a time.   ");
         assert_eq!(page_description(&m).as_deref(), Some("Set up once, one permission at a time."));
         m["settings_description"] = json!("x".repeat(500));

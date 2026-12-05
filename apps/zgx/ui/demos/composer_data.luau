@@ -26,7 +26,7 @@ local FILES: { Mentions.Item } = {
 	{ value = "apps/zgx/ui/ds/composer.luau", label = "composer.luau", detail = "apps/zgx/ui/ds", file = true },
 	{ value = "apps/zgx/ui/ds/composer_dock.luau", label = "composer_dock.luau", detail = "apps/zgx/ui/ds", file = true },
 	{ value = "apps/zgx/ui/gallery.luau", label = "gallery.luau", detail = "apps/zgx/ui", file = true },
-	{ value = "apps/zgx/ui/ds/themes/zeron-dark.json", label = "zeron-dark.json", detail = "apps/zgx/ui/ds/themes", file = true },
+	{ value = "apps/zgx/ui/ds/themes/piton-dark.json", label = "piton-dark.json", detail = "apps/zgx/ui/ds/themes", file = true },
 	{ value = "apps/zgx/README.md", label = "README.md", detail = "apps/zgx", file = true },
 	{ value = "Cargo.toml", label = "Cargo.toml", detail = "", file = true },
 }
@@ -65,7 +65,7 @@ local IMAGE_ART: Cargo = { id = "c-art", kind = "image", name = "plate-1-night.j
 local IMAGE_FOREST: Cargo = { id = "c-forest", kind = "image", name = "forest-back.jpg", src = "assets/cards/forest/back.webp", meta = "JPEG · 640 KB" }
 local FILE_DOCK: Cargo = { id = "c-dock", kind = "file", name = "composer_dock.rs", meta = "Rust · 48 KB" }
 local FILE_QUEUE: Cargo = { id = "c-queue", kind = "file", name = "message_queue.rs", meta = "Rust · 12 KB" }
-local FILE_THEME: Cargo = { id = "c-theme", kind = "file", name = "zeron-dark.json", meta = "JSON · 9 KB" }
+local FILE_THEME: Cargo = { id = "c-theme", kind = "file", name = "piton-dark.json", meta = "JSON · 9 KB" }
 local FILE_LOG: Cargo = { id = "c-log", kind = "file", name = "crash-2026-10-29.log", meta = "Log · 3 KB" }
 local PASTED: Cargo = { id = "c-paste", kind = "text", name = "Pasted text", meta = "412 lines · 18 KB" }
 local PASTED_SHORT: Cargo = { id = "c-paste-2", kind = "text", name = "Pasted text", meta = "36 lines · 2 KB" }
@@ -129,7 +129,7 @@ function M.todos(): { Dock.Todo }
 		{ id = "t4", text = "Fold the running tray when nothing runs", state = "pending" },
 		{ id = "t5", text = "Capture every state in dark and light", state = "pending" },
 		{ id = "t6", text = "Check frames while typing a long draft", state = "pending" },
-		{ id = "t7", text = "Write up what Zeron's composer has that ours doesn't", state = "pending" },
+		{ id = "t7", text = "Write up what Piton's composer has that ours doesn't", state = "pending" },
 	}
 end
 
@@ -242,7 +242,7 @@ local QUESTION_MULTI: Ask.Question = {
 local APPROVAL: Ask.Approval = {
 	title = "Run this command?",
 	command = "cargo test --workspace -- --nocapture",
-	cwd = "~/.zeron/worktrees/comet-native/swift-delta",
+	cwd = "~/.piton/worktrees/comet-native/swift-delta",
 	detail = "Runs every crate's tests; about four minutes.",
 }
 
@@ -251,7 +251,7 @@ local NOTICES: { [string]: Notice } = {
 	reconnecting = { tone = "info", spinner = true, text = "Reconnecting — messages will send once the connection recovers." },
 	sending = { tone = "neutral", spinner = true, text = "Sending…" },
 	error = { tone = "danger", text = "Send failed: devbox didn't answer." },
-	too_large = { tone = "danger", text = "Zeron.app.zip is too large (24 MB max)." },
+	too_large = { tone = "danger", text = "Piton.app.zip is too large (24 MB max)." },
 	too_many = { tone = "warning", text = "Up to 20 files at a time. 2 were left out." },
 	restored = { tone = "neutral", text = "Draft restored from Tuesday." },
 	archived = { tone = "neutral", text = "This chat is archived." },

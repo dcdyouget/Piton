@@ -34,7 +34,7 @@ pub const HOST_COMMANDS: &str = "zeron.";
 
 pub const DEFAULT_INTERFACE_KEY: &str = "cmd+alt+shift+home";
 
-const USE_ZERON_TITLE: &str = "Use Zeron v3";
+const USE_PITON_TITLE: &str = "Use Piton v3";
 
 pub fn is_plugins(command: &Command) -> bool {
     command.id.contains('/')
@@ -118,7 +118,7 @@ impl Menus {
     fn new() -> Self {
         let mut menus = Menus::default();
         if let Some(key) = accelerator(DEFAULT_INTERFACE_KEY) {
-            menus.keys.insert(key.label(), plugins::USE_ZERON_TEMPLATE.to_string());
+            menus.keys.insert(key.label(), plugins::USE_PITON_TEMPLATE.to_string());
         }
         menus
     }
@@ -136,15 +136,15 @@ impl Menus {
         }
         let title = clean(&command.title);
         if command.id.is_empty() || command.id.contains('\0') || title.is_empty() {
-            eprintln!("zeron-zgx: menus: `{}` has no id or title a menu can show; left out", command.id);
+            eprintln!("piton-zgx: menus: `{}` has no id or title a menu can show; left out", command.id);
             return;
         }
         if command.id.starts_with(HOST_COMMANDS) {
-            eprintln!("zeron-zgx: menus: {} is the host's; the script's is left out", command.id);
+            eprintln!("piton-zgx: menus: {} is the host's; the script's is left out", command.id);
             return;
         }
         if !self.ids.insert(command.id.clone()) {
-            eprintln!("zeron-zgx: menus: {} is declared twice; shown once", command.id);
+            eprintln!("piton-zgx: menus: {} is declared twice; shown once", command.id);
             return;
         }
         let mut item = AppMenuEntry::item(title.clone(), command.id.as_str());
@@ -152,7 +152,7 @@ impl Menus {
             match self.claim(command, key) {
                 Ok(accelerator) => item = item.accelerator(accelerator),
                 Err(why) => {
-                    eprintln!("zeron-zgx: menus: {}'s shortcut `{key}` left off ({why:?})", command.id);
+                    eprintln!("piton-zgx: menus: {}'s shortcut `{key}` left off ({why:?})", command.id);
                     if let Some((plugin, _)) = command.id.split_once('/') {
                         self.dropped.push((at, Dropped { plugin: plugin.to_string(), key: key.to_string(), title, why }));
                     }
@@ -182,8 +182,8 @@ impl Menus {
     }
 
     fn title_of(&self, id: &str) -> String {
-        if id == plugins::USE_ZERON_TEMPLATE {
-            return USE_ZERON_TITLE.to_string();
+        if id == plugins::USE_PITON_TEMPLATE {
+            return USE_PITON_TITLE.to_string();
         }
         for menu in &self.menus {
             for entry in &menu.entries {
@@ -212,7 +212,7 @@ impl Menus {
         if let Some(preview) = preview {
             entries.push(AppMenuEntry::item(format!("Keep {}…", clean(&preview.name)), plugins::KEEP_TEMPLATE));
         }
-        let mut back = AppMenuEntry::item(USE_ZERON_TITLE, plugins::USE_ZERON_TEMPLATE);
+        let mut back = AppMenuEntry::item(USE_PITON_TITLE, plugins::USE_PITON_TEMPLATE);
         if let Some(key) = accelerator(DEFAULT_INTERFACE_KEY) {
             back = back.accelerator(key);
         }
@@ -240,7 +240,7 @@ pub fn accelerator(text: &str) -> Option<MenuAccelerator> {
             "alt" | "opt" | "option" => modifiers.alt = true,
             "shift" => modifiers.shift = true,
             other => {
-                eprintln!("zeron-zgx: menus: unknown modifier `{other}` in `{text}`");
+                eprintln!("piton-zgx: menus: unknown modifier `{other}` in `{text}`");
                 return None;
             }
         }
@@ -262,7 +262,7 @@ pub fn accelerator(text: &str) -> Option<MenuAccelerator> {
         "pagedown" => Key::PageDown,
         single if single.chars().count() == 1 => Key::Character(single.into()),
         other => {
-            eprintln!("zeron-zgx: menus: unknown key `{other}` in `{text}`");
+            eprintln!("piton-zgx: menus: unknown key `{other}` in `{text}`");
             return None;
         }
     };
@@ -357,16 +357,16 @@ impl MenuBar {
             return;
         }
         if let Err(error) = self.platform.set_menus(bar.menus.clone()) {
-            eprintln!("zeron-zgx: MENU BAR REFUSED: {error}. Zeron's own commands alone instead; plugins' are out of the menu bar until the next change.");
+            eprintln!("piton-zgx: MENU BAR REFUSED: {error}. Piton's own commands alone instead; plugins' are out of the menu bar until the next change.");
             if let Err(error) = self.platform.set_menus(bar.own.clone()) {
-                eprintln!("zeron-zgx: MENU BAR REFUSED AGAIN (Zeron's own): {error}. The host's items alone.");
+                eprintln!("piton-zgx: MENU BAR REFUSED AGAIN (Piton's own): {error}. The host's items alone.");
                 if let Err(error) = self.platform.set_menus(Bar::host_only(None)) {
-                    eprintln!("zeron-zgx: menus: {error}");
+                    eprintln!("piton-zgx: menus: {error}");
                 }
             }
         }
         if let Err(error) = self.platform.set_reserved_shortcuts(bar.reserved.clone()) {
-            eprintln!("zeron-zgx: reserved shortcuts: {error}");
+            eprintln!("piton-zgx: reserved shortcuts: {error}");
         }
         plugins::shortcuts_taken(bar.dropped.clone());
         *self.installed.borrow_mut() = Some(bar);

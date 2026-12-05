@@ -18,7 +18,7 @@ local function window(content: () -> Node): Node
 		relative = true,
 		theme = (function(): string?
 			local s = scheme:get()
-			return if s == "system" then nil else `zeron-{s}`
+			return if s == "system" then nil else `piton-{s}`
 		end) :: any,
 		ui.show(function()
 			return frosted:get()

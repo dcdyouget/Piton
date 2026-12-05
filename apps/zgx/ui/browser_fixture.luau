@@ -145,7 +145,7 @@ return ui.column {
 	w_full = true,
 	h_full = true,
 	theme = function(): string
-		return if dark:get() then "zeron-dark" else "zeron-light"
+		return if dark:get() then "piton-dark" else "piton-light"
 	end,
 	bg = "$background",
 	on_focus = function()

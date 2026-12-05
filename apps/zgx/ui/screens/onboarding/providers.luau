@@ -202,7 +202,7 @@ return function(props: Props): Node
 		place = "providers",
 		step = props.step,
 		count = props.count,
-		back = Onboarding.Back { on_click = props.on_back },
+		back = nil,
 		aside = ui.show(checked, Onboarding.Quiet { label = ui.t("onboarding.skip_for_now") :: any, on_click = props.on_continue }),
 		continue = {
 			label = ui.t("common.continue") :: any,

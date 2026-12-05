@@ -55,7 +55,7 @@ end
 local function restart()
 	asked:set(true)
 	M.call_restart():after(function() end, function(err: any)
-		print(`zeron-zgx: the engine didn't restart: {err}`)
+		print(`piton-zgx: the engine didn't restart: {err}`)
 		asked:set(false)
 	end)
 end

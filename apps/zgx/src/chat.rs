@@ -491,7 +491,7 @@ const FOLDED_AT_ONCE: usize = 64;
 fn folding(entries: Vec<(usize, String, Json)>, context: &RowContext) -> Folding {
     let (sender, results) = std::sync::mpsc::channel();
     let (doc, device, model) = (context.doc.clone(), context.device.clone(), context.model.clone());
-    let spawned = std::thread::Builder::new().name("zeron-fold".into()).spawn(move || {
+    let spawned = std::thread::Builder::new().name("piton-fold".into()).spawn(move || {
         let mut batch = Vec::with_capacity(FOLDED_AT_ONCE);
         for (at, id, entry) in entries {
             batch.push(fold_off(at, id, &entry, &doc, device.as_deref(), model.as_deref()));
@@ -505,7 +505,7 @@ fn folding(entries: Vec<(usize, String, Json)>, context: &RowContext) -> Folding
         let _ = sender.send(batch);
     });
     if let Err(error) = spawned {
-        eprintln!("zeron-zgx: a chat's rows: no worker ({error})");
+        eprintln!("piton-zgx: a chat's rows: no worker ({error})");
     }
     Folding { results }
 }
@@ -546,7 +546,7 @@ fn room_to_keep() -> bool {
 
 fn keeping_chats() -> bool {
     thread_local! {
-        static ON: bool = std::env::var("ZERON_ZGX_KEEP_CHATS").map_or(true, |v| v != "0");
+        static ON: bool = std::env::var("PITON_ZGX_KEEP_CHATS").map_or(true, |v| v != "0");
     }
     ON.with(|on| *on)
 }
@@ -1435,7 +1435,7 @@ impl Chats {
         kept.push(LetGo { at: std::time::Instant::now(), bytes, id, entries, older_todo, built, built_model, context, context_usage });
         prune_let_go(&mut kept);
         eprintln!(
-            "zeron-zgx: chat: kept chats let go of: {}, {:.1} MB",
+            "piton-zgx: chat: kept chats let go of: {}, {:.1} MB",
             kept.len(),
             kept.iter().map(|held| held.bytes).sum::<usize>() as f64 / 1e6
         );
@@ -1447,7 +1447,7 @@ impl Chats {
             zgx::timer::sleep(LET_GO_SETTLE).await;
             if me.let_go_turn.get() == turn && !room_to_keep() && !me.let_go.borrow().is_empty() {
                 me.let_go.borrow_mut().clear();
-                eprintln!("zeron-zgx: chat: kept chats let go of: none (the app's footprint at rest is past its mark)");
+                eprintln!("piton-zgx: chat: kept chats let go of: none (the app's footprint at rest is past its mark)");
             }
         });
     }
@@ -1485,11 +1485,11 @@ impl Chats {
             return;
         }
         self.catalog_state.set(CatalogState::Loading);
-        let mock = std::env::var("ZERON_ZGX_MOCK").is_ok_and(|v| v == "1");
+        let mock = std::env::var("PITON_ZGX_MOCK").is_ok_and(|v| v == "1");
         let list = match engine::get().call("ListHarnesses", json!({ "includeRegistry": true })).await {
             Ok(list) => list,
             Err(error) => {
-                eprintln!("zeron-zgx: chat: the agents didn't list: {error}");
+                eprintln!("piton-zgx: chat: the agents didn't list: {error}");
                 self.catalog_state.set(CatalogState::Looking);
                 return;
             }
@@ -1533,7 +1533,7 @@ impl Chats {
                             .borrow_mut()
                             .insert(id, list.as_array().cloned().unwrap_or_default());
                     }
-                    Err(error) => eprintln!("zeron-zgx: chat: {id}'s models didn't list: {error}"),
+                    Err(error) => eprintln!("piton-zgx: chat: {id}'s models didn't list: {error}"),
                 }
                 left.set(left.get() - 1);
                 if left.get() == 0 {
@@ -1601,7 +1601,7 @@ impl Chats {
                             .insert(id, list.as_array().cloned().unwrap_or_default());
                         me.publish_catalog();
                     }
-                    Err(error) => eprintln!("zeron-zgx: chat: {id}'s models didn't list again: {error}"),
+                    Err(error) => eprintln!("piton-zgx: chat: {id}'s models didn't list again: {error}"),
                 }
             });
         } else if self.remote.borrow().as_ref().is_some_and(|r| r.device == device) {
@@ -1685,7 +1685,7 @@ impl Chats {
             match list {
                 Ok(list) => break list,
                 Err(error) => {
-                    eprintln!("zeron-zgx: chat: {device}'s agents didn't list: {error}");
+                    eprintln!("piton-zgx: chat: {device}'s agents didn't list: {error}");
                     self.settle_remote(&device, turn);
                     zgx::timer::sleep(RETRY_AFTER[tries.min(RETRY_AFTER.len() - 1)]).await;
                     tries += 1;
@@ -1719,7 +1719,7 @@ impl Chats {
                     match list {
                         Ok(list) => break Some(list),
                         Err(error) => {
-                            eprintln!("zeron-zgx: chat: {id}'s models on {device} didn't list: {error}");
+                            eprintln!("piton-zgx: chat: {id}'s models on {device} didn't list: {error}");
                             if tries == MODEL_RETRIES {
                                 break None;
                             }
@@ -2740,7 +2740,7 @@ impl View {
                 .map_err(|e| engine::outcome(&e));
         }
         if fresh && config["harness"].is_null() {
-            eprintln!("zeron-zgx: chat: {id}: no agent to send with (the chat isn't known here yet)");
+            eprintln!("piton-zgx: chat: {id}: no agent to send with (the chat isn't known here yet)");
             self.mark_failed(&id, &message_id, None);
             return Err("missing");
         }
@@ -2769,7 +2769,7 @@ impl View {
                 match first_send(switching, engine.call("Mutate", params), command_with(&id, run.clone(), &transfers)).await {
                     Ok(sent) => sent,
                     Err(e) => {
-                        eprintln!("zeron-zgx: chat: {id}: a new chat's agent wasn't set: {e}");
+                        eprintln!("piton-zgx: chat: {id}: a new chat's agent wasn't set: {e}");
                         chats.starting.borrow_mut().remove(&id);
                         chats.publish_views();
                         self.mark_failed(&id, &message_id, None);
@@ -2796,7 +2796,7 @@ impl View {
                 .call("Mutate", json!({ "op": "setChatConfig", "chatId": id, "config": config }))
                 .await
             {
-                eprintln!("zeron-zgx: chat: a sent pick didn't reach the chat's config: {e}");
+                eprintln!("piton-zgx: chat: a sent pick didn't reach the chat's config: {e}");
             }
         }
         self.publish_messages();
@@ -3324,7 +3324,7 @@ fn run_request(config: &Json, cwd: &str) -> Json {
 }
 
 async fn warm(args: Value) -> Result<Value, Outcome> {
-    if std::env::var("ZERON_WARM_START").is_ok_and(|v| v == "0") {
+    if std::env::var("PITON_WARM_START").is_ok_and(|v| v == "0") {
         return Ok(Value::Nil);
     }
     let id = args.field("id").map(text).filter(|id| plain_id(id)).ok_or("missing")?;
@@ -3400,7 +3400,7 @@ where
     }
     let (configured, sent) = both(configure, send).await;
     if let Err(e) = configured {
-        eprintln!("zeron-zgx: chat: a new chat's config wasn't set: {e}");
+        eprintln!("piton-zgx: chat: a new chat's config wasn't set: {e}");
     }
     Ok(sent)
 }
@@ -3438,7 +3438,7 @@ async fn command_with(chat: &str, command: Json, transfers: &[Json]) -> Result<(
         .await
         .map(|_| ())
         .map_err(|e| {
-            eprintln!("zeron-zgx: chat: {} for {chat} wasn't taken: {e}", command["kind"]);
+            eprintln!("piton-zgx: chat: {} for {chat} wasn't taken: {e}", command["kind"]);
             engine::outcome(&e)
         })
 }
@@ -3791,7 +3791,7 @@ fn quote_chip(place: &str, body: &str) -> Value {
     ])
 }
 
-const ANNOTATION_SCHEME: &str = "](zeron-annotation:";
+const ANNOTATION_SCHEME: &str = "](piton-annotation:";
 
 struct Pick {
     index: u32,
@@ -7356,7 +7356,7 @@ mod tests {
         assert!(is(sender.field("title"), "Layout pass"));
         assert!(is(m.field("text"), "All done."));
         assert!(is(m.field("copy"), "All done."));
-        let typed = "[Message from Zeron chat x]\n\nhi";
+        let typed = "[Message from Piton chat x]\n\nhi";
         let m = message(&said(typed.to_owned()), None).unwrap();
         assert!(m.field("sender").is_none_or(|s| matches!(s, Value::Nil)));
         assert!(is(m.field("text"), typed));
@@ -7364,7 +7364,7 @@ mod tests {
 
     #[test]
     fn attached_chats_are_cards_and_mentioned_ones_stay_in_the_words() {
-        let block = format!("{CHATS_HEADER}\n- [Fix the build](zeron-chat:c1)\n- [Write \\[docs\\]](zeron-chat:c2)");
+        let block = format!("{CHATS_HEADER}\n- [Fix the build](piton-chat:c1)\n- [Write \\[docs\\]](piton-chat:c2)");
         let (words, chats) = split_chats(&format!("look at these\n\n{block}"));
         assert_eq!(words, "look at these");
         assert_eq!(
@@ -7373,10 +7373,10 @@ mod tests {
         );
         let (words, chats) = split_chats(&block);
         assert_eq!((words.as_str(), chats.len()), ("", 2));
-        let mention = "ask [Fix the build](zeron-chat:c1) about it";
+        let mention = "ask [Fix the build](piton-chat:c1) about it";
         assert_eq!(split_chats(mention), (mention.to_owned(), Vec::new()));
         for odd in [
-            format!("hi\n\n{CHATS_HEADER}\n- see [Fix](zeron-chat:c1)"),
+            format!("hi\n\n{CHATS_HEADER}\n- see [Fix](piton-chat:c1)"),
             format!("hi\n\n{CHATS_HEADER}\n- [site](https://example.com)"),
         ] {
             assert_eq!(split_chats(&odd), (odd.clone(), Vec::new()), "{odd}");
@@ -7709,7 +7709,7 @@ mod tests {
     #[test]
     fn a_row_plainly_there_is_one_building_it_makes() {
         let tool = |id: &str| json!({ "kind": "tool", "id": id, "resolved": true, "call": { "kind": "exec", "command": "ls" } });
-        let show = json!({ "kind": "tool", "id": "s", "resolved": true, "call": { "kind": "mcp", "server": "zeron", "tool": "show_visual", "input": {} } });
+        let show = json!({ "kind": "tool", "id": "s", "resolved": true, "call": { "kind": "mcp", "server": "piton", "tool": "show_visual", "input": {} } });
         let thought = |text: &str| json!({ "kind": "reasoning", "id": "r", "text": text });
         let reply = |parts: Vec<Json>| json!({ "id": "a", "role": "assistant", "status": "done", "parts": parts });
         let cases = [
@@ -7752,7 +7752,7 @@ mod tests {
     fn display_tools_are_their_output_alone() {
         let mcp = |id: &str, tool: &str, resolved: bool, error: bool| {
             json!({ "kind": "tool", "id": id, "resolved": resolved, "isError": error, "output": "no such file: chart.png",
-                    "call": { "kind": "mcp", "server": "zeron", "tool": tool, "input": {} } })
+                    "call": { "kind": "mcp", "server": "piton", "tool": tool, "input": {} } })
         };
         let exec = |id: &str| json!({ "kind": "tool", "id": id, "resolved": true, "isError": false, "call": { "kind": "exec", "command": "ls" } });
         let reply = |parts: Vec<Json>| json!({ "id": "a1", "role": "assistant", "status": "complete", "parts": parts });
@@ -7761,7 +7761,7 @@ mod tests {
         assert_eq!(shown.list().len(), 1, "one group round it");
         assert_eq!(shown.list()[0].field("summary"), Some(&Value::from("Ran 2 commands")));
         assert_eq!(shown.list()[0].field("tools").unwrap().list().len(), 2);
-        let running = reply(vec![mcp("s1", "mcp__zeron__show_image", false, false)]);
+        let running = reply(vec![mcp("s1", "mcp__piton__show_image", false, false)]);
         assert!(blocks(&running).list().is_empty());
         let message = message(&entry, None).unwrap();
         assert_eq!(message.field("tools").unwrap().list().len(), 2, "the message's tools leave it out");
@@ -7782,7 +7782,7 @@ mod tests {
     fn pictures_an_agent_shows_sit_in_the_reply_in_place() {
         let mcp = |id: &str, error: bool| {
             json!({ "kind": "tool", "id": id, "resolved": true, "isError": error, "output": "visual:2: attempt to index nil",
-                    "call": { "kind": "mcp", "server": "zeron", "tool": "mcp__zeron__show_image", "input": {} } })
+                    "call": { "kind": "mcp", "server": "piton", "tool": "mcp__piton__show_image", "input": {} } })
         };
         let image = |id: &str, name: &str| json!({ "kind": "image", "id": id, "path": format!("/u/{name}"), "name": name, "mimeType": "image/png" });
         let exec = |id: &str| json!({ "kind": "tool", "id": id, "resolved": true, "isError": false, "call": { "kind": "exec", "command": "ls" } });
@@ -7897,7 +7897,7 @@ mod tests {
         use std::cell::{Cell, RefCell};
         use std::rc::Rc;
         use zgx_script::{ScriptHost, Value, testing::TestApp};
-        let Ok(path) = std::env::var("ZERON_RESET_FRAME") else { return };
+        let Ok(path) = std::env::var("PITON_RESET_FRAME") else { return };
         let bytes = std::fs::read(&path).unwrap();
         let start = std::time::Instant::now();
         let whole: serde_json::Value = serde_json::from_slice(&bytes).unwrap();

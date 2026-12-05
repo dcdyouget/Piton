@@ -94,13 +94,13 @@ local engine: { [string]: any } = {
 	GetAsyncDelegation = { enabled = false, chosen = false },
 	GetWorktreeSettings = {
 		settings = { useCustomDirectory = false },
-		defaultDirectory = "~/.zeron/worktrees",
-		effectiveDirectory = "~/.zeron/worktrees",
+		defaultDirectory = "~/.piton/worktrees",
+		effectiveDirectory = "~/.piton/worktrees",
 	},
 	GetTitleSettings = {},
 	GetNativeSubagents = { switchable = { "claude-code" }, off = {} },
 	GetCodeMode = { supported = { "codex", "muse" }, enabled = {} },
-	GetZeronMcpOnly = { supported = { "claude-code", "codex", "pi" }, on = {} },
+	GetPitonMcpOnly = { supported = { "claude-code", "codex", "pi" }, on = {} },
 	GetBackgroundSettings = { keepRunningAfterQuit = true },
 }
 local banners = { desktop = true, background_only = true, agent_updates = true }
@@ -167,7 +167,7 @@ local answers: { [string]: (arg: any) -> any } = {
 		return settled(table.clone(me))
 	end,
 	["account.photo_file"] = function()
-		return settled("assets/favicons/zeron.png")
+		return settled("assets/favicons/piton.png")
 	end,
 	["account.remove_photo"] = function()
 		me.avatar = nil
@@ -272,7 +272,7 @@ local answers: { [string]: (arg: any) -> any } = {
 				return r
 			end
 			local get = "Get" .. string.sub(m, 4)
-			if m == "SetZeronMcpOnly" or m == "SetCodeMode" or m == "SetNativeSubagents" then
+			if m == "SetPitonMcpOnly" or m == "SetCodeMode" or m == "SetNativeSubagents" then
 				log(`settings.engine:{m}:{arg.params.harness}:{arg.params.targetDeviceId or ""}`)
 			end
 			if m == "SetAsyncDelegation" then
@@ -285,7 +285,7 @@ local answers: { [string]: (arg: any) -> any } = {
 				engine[get] = w
 			elseif m == "SetTitleSettings" or m == "SetBackgroundSettings" then
 				engine[get] = arg.params
-			elseif m == "SetZeronMcpOnly" then
+			elseif m == "SetPitonMcpOnly" then
 				local cur = engine[get]
 				local on = table.clone(cur.on)
 				local idx = table.find(on, arg.params.harness)
@@ -387,7 +387,7 @@ stub.invoke = function(name: string, arg: any?)
 end
 stub.open_files = function(_opts: any): any
 	log("open_files")
-	return settled({ { path = "assets/favicons/zeron.png", name = "zeron.png", size = 1, type = "image/png" } })
+	return settled({ { path = "assets/favicons/piton.png", name = "piton.png", size = 1, type = "image/png" } })
 end
 
 local apis = api :: any

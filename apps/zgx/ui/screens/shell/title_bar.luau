@@ -1,4 +1,4 @@
--- The main window's title bar: the design system's (ds.TitleBar: the window's buttons, the sidebar's toggle, back and forward, at Zeron's places), over the window
+-- The main window's title bar: the design system's (ds.TitleBar: the window's buttons, the sidebar's toggle, back and forward, at Piton's places), over the window
 
 local ds = require("@ds")
 local route = require("@app/screens/shell/route")

@@ -10,7 +10,7 @@ use super::live;
 
 pub const MARK: &str = "builtin_template";
 pub const SOURCE: &str = "templates";
-const MANIFEST: &str = "zeron-template.json";
+const MANIFEST: &str = "piton-template.json";
 const BASE: &str = ".base.json";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -21,9 +21,9 @@ pub struct Official {
 }
 
 pub const OFFICIAL: &[Official] =
-    &[Official { id: "zeron-v2", name: "Zeron v2", description: "The single-page layout from before Zeron v3." }];
+    &[Official { id: "piton-v2", name: "Piton v2", description: "The single-page layout from before Piton v3." }];
 
-pub const DEFAULT_NAME: &str = "Zeron v3";
+pub const DEFAULT_NAME: &str = "Piton v3";
 pub const DEFAULT_DESCRIPTION: &str = "The default interface. Chats can sit side by side.";
 
 pub fn find(id: &str) -> Option<Official> {
@@ -47,9 +47,9 @@ pub fn manifest(o: &Official, id: &str) -> serde_json::Value {
         "id": id,
         "name": o.name,
         "description": o.description,
-        "author": "Zeron",
-        "version": live::ZERON_VERSION,
-        "zeron_version": live::ZERON_VERSION,
+        "author": "Piton",
+        "version": live::PITON_VERSION,
+        "zeron_version": live::PITON_VERSION,
         MARK: o.id,
     })
 }
@@ -145,7 +145,7 @@ pub fn install(ui: &Path, templates: &Path) -> Vec<String> {
     for o in OFFICIAL {
         match install_one(ui, templates, o) {
             Ok(id) => ids.push(id),
-            Err(error) => eprintln!("zeron-zgx: the {} template wasn't installed: {error}", o.name),
+            Err(error) => eprintln!("piton-zgx: the {} template wasn't installed: {error}", o.name),
         }
     }
     ids
@@ -265,7 +265,7 @@ mod tests {
                 (rel, live::hash(text.as_bytes()))
             })
             .collect();
-        if std::env::var_os("ZERON_V2_BLESS").is_some() {
+        if std::env::var_os("PITON_V2_BLESS").is_some() {
             let mut json = serde_json::to_vec_pretty(&now).unwrap();
             json.push(b'\n');
             std::fs::write(&base_path, json).unwrap();
@@ -275,9 +275,9 @@ mod tests {
         let gone: Vec<&String> = base.keys().filter(|rel| !now.contains_key(*rel)).collect();
         assert!(
             moved.is_empty() && gone.is_empty(),
-            "The default's {moved:?} changed since Zeron v2 was last brought in step with it (and {gone:?} left v2). \
-             v2 keeps its own copy of each (ui/templates/zeron-v2/). Bring your change over to v2's copy if it \
-             applies to the single-page layout, then record it: ZERON_V2_BLESS=1 cargo test --bin zeron-zgx zeron_v2_is_in_step"
+            "The default's {moved:?} changed since Piton v2 was last brought in step with it (and {gone:?} left v2). \
+             v2 keeps its own copy of each (ui/templates/piton-v2/). Bring your change over to v2's copy if it \
+             applies to the single-page layout, then record it: PITON_V2_BLESS=1 cargo test --bin piton-zgx zeron_v2_is_in_step"
         );
     }
 
@@ -296,7 +296,7 @@ mod tests {
                 "screens/shell/page.luau",
                 "screens/shell/view.luau",
             ],
-            "Zeron v2's files"
+            "Piton v2's files"
         );
         for rel in &files {
             let v2 = std::fs::read_to_string(source(&ui(), &V2).join(rel)).unwrap();
@@ -313,13 +313,13 @@ mod tests {
     #[test]
     fn zeron_v2_installs_as_zeron_s_and_never_over_yours() {
         let t = dir("install");
-        write(&t, "zeron-v2/zeron-template.json", r#"{"name":"My v2","author":"you"}"#);
-        write(&t, "zeron-v2/screens/shell/page.luau", "-- mine");
+        write(&t, "piton-v2/piton-template.json", r#"{"name":"My v2","author":"you"}"#);
+        write(&t, "piton-v2/screens/shell/page.luau", "-- mine");
         let ids = install(&ui(), &t);
-        assert_eq!(ids, ["zeron-v2-2"]);
-        assert_eq!(std::fs::read_to_string(t.join("zeron-v2/screens/shell/page.luau")).unwrap(), "-- mine", "yours, untouched");
-        assert!(verified_at(&ui(), &t.join("zeron-v2")).is_none());
-        let at = t.join("zeron-v2-2");
+        assert_eq!(ids, ["piton-v2-2"]);
+        assert_eq!(std::fs::read_to_string(t.join("piton-v2/screens/shell/page.luau")).unwrap(), "-- mine", "yours, untouched");
+        assert!(verified_at(&ui(), &t.join("piton-v2")).is_none());
+        let at = t.join("piton-v2-2");
         assert_eq!(verified_at(&ui(), &at), Some(V2));
         let held: Vec<String> = contents(&at).unwrap().into_keys().collect();
         let mut want: Vec<String> = overlay();
@@ -327,31 +327,31 @@ mod tests {
         want.sort();
         assert_eq!(held, want, "its interface, its .base.json and its manifest: nothing else");
         let m = read_json(&at.join(MANIFEST));
-        assert_eq!((m["name"].as_str(), m["author"].as_str(), m[MARK].as_str()), (Some("Zeron v2"), Some("Zeron"), Some("zeron-v2")));
-        assert_eq!(m["zeron_version"], live::ZERON_VERSION);
+        assert_eq!((m["name"].as_str(), m["author"].as_str(), m[MARK].as_str()), (Some("Piton v2"), Some("Piton"), Some("piton-v2")));
+        assert_eq!(m["zeron_version"], live::PITON_VERSION);
         let stamp = live::template_stamp(&at);
         assert_eq!(install(&ui(), &t), ids);
         assert_eq!(live::template_stamp(&at), stamp);
-        write(&t, "zeron-v2-2/screens/shell/page.luau", "ui.call('terminal.start', {})");
+        write(&t, "piton-v2-2/screens/shell/page.luau", "ui.call('terminal.start', {})");
         assert!(verified_at(&ui(), &at).is_none());
         install(&ui(), &t);
         assert_eq!(verified_at(&ui(), &at), Some(V2));
-        write(&t, "zeron-v2-2/.base.json", r#"{"screens/old.luau":"x"}"#);
-        write(&t, "zeron-v2-2/screens/old.luau", "-- an earlier v2's");
+        write(&t, "piton-v2-2/.base.json", r#"{"screens/old.luau":"x"}"#);
+        write(&t, "piton-v2-2/screens/old.luau", "-- an earlier v2's");
         install(&ui(), &t);
         assert!(!at.join("screens/old.luau").exists());
         assert_eq!(verified_at(&ui(), &at), Some(V2));
-        write(&t, "zeron-v2-2/screens/extra.luau", "-- an agent's");
-        assert!(!ours(&at, &V2, &wanted(&ui(), &V2, "zeron-v2-2")));
+        write(&t, "piton-v2-2/screens/extra.luau", "-- an agent's");
+        assert!(!ours(&at, &V2, &wanted(&ui(), &V2, "piton-v2-2")));
         assert!(!missing(&ui(), &t));
         let gone = dir("missing");
         assert!(missing(&ui(), &gone));
         assert!(!missing(&gone.join("no-ui"), &gone), "only what this build ships");
         install(&ui(), &gone);
         assert!(!missing(&ui(), &gone));
-        std::fs::remove_dir_all(gone.join("zeron-v2")).unwrap();
+        std::fs::remove_dir_all(gone.join("piton-v2")).unwrap();
         assert!(missing(&ui(), &gone));
-        assert_eq!(install(&ui(), &t), ["zeron-v2-3"]);
+        assert_eq!(install(&ui(), &t), ["piton-v2-3"]);
         assert_eq!(std::fs::read_to_string(at.join("screens/extra.luau")).unwrap(), "-- an agent's");
     }
 
@@ -359,9 +359,9 @@ mod tests {
     fn a_folder_posing_as_zeron_v2_is_never_zeron_s() {
         let t = dir("posing");
         install(&ui(), &t);
-        let at = t.join("zeron-v2");
+        let at = t.join("piton-v2");
         assert!(verified_at(&ui(), &at).is_some());
-        write(&t, "zeron-v2/.imported.json", r#"{"key":"k","author":{"kind":"unknown"}}"#);
+        write(&t, "piton-v2/.imported.json", r#"{"key":"k","author":{"kind":"unknown"}}"#);
         assert!(verified_at(&ui(), &at).is_none());
         let elsewhere = t.join("my-v2");
         for (rel, bytes) in wanted(&ui(), &V2, "my-v2") {
@@ -374,17 +374,17 @@ mod tests {
         {
             let linked = dir("linked");
             install(&ui(), &linked);
-            let page = linked.join("zeron-v2/screens/shell/page.luau");
+            let page = linked.join("piton-v2/screens/shell/page.luau");
             std::fs::remove_file(&page).unwrap();
-            std::os::unix::fs::symlink(ui().join("templates/zeron-v2/screens/shell/page.luau"), &page).unwrap();
-            assert!(verified_at(&ui(), &linked.join("zeron-v2")).is_none());
+            std::os::unix::fs::symlink(ui().join("templates/piton-v2/screens/shell/page.luau"), &page).unwrap();
+            assert!(verified_at(&ui(), &linked.join("piton-v2")).is_none());
         }
         let listed = live::installed(&t);
-        assert!(listed.iter().find(|i| i.id == "zeron-v2").unwrap().official.is_none());
-        std::fs::remove_file(t.join("zeron-v2/.imported.json")).unwrap();
-        write(&t, ".zeron/zeron-template.json", r#"{"name":"Zeron v3","author":"Zeron"}"#);
+        assert!(listed.iter().find(|i| i.id == "piton-v2").unwrap().official.is_none());
+        std::fs::remove_file(t.join("piton-v2/.imported.json")).unwrap();
+        write(&t, ".piton/piton-template.json", r#"{"name":"Piton v3","author":"Piton"}"#);
         let listed = live::installed(&t);
-        assert_eq!(listed.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), [live::BUILTIN, "zeron-v2", "my-v2"], "the default, Zeron's, then the rest");
+        assert_eq!(listed.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(), [live::BUILTIN, "piton-v2", "my-v2"], "the default, Piton's, then the rest");
         assert_eq!(listed[1].official, Some(V2));
     }
 }

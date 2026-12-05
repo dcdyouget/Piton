@@ -19,7 +19,7 @@ local function half(props: Props, i: number): Node
 		end,
 		ui.column {
 			theme = function(): string
-				return props.themes()[i] or "zeron-dark"
+				return props.themes()[i] or "piton-dark"
 			end,
 			w = function(): number
 				return (M.W - 2) / math.max(#props.themes(), 1)

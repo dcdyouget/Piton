@@ -109,6 +109,6 @@ return ui.row {
 	id = "agent-marks",
 	w_full = true,
 	h_full = true,
-	board("zeron-light", "Light"),
-	board("zeron-dark", "Dark"),
+	board("piton-light", "Light"),
+	board("piton-dark", "Dark"),
 }

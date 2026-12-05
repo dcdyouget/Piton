@@ -99,8 +99,8 @@ local function publish()
 					id = "parallax-scenes",
 					name = "Parallax scenes",
 					version = "1.0.0",
-					description = "Zeron's member-card scenes behind a new chat, each layer moving with the pointer.",
-					author = { kind = "zeron" },
+					description = "Piton's member-card scenes behind a new chat, each layer moving with the pointer.",
+					author = { kind = "piton" },
 					status = "on",
 					permissions = { "ui.change" },
 					allowed = { "ui.change" },
@@ -154,7 +154,7 @@ local function publish()
 		table.insert(list, {
 			plugin = "parallax-scenes",
 			name = "Parallax scenes",
-			description = "Zeron's member-card scenes behind a new chat. Use it as the wallpaper here; Zeron's effect is drawn over the scene.",
+			description = "Piton's member-card scenes behind a new chat. Use it as the wallpaper here; Piton's effect is drawn over the scene.",
 			settings = SCENES_SETTINGS,
 			values = scene_values,
 			status = {},
@@ -260,7 +260,7 @@ ui.command {
 }
 ui.command {
 	id = "snapper_on",
-	title = "Zeron's own Snapper is on",
+	title = "Piton's own Snapper is on",
 	run = function()
 		model.snapper = true
 		publish()
@@ -292,7 +292,7 @@ ui.command {
 }
 ui.command {
 	id = "grant_capture",
-	title = "Screen Recording granted in System Settings (Zeron hasn't looked yet)",
+	title = "Screen Recording granted in System Settings (Piton hasn't looked yet)",
 	run = function()
 		granted.capture = true
 	end,

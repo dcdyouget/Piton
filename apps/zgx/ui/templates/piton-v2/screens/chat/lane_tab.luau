@@ -27,7 +27,7 @@ local Carried = require("@app/screens/chat/carried")
 local Completions = require("@app/screens/chat/completions")
 local Find = require("@app/screens/chat/find")
 local Invocations = require("@app/screens/chat/invocations")
-local ZeronCommands = require("@app/screens/chat/zeron_commands")
+local PitonCommands = require("@app/screens/chat/zeron_commands")
 local Asks = require("@app/screens/chat/asks")
 local Appshots = require("@app/screens/chat/appshots")
 local DropOverlay = require("@ds/drop_overlay")
@@ -399,7 +399,7 @@ local function composer(chat: string, view: any, name: string, focus: State<numb
 		if command == "model" then
 			open_model:add(1)
 		else
-			ZeronCommands.run(command, if unsent() then nil else chat)
+			PitonCommands.run(command, if unsent() then nil else chat)
 		end
 	end
 	local completions = Completions.bind {
@@ -771,7 +771,7 @@ M.Tab = ui.component(function(props: { tab: any }): Node
 		return if s then s.id else nil
 	end
 	local function open_link(target: string)
-		local other = string.match(target, "^zeron%-chat:([%w%-_]+)$")
+		local other = string.match(target, "^piton%-chat:([%w%-_]+)$")
 		if other then
 			route.open_session(other)
 			return
@@ -841,7 +841,7 @@ M.Tab = ui.component(function(props: { tab: any }): Node
 		open_sender = function(chat: string, title: string)
 			local home = home_session()
 			if chat == home then
-				open_link(`zeron-chat:{chat}`)
+				open_link(`piton-chat:{chat}`)
 			elseif home then
 				lanes.open(home, { kind = "side_chat", id = chat, title = title })
 			end

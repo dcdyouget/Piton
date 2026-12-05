@@ -427,7 +427,7 @@ end
 
 function M.author(item: any): string
 	local a = item.author or {}
-	if a.kind == "zeron" then
+	if a.kind == "piton" then
 		return s("plugins.words.author.zeron")
 	elseif a.kind == "you" then
 		return s("plugins.words.author.you")

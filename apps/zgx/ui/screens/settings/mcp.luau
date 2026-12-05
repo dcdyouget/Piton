@@ -251,8 +251,8 @@ local function agent_preview(s: mcp.Server, label: string): string
 	local service = agent_slug(if s.preset and s.preset ~= "" then s.preset else s.name, SERVICE_MAX)
 	if service == "" then
 		service = "mcp"
-	elseif service == "zeron" then
-		service = "zeron_mcp"
+	elseif service == "piton" then
+		service = "piton_mcp"
 	end
 	local account = agent_slug(label, AGENT_NAME_MAX - #service - 1)
 	return if account == "" then service else `{service}_{account}`

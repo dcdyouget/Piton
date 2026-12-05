@@ -4,12 +4,12 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-pub const ZERON: &str = ".zeron";
+pub const ZERON: &str = ".piton";
 pub const LIVE: &str = ".live";
 pub const ACTIVE: &str = ".active";
 pub const STATUS: &str = ".status.json";
-pub const BUILTIN: &str = "zeron";
-pub const ZERON_VERSION: &str = env!("ZERON_VERSION");
+pub const BUILTIN: &str = "piton";
+pub const PITON_VERSION: &str = env!("PITON_VERSION");
 
 pub const NEVER_TEMPLATED: &[&str] = &["screens/plugins/", "screens/templates/", "account/", ".luaurc"];
 
@@ -30,7 +30,7 @@ pub fn never_templated(rel: &str) -> bool {
 }
 
 pub fn template_meta(rel: &str) -> bool {
-    matches!(rel, "zeron-template.json" | "preview.png" | "README.md")
+    matches!(rel, "piton-template.json" | "preview.png" | "README.md")
 }
 
 pub fn hash(bytes: &[u8]) -> String {
@@ -154,7 +154,7 @@ pub fn sync_zeron(ui: &Path, templates: &Path) -> std::io::Result<usize> {
     let dir = templates.join(ZERON);
     let want = files(ui, |rel| !not_the_app(rel));
     let hashes = std::sync::Mutex::new(BTreeMap::new());
-    let changed = mirror_reading(&dir, &want, |rel| rel == "zeron-template.json", |rel, bytes| {
+    let changed = mirror_reading(&dir, &want, |rel| rel == "piton-template.json", |rel, bytes| {
         hashes.lock().unwrap_or_else(|p| p.into_inner()).insert(rel.to_string(), hash(bytes));
     })?;
     let hashes: BTreeMap<String, String> = hashes.into_inner().unwrap_or_else(|p| p.into_inner());
@@ -162,14 +162,14 @@ pub fn sync_zeron(ui: &Path, templates: &Path) -> std::io::Result<usize> {
     put(&dir.join(".hashes.json"), &json(serde_json::json!(hashes)))?;
     put(&dir.join(".catalog.json"), &json(super::templates::catalog(ui)))?;
     put(
-        &dir.join("zeron-template.json"),
+        &dir.join("piton-template.json"),
         &json(serde_json::json!({
             "id": BUILTIN,
             "name": super::official::DEFAULT_NAME,
             "description": super::official::DEFAULT_DESCRIPTION,
-            "author": "Zeron",
-            "version": ZERON_VERSION,
-            "zeron_version": ZERON_VERSION,
+            "author": "Piton",
+            "version": PITON_VERSION,
+            "zeron_version": PITON_VERSION,
         })),
     )?;
     super::official::install(ui, templates);
@@ -188,7 +188,7 @@ pub fn chosen(templates: &Path) -> String {
     let id = id.trim();
     let ok = !id.is_empty()
         && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        && templates.join(id).join("zeron-template.json").is_file();
+        && templates.join(id).join("piton-template.json").is_file();
     if ok { id.to_string() } else { BUILTIN.to_string() }
 }
 
@@ -346,7 +346,7 @@ pub struct LaunchStamp {
 impl LaunchStamp {
     pub fn now(ui: &Path, templates: &Path, id: &str) -> Self {
         Self {
-            zeron: ZERON_VERSION.to_string(),
+            zeron: PITON_VERSION.to_string(),
             ui: ui_stamp(ui),
             id: id.to_string(),
             template: if id == BUILTIN { String::new() } else { template_stamp(&templates.join(id)) },
@@ -557,10 +557,10 @@ fn read_json(path: &Path) -> serde_json::Value {
 }
 
 pub fn installed(templates: &Path) -> Vec<Installed> {
-    let zeron = read_json(&templates.join(ZERON).join("zeron-template.json"));
+    let zeron = read_json(&templates.join(ZERON).join("piton-template.json"));
     let now = zeron["zeron_version"].as_str().unwrap_or("").to_string();
     let manifest = |dir: &Path, id: &str| -> Option<Installed> {
-        let m = read_json(&dir.join("zeron-template.json"));
+        let m = read_json(&dir.join("piton-template.json"));
         if !m.is_object() {
             return None;
         }
@@ -605,7 +605,7 @@ pub fn pending(templates: &Path) -> Vec<serde_json::Value> {
         .filter_map(|e| {
             let file = e.file_name().to_string_lossy().into_owned();
             let name = file.strip_suffix(".json")?.to_string();
-            if !plain(&name) || !dir.join(format!("{name}.zeron-template")).is_file() {
+            if !plain(&name) || !dir.join(format!("{name}.piton-template")).is_file() {
                 return None;
             }
             let mut about = read_json(&e.path());
@@ -788,8 +788,8 @@ mod tests {
         write(&z, "screens/plugins/page.luau", "-- zeron plugins page");
         write(&z, "ds/tokens.luau", "-- zeron tokens");
         write(&z, ".luaurc", "{}");
-        write(&z, "zeron-template.json", "{}");
-        write(&t, "t/zeron-template.json", r#"{"id":"t"}"#);
+        write(&z, "piton-template.json", "{}");
+        write(&t, "t/piton-template.json", r#"{"id":"t"}"#);
         write(&t, "t/screens/shell/sidebar.luau", "-- t sidebar");
         write(&t, "t/screens/plugins/page.luau", "-- t's plugins page, never used");
         write(&t, "t/screens/extra.luau", "-- t only");
@@ -808,7 +808,7 @@ mod tests {
         assert_eq!(read(&live, "screens/extra.luau"), "-- t only");
         assert_eq!(read(&live, "screens/plugins/page.luau"), "-- zeron plugins page", "never templated");
         assert_eq!(read(&live, ".luaurc"), "{}", "never templated");
-        assert!(!live.join("zeron-template.json").exists());
+        assert!(!live.join("piton-template.json").exists());
         assert_eq!(
             overlay.from_template,
             BTreeSet::from(["screens/extra.luau".to_string(), "screens/shell/sidebar.luau".to_string()])
@@ -889,7 +889,7 @@ mod tests {
         assert_eq!(active(&t), BUILTIN);
         assert_eq!(chosen(&t), "t", "what was chosen, still shown");
         set_active(&t, "t").unwrap();
-        assert_eq!(active(&t), BUILTIN, "re-selected from a timer: still Zeron's own");
+        assert_eq!(active(&t), BUILTIN, "re-selected from a timer: still Piton's own");
         super::super::preview::enter_safe_for_test(false);
         assert_eq!(active(&t), "t");
     }
@@ -919,10 +919,10 @@ mod tests {
         assert!(!z.join("gallery.luau").exists() && !z.join("tests").exists() && !z.join("demos").exists());
         assert!(!z.join("consent.luau").exists());
         assert!(z.join(".hashes.json").is_file() && z.join(".catalog.json").is_file());
-        let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(z.join("zeron-template.json")).unwrap()).unwrap();
+        let manifest: serde_json::Value = serde_json::from_slice(&std::fs::read(z.join("piton-template.json")).unwrap()).unwrap();
         let root = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.toml")).unwrap();
-        assert!(!ZERON_VERSION.is_empty() && root.contains(&format!("version = \"{ZERON_VERSION}\"")));
-        assert_eq!(manifest["zeron_version"], ZERON_VERSION);
+        assert!(!PITON_VERSION.is_empty() && root.contains(&format!("version = \"{PITON_VERSION}\"")));
+        assert_eq!(manifest["zeron_version"], PITON_VERSION);
         assert_eq!(sync_zeron(&ui, &t).unwrap(), 0, "nothing new, nothing written");
     }
 
@@ -947,7 +947,7 @@ mod tests {
         assert_ne!(saved.ui_stamp, first.ui_stamp);
         assert_eq!(saved.synced.unwrap(), 1);
         assert_eq!(read(&t.join(ZERON), "screens/x.luau"), "-- x, saved");
-        write(&t, "mine/zeron-template.json", r#"{"name":"Mine"}"#);
+        write(&t, "mine/piton-template.json", r#"{"name":"Mine"}"#);
         write(&t, "mine/screens/x.luau", "-- mine");
         set_active(&t, "mine").unwrap();
         let used = survey(&ui, &t, Some(&saved.ui_stamp));
@@ -982,14 +982,14 @@ mod tests {
         assert!(runs_as_is(BUILTIN));
         assert_eq!(read(&t.join(LIVE), "screens/x.luau"), "-- x, updated");
         std::thread::sleep(std::time::Duration::from_millis(5));
-        write(&t.join(LIVE), "screens/x.luau", "-- not this Zeron's");
+        write(&t.join(LIVE), "screens/x.luau", "-- not this Piton's");
         assert!(!runs_as_is(BUILTIN));
         lay(BUILTIN);
         std::fs::remove_file(t.join(LIVE).join("app.luau")).unwrap();
         assert!(!runs_as_is(BUILTIN));
         lay(BUILTIN);
         assert!(runs_as_is(BUILTIN));
-        write(&t, "mine/zeron-template.json", r#"{"name":"Mine"}"#);
+        write(&t, "mine/piton-template.json", r#"{"name":"Mine"}"#);
         write(&t, "mine/screens/x.luau", "-- mine");
         assert!(!runs_as_is("mine"));
         lay("mine");
@@ -1021,12 +1021,12 @@ mod tests {
     #[test]
     fn templates_are_listed_zeron_first_and_out_of_date_is_told() {
         let t = setup("installed");
-        std::fs::write(t.join(ZERON).join("zeron-template.json"), r#"{"name":"Zeron","author":"Zeron","zeron_version":"0.3.0"}"#).unwrap();
+        std::fs::write(t.join(ZERON).join("piton-template.json"), r#"{"name":"Piton","author":"Piton","zeron_version":"0.3.0"}"#).unwrap();
         std::fs::write(t.join(ZERON).join(".hashes.json"), r#"{"screens/shell/sidebar.luau":"now"}"#).unwrap();
-        write(&t, "t/zeron-template.json", r#"{"name":"Tidy","author":"you","zeron_version":"0.2.9"}"#);
+        write(&t, "t/piton-template.json", r#"{"name":"Tidy","author":"you","zeron_version":"0.2.9"}"#);
         write(&t, "t/.base.json", r#"{"screens/shell/sidebar.luau":"then"}"#);
-        write(&t, "a/zeron-template.json", r#"{"name":"Airy"}"#);
-        write(&t, "b/zeron-template.json", r#"{"name":"Brisk","zeron_version":"0.3.0"}"#);
+        write(&t, "a/piton-template.json", r#"{"name":"Airy"}"#);
+        write(&t, "b/piton-template.json", r#"{"name":"Brisk","zeron_version":"0.3.0"}"#);
         write(&t, "b/.base.json", r#"{"screens/shell/sidebar.luau":"then"}"#);
         write(&t, "notatemplate/file.txt", "x");
         let list = installed(&t);
@@ -1040,7 +1040,7 @@ mod tests {
         assert_eq!((id.as_str(), name.as_str()), ("t-copy", "Tidy copy"));
         assert_eq!(new_id(&t, "My Dark  Theme!"), "my-dark-theme");
         assert_eq!(new_id(&t, "T"), "template-t");
-        assert_eq!(new_id(&t, "Zeron"), "template-zeron");
+        assert_eq!(new_id(&t, "Piton"), "template-piton");
         assert_eq!(new_id(&t, "  "), "template");
         std::fs::create_dir_all(t.join("airy")).unwrap();
         assert_eq!(new_id(&t, "Airy"), "airy-2");
@@ -1051,7 +1051,7 @@ mod tests {
     fn a_bundle_s_interface_isn_t_watched_file_by_file() {
         let root = dir("watched-bundle");
         let templates = root.join("templates");
-        let ui = root.join("Zeron.app/Contents/Resources/ui");
+        let ui = root.join("Piton.app/Contents/Resources/ui");
         write(&ui, "app.luau", "return 1");
         write(&ui, "screens/shell/page.luau", "return 2");
         std::fs::create_dir_all(&templates).unwrap();

@@ -244,7 +244,7 @@ ui.command { id = "nameless", title = "Nameless", menu = "", key = "cmd+shift+u"
     let expected = zerons(&w);
     assert!(desktop.refusals.borrow().is_empty(), "refused: {:?}", desktop.refusals.borrow());
     let wrong = unreached(&mut w, &desktop, &expected);
-    assert!(wrong.is_empty(), "Zeron's:\n{}", wrong.join("\n"));
+    assert!(wrong.is_empty(), "Piton's:\n{}", wrong.join("\n"));
     for (keys, id) in [("cmd+shift+y", "keys/free"), ("cmd+shift+u", "keys/nameless")] {
         assert_eq!(w.reach(&desktop, keys).as_deref(), Some(id), "the plugin's {keys}");
         assert!(w.app.host.run_command(id), "{id} runs");
@@ -263,7 +263,7 @@ ui.command { id = "nameless", title = "Nameless", menu = "", key = "cmd+shift+u"
     assert_eq!(why("Accent"), Some(Why::NoKey), "{lost:?}");
     assert_eq!(lost.len(), 4, "{lost:?}");
     let notice = crate::plugins::shortcut_notice(&lost, |id| id.to_string());
-    assert_eq!(notice, "Its ⌘K for “Mine” is already Zeron's (Search), so it's in the menu bar without one. So are 3 more of its commands.");
+    assert_eq!(notice, "Its ⌘K for “Mine” is already Piton's (Search), so it's in the menu bar without one. So are 3 more of its commands.");
 }
 
 #[test]
@@ -342,8 +342,8 @@ fn a_bar_refused_anyway_leaves_zeron_s_own() {
     let expected = zerons(&w);
     assert!(!desktop.refusals.borrow().is_empty(), "the test's platform refused it");
     let wrong = unreached(&mut w, &desktop, &expected);
-    assert!(wrong.is_empty(), "Zeron's own after a refusal:\n{}", wrong.join("\n"));
-    assert!(items(&desktop.menus.borrow()).iter().any(|(_, a, _)| a == crate::plugins::USE_ZERON_TEMPLATE));
+    assert!(wrong.is_empty(), "Piton's own after a refusal:\n{}", wrong.join("\n"));
+    assert!(items(&desktop.menus.borrow()).iter().any(|(_, a, _)| a == crate::plugins::USE_PITON_TEMPLATE));
 }
 
 #[test]
@@ -377,7 +377,7 @@ fn the_host_s_own_items_follow_a_preview_and_no_script_takes_their_ids() {
         vec![
             ("Toggle sidebar".into(), "shell.toggle_sidebar".into()),
             ("Keep Dusk…".into(), crate::plugins::KEEP_TEMPLATE.into()),
-            ("Use Zeron v3".into(), crate::plugins::USE_ZERON_TEMPLATE.into()),
+            ("Use Piton v3".into(), crate::plugins::USE_PITON_TEMPLATE.into()),
         ]
     );
     let none = crate::menu_bar::Bar::of(&commands, &[], &[], None);
@@ -392,10 +392,10 @@ fn the_default_interface_key_is_the_host_s_whatever_a_script_declares() {
     assert_eq!(refusal(&bar.menus), None);
     let key = crate::menu_bar::accelerator(crate::menu_bar::DEFAULT_INTERFACE_KEY).expect("a key a menu shows");
     let held: Vec<String> = items(&bar.menus).into_iter().filter(|(_, _, k)| k.as_ref() == Some(&key)).map(|(_, action, _)| action).collect();
-    assert_eq!(held, vec![crate::plugins::USE_ZERON_TEMPLATE.to_string()]);
+    assert_eq!(held, vec![crate::plugins::USE_PITON_TEMPLATE.to_string()]);
     assert!(bar.reserved.contains(&key), "reserved: {:?}", bar.reserved);
     let why = bar.dropped.iter().find(|d| d.plugin == "thief").map(|d| d.why.clone());
-    assert_eq!(why, Some(crate::menu_bar::Why::Zerons("Use Zeron v3".into())));
+    assert_eq!(why, Some(crate::menu_bar::Why::Zerons("Use Piton v3".into())));
     let own: Vec<String> = items(&bar.own).into_iter().filter(|(_, _, k)| k.as_ref() == Some(&key)).map(|(_, a, _)| a).collect();
-    assert_eq!(own, vec![crate::plugins::USE_ZERON_TEMPLATE.to_string()]);
+    assert_eq!(own, vec![crate::plugins::USE_PITON_TEMPLATE.to_string()]);
 }

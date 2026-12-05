@@ -1,5 +1,6 @@
 export type Name =
-	"plus"
+	"piton-logo"
+	| "plus"
 	| "arrow-right"
 	| "arrow-up-right"
 	| "check"

@@ -1,4 +1,4 @@
--- Settings → Appearance: how Zeron looks on this Mac, the shell's own look (screens/shell/appearance: the scheme, which setup chose too; a new chat's wallpaper an
+-- Settings → Appearance: how Piton looks on this Mac, the shell's own look (screens/shell/appearance: the scheme, which setup chose too; a new chat's wallpaper an
 
 local ds = require("@ds")
 local material = require("@ds/material")

@@ -23,36 +23,15 @@ M.env = ui.computed(function(): string
 	return (M.account:get() :: Account).env
 end)
 
-local attempt = 0
-
+-- Piton does not have an account sign-in flow. Provider authentication is
+-- implemented independently by @account/agents and remains available.
 export type Kind = "create" | "existing"
-function M.sign_in(kind: Kind, done: ((User?, Failure?) -> ())?)
-	attempt += 1
-	local mine = attempt
-	ui.call("account.sign_in", kind):after(function(answer: unknown)
-		local account = answer :: Account
-		if mine == attempt and done then
-			done(account.user, nil)
-		end
-	end, function(err: any)
-		if mine == attempt and done then
-			done(nil, err.message :: Failure)
-		end
-	end)
+function M.sign_in(_kind: Kind, done: ((User?, Failure?) -> ())?)
+ if done then done(nil, "denied") end
 end
-
-function M.cancel()
-	attempt += 1
-	ui.invoke("account.cancel")
-end
-
+function M.cancel() end
 function M.sign_out(done: (() -> ())?)
-	attempt += 1
-	ui.call("account.sign_out"):after(function()
-		if done then
-			done()
-		end
-	end, function() end)
+ if done then done() end
 end
 
 local SAYS: { [string]: string } = {

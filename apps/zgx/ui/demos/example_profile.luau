@@ -42,7 +42,7 @@ local function outline(): Node
 		border = 1,
 		border_dash = { 4, 4 },
 		border_color = "$border.strong",
-		ui.text { "zeron", font = "$font.sans", weight = "$font.weight.bold", text_size = "$font.size.xs", color = "$text.disabled" },
+		ui.text { "piton", font = "$font.sans", weight = "$font.weight.bold", text_size = "$font.size.xs", color = "$text.disabled" },
 	}
 end
 

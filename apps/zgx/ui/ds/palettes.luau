@@ -26,7 +26,7 @@ export type Slots = { dark: Palette?, light: Palette? }
 
 export type Fix = { role: string, from: string, to: string, min: number }
 
-local OWN = { ["zeron-dark"] = true, ["zeron-light"] = true }
+local OWN = { ["piton-dark"] = true, ["piton-light"] = true }
 
 local library: State<any>? = nil
 function M.library(): State<any>
@@ -383,7 +383,7 @@ function M.wear(slots: Slots?): { dark: string, light: string }
 	for _, kind: any in { "dark", "light" } do
 		local p = if slots then (slots :: any)[kind] :: Palette? else nil
 		if slots and p == nil then
-			p = M.find(`zeron-{kind}`)
+			p = M.find(`piton-{kind}`)
 		end
 		local said = signature(p)
 		if worn[kind] ~= said then
@@ -397,7 +397,7 @@ function M.wear(slots: Slots?): { dark: string, light: string }
 			ui.theme.register {
 				name = (M.scheme :: any)[kind],
 				type = kind,
-				extends = `zeron-{kind}`,
+				extends = `piton-{kind}`,
 				tokens = tokens,
 			}
 		end

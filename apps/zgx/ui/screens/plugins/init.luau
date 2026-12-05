@@ -319,7 +319,7 @@ ui.effect(function()
 			last = r.seq
 			local ok, why = pcall(run, r)
 			if not ok then
-				print(`zeron-zgx: a plugin's request failed: {why}`)
+				print(`piton-zgx: a plugin's request failed: {why}`)
 			end
 		end
 	end

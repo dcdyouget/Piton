@@ -21,7 +21,7 @@ local reach_picked = ui.state("test_place_reach_picked", nil :: string?)
 
 ui.effect(function()
 	ui.theme.follow_system(false)
-	ui.theme.current:set(if dark:get() then "zeron-dark" else "zeron-light")
+	ui.theme.current:set(if dark:get() then "piton-dark" else "piton-light")
 end)
 
 local menu_tokens = ui.state("test_place_menu_tokens", {} :: { [string]: any })
@@ -38,7 +38,7 @@ end)
 local HARNESSES: { ds.Harness } = { { id = "claude", label = "Claude", mark = "claude" } }
 local MODELS: { ds.Model } = { { value = "opus", label = "Opus 5.5", harness = "claude" } }
 local PROJECTS: { Composer.Project } = {
-	{ value = "zeron", label = "zeron", hue = "violet" },
+	{ value = "piton", label = "piton", hue = "violet" },
 	{ value = "atlas", label = "Atlas Platform Monorepo", hue = "teal" },
 }
 local BRANCHES = {
@@ -54,7 +54,7 @@ return ui.column {
 	relative = true,
 	overflow = "hidden",
 	theme = function(): string
-		return if dark:get() then "zeron-dark" else "zeron-light"
+		return if dark:get() then "piton-dark" else "piton-light"
 	end,
 	bg = function(): any
 		return ui.raw(if dark:get() then "#111113" else "#f4f4f5", "a capture's backdrop: the window's glass snapshots white")
@@ -134,7 +134,7 @@ return ui.column {
 			effort = ui.state("test_place_effort", "high" :: string?),
 			harnesses = HARNESSES,
 			models = MODELS,
-			project = ui.state("test_place_project", "zeron" :: string?),
+			project = ui.state("test_place_project", "piton" :: string?),
 			projects = PROJECTS,
 			device = ui.state("test_place_device", nil :: string?),
 			devices = ui.state("test_place_devices", {} :: { Composer.Device }),

@@ -9,7 +9,7 @@ local function accent(value: string, preset: boolean?): Accent
 	return setmetatable({ value = value, preset = preset }, {
 		__index = function(_, field: string): string?
 			if field == "label" then
-				return if value == "zeron" then "Zeron" else locale.s(`ds.look.accent.{value}`)
+				return if value == "piton" then "Piton" else locale.s(`ds.look.accent.{value}`)
 			end
 			return nil
 		end,
@@ -18,7 +18,7 @@ end
 
 M.ACCENTS = {
 	accent("default"),
-	accent("zeron", true),
+	accent("piton", true),
 	accent("orange", true),
 	accent("amber", true),
 	accent("green", true),

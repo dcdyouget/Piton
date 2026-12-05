@@ -1,4 +1,4 @@
--- Settings → Archived: the sessions put away, hidden from the sidebar until restored (Zeron's: crates/ui/src/settings/archived.rs).
+-- Settings → Archived: the sessions put away, hidden from the sidebar until restored (Piton's: crates/ui/src/settings/archived.rs).
 
 local ds = require("@ds")
 local SessionRow = require("@ds/session_row")

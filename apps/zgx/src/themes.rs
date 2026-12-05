@@ -79,7 +79,7 @@ pub fn install(_cx: &mut WindowContext, host: &ScriptHost) {
     host.action("themes.remove", move |arg| {
         let Some(dir) = data_dir() else { return };
         if let Err(error) = catalog::remove(&dir, &text(&arg)) {
-            eprintln!("zeron-zgx: themes: {error}");
+            eprintln!("piton-zgx: themes: {error}");
         }
         publish();
     });
@@ -221,7 +221,7 @@ mod tests {
     const QUIET: &[&str] = &["comment", "url", "punctuation"];
 
     fn ui() -> PathBuf {
-        std::env::var_os("ZERON_ZGX_TEST_UI").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("ui"))
+        std::env::var_os("PITON_ZGX_TEST_UI").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("ui"))
     }
 
     struct Rig {
@@ -280,7 +280,7 @@ mod tests {
         let mut worn = 0;
         let mut fixes = Vec::new();
         let mut failures = Vec::new();
-        for theme in builtin().into_iter().filter(|b| b.id != "zeron") {
+        for theme in builtin().into_iter().filter(|b| b.id != "piton") {
             let slots = slots_of(&theme);
             for v in &theme.variants {
                 let kind = if v.appearance.is_dark() { "dark" } else { "light" };
@@ -354,7 +354,7 @@ mod tests {
                 }
             }
         }
-        let variants: usize = builtin().iter().filter(|b| b.id != "zeron").map(|b| b.variants.len()).sum();
+        let variants: usize = builtin().iter().filter(|b| b.id != "piton").map(|b| b.variants.len()).sum();
         assert_eq!(worn, variants);
         eprintln!("{} inks moved to stay legible:\n{}", fixes.len(), fixes.join("\n"));
         if let Some(path) = std::env::var_os("ZGX_THEME_FIXES") {
@@ -377,7 +377,7 @@ mod tests {
         let dracula = rig.wear(&slots_of(&find_builtin("dracula").unwrap()), "light");
         assert_eq!(dracula["current"], "theme-light");
         let own_light = rig.wear(&json!({}), "light");
-        assert_eq!(dracula["asked"], own_light["asked"], "an empty slot is Zeron's");
+        assert_eq!(dracula["asked"], own_light["asked"], "an empty slot is Piton's");
         assert_ne!(rig.wear(&slots_of(&find_builtin("dracula").unwrap()), "dark")["asked"], zeron["asked"]);
     }
 
@@ -390,8 +390,8 @@ mod tests {
     #[test]
     fn zeron_s_own_themes_give_the_terminal_their_colours_dark_light_dark() {
         let rig = Rig::new();
-        let zeron = builtin().into_iter().find(|b| b.id == "zeron").expect("Zeron's own themes");
-        let list: Vec<Json> = zeron.variants.iter().map(|v| palette(v, "zeron")).collect();
+        let zeron = builtin().into_iter().find(|b| b.id == "piton").expect("Piton's own themes");
+        let list: Vec<Json> = zeron.variants.iter().map(|v| palette(v, "piton")).collect();
         rig.app
             .host
             .shared("themes.library", Value::Nil)
@@ -423,18 +423,18 @@ mod tests {
         for kind in ["dark", "light"] {
             let before = rig.wear(&json!({}), kind);
             let theme = rig.wear(&slots_of(&find_builtin("github").unwrap()), kind);
-            assert_ne!(theme["asked"]["text.primary"], before["asked"]["text.primary"], "GitHub's text isn't Zeron's");
+            assert_ne!(theme["asked"]["text.primary"], before["asked"]["text.primary"], "GitHub's text isn't Piton's");
             assert_ne!(theme["asked"]["zeron.syntax.keyword"], before["asked"]["zeron.syntax.keyword"]);
             let after = rig.wear(&json!({}), kind);
-            assert_eq!(after["asked"], before["asked"], "every role back as Zeron's ({kind})");
+            assert_eq!(after["asked"], before["asked"], "every role back as Piton's ({kind})");
         }
     }
 
     #[test]
     fn a_field_on_dark_glass_is_a_wash_the_glass_shows_through() {
         let rig = Rig::new();
-        let mut worn = vec![("Zeron".to_string(), rig.wear(&json!({}), "dark"))];
-        for theme in builtin().into_iter().filter(|b| b.id != "zeron") {
+        let mut worn = vec![("Piton".to_string(), rig.wear(&json!({}), "dark"))];
+        for theme in builtin().into_iter().filter(|b| b.id != "piton") {
             if let Some(v) = theme.variant(true) {
                 worn.push((v.name.clone(), rig.wear(&slots_of(&theme), "dark")));
             }

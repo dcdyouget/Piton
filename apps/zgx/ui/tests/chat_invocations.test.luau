@@ -58,7 +58,7 @@ test("`$` lists the skills; with the agent's `$` off it's plain text, and with `
 	app:set_state(PREFS, {})
 end)
 
-test("a Codex chat whose model the catalog doesn't name lists Codex's commands and skills in `/`, then Zeron's", function()
+test("a Codex chat whose model the catalog doesn't name lists Codex's commands and skills in `/`, then Piton's", function()
 	local app = mount("chat_fixture.luau")
 	app:resize(900, 700)
 	app:command("codex_model_less")
@@ -97,7 +97,7 @@ test("a command picked lands as its token and is sent as its reference; one type
 	settle(app)
 	expect(app:wait('~"the branch"', { timeout_ms = 2000 })).to_be(true)
 	local calls = app:state("calls")
-	expect(calls).to_contain("send:s2:[/review](zeron-invoke:7b226b696e64223a22636f6d6d616e64222c226e616d65223a22726576696577227d) the branch, then /compact by hand")
+	expect(calls).to_contain("send:s2:[/review](piton-invoke:7b226b696e64223a22636f6d6d616e64222c226e616d65223a22726576696577227d) the branch, then /compact by hand")
 end)
 
 test("narrowing the list lights the row now at its top, and the arrows move the light", function()
@@ -176,13 +176,13 @@ test("a draft whose last word is a trigger nothing matches still sends on Enter"
 	end
 end)
 
-test("Zeron's own commands end the `/` list, named clear of the agent's, and only a chat's in a chat", function()
+test("Piton's own commands end the `/` list, named clear of the agent's, and only a chat's in a chat", function()
 	local app = chat()
 	app:type("role:textbox", "/")
 	settle(app)
 	expect(app:has('role:option "/model"')).to_be(true)
 	expect(app:has('role:option "/stop"')).to_be(true)
-	expect(app:has('~"Zeron: open settings"')).to_be(true)
+	expect(app:has('~"Piton: open settings"')).to_be(true)
 	expect(app:has('role:option "/new"')).to_be(true)
 	expect(app:has('role:option "/zeron:new"')).to_be(true)
 	app:key("Escape")
@@ -196,7 +196,7 @@ test("Zeron's own commands end the `/` list, named clear of the agent's, and onl
 	expect(app:has('role:option "/rename"')).to_be(false)
 end)
 
-test("one of Zeron's own picked runs at once, its token gone and the rest kept; a draft of only it runs as it's sent", function()
+test("one of Piton's own picked runs at once, its token gone and the rest kept; a draft of only it runs as it's sent", function()
 	local app = chat()
 	app:type("role:textbox", "Keep this /sto")
 	settle(app)
@@ -216,7 +216,7 @@ test("one of Zeron's own picked runs at once, its token gone and the rest kept; 
 	expect(app:text("role:textbox")).to_be("")
 end)
 
-test("every one of Zeron's own runs from the chat page without an error", function()
+test("every one of Piton's own runs from the chat page without an error", function()
 	for _, name in { "model", "resume", "settings", "files", "terminal", "zeron:new" } do
 		local app = chat()
 		app:type("role:textbox", `/{name}`)

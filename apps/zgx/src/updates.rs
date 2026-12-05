@@ -12,8 +12,8 @@ use zgx_script::{ScriptHost, Shared, Value};
 use crate::auth::text;
 use crate::engine::{self, rpc::{Rpc, Watch}};
 
-const ZERON_UPDATE_PATIENCE: Duration = Duration::from_secs(180);
-const ZERON_TRIAL_PATIENCE: Duration = Duration::from_secs(30 * 60);
+const PITON_UPDATE_PATIENCE: Duration = Duration::from_secs(180);
+const PITON_TRIAL_PATIENCE: Duration = Duration::from_secs(30 * 60);
 const RETRY_MOST_SECS: u64 = 30;
 const NOT_APPLIED: &str = "It didn't come back on the new version";
 const WENT_BACK: &str = "The new version didn't start, so it went back";
@@ -40,7 +40,7 @@ impl Report {
 }
 
 #[derive(Clone, Default, PartialEq)]
-struct Zeron {
+struct Piton {
     current: String,
     latest: Option<String>,
     available: bool,
@@ -59,7 +59,7 @@ struct Device {
     connected: bool,
     statuses: Vec<HarnessUpdateStatus>,
     wait_reasons: BTreeMap<String, String>,
-    zeron: Option<Zeron>,
+    zeron: Option<Piton>,
     updating_from: Option<String>,
     update_id: Option<String>,
     zeron_error: Option<String>,
@@ -99,11 +99,7 @@ pub fn install(host: &ScriptHost) {
         let a = a.clone();
         async move { a.run(args).await }
     });
-    let a = updates;
-    host.async_action("updates.apply_zeron", move |args| {
-        let a = a.clone();
-        async move { a.apply_zeron(args).await }
-    });
+
 }
 
 impl Updates {
@@ -219,24 +215,6 @@ impl Updates {
                 },
             ));
         }
-        if self.here.borrow().as_deref() != Some(id) {
-            let (weak, device) = (Rc::downgrade(self), id.to_owned());
-            let (ended, gone) = (weak.clone(), device.clone());
-            watches.push(rpc.watch_ending(
-                "UpdateStatus",
-                self.addressed(id, json!({})),
-                move |item| {
-                    if let Some(me) = weak.upgrade() {
-                        me.heard_zeron(&device, &item);
-                    }
-                },
-                move |why| {
-                    if let Some(me) = ended.upgrade() {
-                        me.ended(&gone, connection, &why);
-                    }
-                },
-            ));
-        }
         if let Some(d) = self.devices.borrow_mut().get_mut(id) {
             d.watches = watches;
         }
@@ -249,7 +227,7 @@ impl Updates {
             d.connected = false;
             d.watches.clear();
             d.retries += 1;
-            eprintln!("zeron-zgx: updates: {} stopped answering: {why}", d.name);
+            eprintln!("piton-zgx: updates: {} stopped answering: {why}", d.name);
             (1u64 << d.retries.min(5)).min(RETRY_MOST_SECS)
         };
         self.publish();
@@ -266,7 +244,7 @@ impl Updates {
 
     fn heard_zeron(&self, id: &str, item: &Json) {
         let usable = item["held"].is_null() && !item["switch"].as_bool().unwrap_or(false);
-        let zeron = Zeron {
+        let zeron = Piton {
             current: item["appVersion"].as_str().or(item["currentVersion"].as_str()).unwrap_or_default().to_owned(),
             latest: item["latestVersion"].as_str().map(Into::into),
             available: usable && item["updateAvailable"].as_bool().unwrap_or(false),
@@ -292,68 +270,14 @@ impl Updates {
             Ok(_) => Ok(Value::Nil),
             Err(error) => {
                 let error = error.to_string();
-                eprintln!("zeron-zgx: updates: {method} on {device}: {error}");
+                eprintln!("piton-zgx: updates: {method} on {device}: {error}");
                 Err(error)
             }
         }
     }
 
-    async fn apply_zeron(self: Rc<Self>, args: Value) -> Result<Value, String> {
-        let device = args.field("device").map(text).unwrap_or_default();
-        let from = {
-            let mut devices = self.devices.borrow_mut();
-            let d = devices.get_mut(&device).ok_or("unknown")?;
-            let from = d.zeron.as_ref().map(|z| z.current.clone()).ok_or("unknown")?;
-            d.updating_from = Some(from.clone());
-            d.zeron_error = None;
-            from
-        };
-        self.publish();
-        let params = self.addressed(&device, json!({}));
-        let answer = match engine::get().call("ApplyUpdate", params).await {
-            Ok(answer) => answer,
-            Err(error) => {
-                let error = error.to_string();
-                eprintln!("zeron-zgx: updates: Zeron on {device}: {error}");
-                if let Some(d) = self.devices.borrow_mut().get_mut(&device) {
-                    d.updating_from = None;
-                    d.update_id = None;
-                    d.zeron_error = Some(error.clone());
-                }
-                self.publish();
-                return Err(error);
-            }
-        };
-        if let Some(d) = self.devices.borrow_mut().get_mut(&device) {
-            if let Some(id) = answer["updateId"].as_str() {
-                d.update_id = Some(id.to_owned());
-            }
-            d.settle();
-        }
-        self.publish();
-        let me = self.clone();
-        engine::get().spawn(async move {
-            zgx::timer::sleep(ZERON_UPDATE_PATIENCE).await;
-            let tracked = me.devices.borrow().get(&device).is_some_and(|d| d.update_id.is_some());
-            if tracked {
-                zgx::timer::sleep(ZERON_TRIAL_PATIENCE.saturating_sub(ZERON_UPDATE_PATIENCE)).await;
-            }
-            let late = me
-                .devices
-                .borrow_mut()
-                .get_mut(&device)
-                .filter(|d| d.updating_from.as_deref() == Some(from.as_str()))
-                .map(|d| {
-                    d.updating_from = None;
-                    d.update_id = None;
-                    d.zeron_error = Some(NOT_APPLIED.into());
-                })
-                .is_some();
-            if late {
-                me.publish();
-            }
-        });
-        Ok(Value::Nil)
+    async fn apply_zeron(self: Rc<Self>, _args: Value) -> Result<Value, String> {
+        Err("Install Piton updates manually on the target device.".to_string())
     }
 
     fn publish(&self) {
@@ -636,7 +560,7 @@ mod tests {
     fn another_device_s_zeron_shows_only_with_an_update_and_updates_on_linux() {
         let mut d = Device { name: "metal".into(), platform: "linux".into(), online: true, connected: true, ..Device::default() };
         assert!(zeron_row("m", &d).is_none());
-        d.zeron = Some(Zeron { current: "1".into(), latest: Some("2".into()), ..Zeron::default() });
+        d.zeron = Some(Piton { current: "1".into(), latest: Some("2".into()), ..Piton::default() });
         assert!(zeron_row("m", &d).is_none());
         d.zeron.as_mut().unwrap().available = true;
         let row = zeron_row("m", &d).unwrap();

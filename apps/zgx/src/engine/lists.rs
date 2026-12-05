@@ -23,7 +23,9 @@ pub struct Frame<'a> {
 impl Frame<'_> {
     pub fn apply_to_list(&self, list: &mut Json, index: &mut Index) {
         match (self.changes, list.as_array_mut()) {
-            (Some(changes), Some(rows)) if !changes.reordered => apply_rows(rows, changes, self.key, index),
+            (Some(changes), Some(rows)) if !changes.reordered => {
+                apply_rows(rows, changes, self.key, index)
+            }
             _ => {
                 *list = self.list.clone();
                 index.forget();
@@ -141,7 +143,11 @@ impl Index {
 
 fn apply_rows(rows: &mut Vec<Json>, changes: &Changes, key: &str, index: &mut Index) {
     if !changes.removed.is_empty() {
-        rows.retain(|row| !row[key].as_str().is_some_and(|k| changes.removed.iter().any(|r| r == k)));
+        rows.retain(|row| {
+            !row[key]
+                .as_str()
+                .is_some_and(|k| changes.removed.iter().any(|r| r == k))
+        });
         index.forget();
     }
     for row in &changes.changed {
@@ -173,7 +179,11 @@ pub(crate) mod work {
 }
 
 fn key_of(method: &str) -> &'static str {
-    if method == "WatchSessions" { "chatId" } else { "id" }
+    if method == "WatchSessions" {
+        "chatId"
+    } else {
+        "id"
+    }
 }
 
 type Listener = Box<dyn Fn(&Frame)>;
@@ -200,7 +210,9 @@ pub struct Listening {
 
 impl Drop for Listening {
     fn drop(&mut self) {
-        let Some(list) = self.list.upgrade() else { return };
+        let Some(list) = self.list.upgrade() else {
+            return;
+        };
         let empty = {
             let mut list = list.borrow_mut();
             list.listeners.retain(|(id, _)| *id != self.id);
@@ -221,14 +233,24 @@ pub fn listen(rpc: &Rpc, method: &'static str, on_frame: impl Fn(&Frame) + 'stat
     });
     let listener: Rc<Listener> = Rc::new(Box::new(on_frame));
     LISTS.with(|lists| lists.borrow_mut().retain(|l| !l.borrow().rpc.is_closed()));
-    let found = LISTS.with(|lists| lists.borrow().iter().find(|l| l.borrow().method == method && l.borrow().rpc.same(rpc)).cloned());
+    let found = LISTS.with(|lists| {
+        lists
+            .borrow()
+            .iter()
+            .find(|l| l.borrow().method == method && l.borrow().rpc.same(rpc))
+            .cloned()
+    });
     let list = match found {
         Some(list) => {
             list.borrow_mut().listeners.push((id, listener.clone()));
             let key = list.borrow().key;
             let now = list.borrow().list.clone();
             if let Some(now) = now {
-                listener(&Frame { list: &now, changes: None, key });
+                listener(&Frame {
+                    list: &now,
+                    changes: None,
+                    key,
+                });
             }
             list
         }
@@ -253,7 +275,10 @@ pub fn listen(rpc: &Rpc, method: &'static str, on_frame: impl Fn(&Frame) + 'stat
             list
         }
     };
-    Listening { list: Rc::downgrade(&list), id }
+    Listening {
+        list: Rc::downgrade(&list),
+        id,
+    }
 }
 
 fn heard(list: &Rc<RefCell<List>>, item: Json) {
@@ -274,13 +299,19 @@ fn heard(list: &Rc<RefCell<List>>, item: Json) {
                 removed: frame
                     .get("removed")
                     .and_then(Json::as_array)
-                    .map(|keys| keys.iter().filter_map(|k| k.as_str().map(str::to_owned)).collect())
+                    .map(|keys| {
+                        keys.iter()
+                            .filter_map(|k| k.as_str().map(str::to_owned))
+                            .collect()
+                    })
                     .unwrap_or_default(),
                 reordered: frame.get("order").is_some(),
             };
             let mut l = list.borrow_mut();
             let l = &mut *l;
-            let Some(Json::Array(rows)) = l.list.as_mut().map(Rc::make_mut) else { return };
+            let Some(Json::Array(rows)) = l.list.as_mut().map(Rc::make_mut) else {
+                return;
+            };
             apply_rows(rows, &changes, key, &mut l.index);
             if let Some(order) = frame.get("order").and_then(Json::as_array) {
                 l.index.forget();
@@ -290,7 +321,10 @@ fn heard(list: &Rc<RefCell<List>>, item: Json) {
                         by.insert(k, row);
                     }
                 }
-                *rows = order.iter().filter_map(|k| by.remove(k.as_str()?)).collect();
+                *rows = order
+                    .iter()
+                    .filter_map(|k| by.remove(k.as_str()?))
+                    .collect();
             }
             Some(changes)
         }
@@ -298,10 +332,20 @@ fn heard(list: &Rc<RefCell<List>>, item: Json) {
     };
     let (now, listeners) = {
         let l = list.borrow();
-        (l.list.clone(), l.listeners.iter().map(|(_, f)| f.clone()).collect::<Vec<_>>())
+        (
+            l.list.clone(),
+            l.listeners
+                .iter()
+                .map(|(_, f)| f.clone())
+                .collect::<Vec<_>>(),
+        )
     };
     let Some(now) = now else { return };
-    let frame = Frame { list: &now, changes: changes.as_ref(), key };
+    let frame = Frame {
+        list: &now,
+        changes: changes.as_ref(),
+        key,
+    };
     for listener in listeners {
         listener(&frame);
     }
@@ -313,15 +357,29 @@ mod tests {
 
     fn frame_of(list: &Json, changes: Option<&Changes>) -> Frame<'static> {
         let list: &'static Json = Box::leak(Box::new(list.clone()));
-        let changes = changes.map(|c| &*Box::leak(Box::new(Changes { changed: c.changed.clone(), removed: c.removed.clone(), reordered: c.reordered })));
-        Frame { list, changes, key: "id" }
+        let changes = changes.map(|c| {
+            &*Box::leak(Box::new(Changes {
+                changed: c.changed.clone(),
+                removed: c.removed.clone(),
+                reordered: c.reordered,
+            }))
+        });
+        Frame {
+            list,
+            changes,
+            key: "id",
+        }
     }
 
     #[test]
     fn a_copy_kept_from_changes_is_the_whole_list() {
         let before = json!([{ "id": "a", "n": 1 }, { "id": "b", "n": 1 }, { "id": "c", "n": 1 }]);
         let after = json!([{ "id": "a", "n": 1 }, { "id": "c", "n": 2 }, { "id": "d", "n": 0 }]);
-        let changes = Changes { changed: vec![json!({ "id": "c", "n": 2 }), json!({ "id": "d", "n": 0 })], removed: vec!["b".into()], reordered: false };
+        let changes = Changes {
+            changed: vec![json!({ "id": "c", "n": 2 }), json!({ "id": "d", "n": 0 })],
+            removed: vec!["b".into()],
+            reordered: false,
+        };
         let frame = frame_of(&after, Some(&changes));
         let mut list = before.clone();
         frame.apply_to_list(&mut list, &mut Index::default());
@@ -330,7 +388,11 @@ mod tests {
         frame.apply_to_map(&mut map);
         assert_eq!(map, by_key(&after, "id"));
         assert_eq!(frame.touched(), Some(vec!["c", "d", "b"]));
-        let reordered = Changes { changed: vec![], removed: vec![], reordered: true };
+        let reordered = Changes {
+            changed: vec![],
+            removed: vec![],
+            reordered: true,
+        };
         let swapped = json!([{ "id": "c", "n": 2 }, { "id": "a", "n": 1 }, { "id": "d", "n": 0 }]);
         frame_of(&swapped, Some(&reordered)).apply_to_list(&mut list, &mut Index::default());
         assert_eq!(list, swapped);
@@ -343,14 +405,26 @@ mod tests {
     #[test]
     fn a_change_costs_its_row_not_the_list() {
         let cost = |n: usize| {
-            let mut list = Json::Array((0..n).map(|i| json!({ "id": format!("r{i}"), "n": 0 })).collect());
+            let mut list = Json::Array(
+                (0..n)
+                    .map(|i| json!({ "id": format!("r{i}"), "n": 0 }))
+                    .collect(),
+            );
             let mut index = Index::default();
-            let first = Changes { changed: vec![json!({ "id": "r1", "n": 1 })], removed: vec![], reordered: false };
+            let first = Changes {
+                changed: vec![json!({ "id": "r1", "n": 1 })],
+                removed: vec![],
+                reordered: false,
+            };
             frame_of(&Json::Null, Some(&first)).apply_to_list(&mut list, &mut index);
             let before = work::done();
             for k in 0..50 {
                 let row = json!({ "id": format!("r{}", (k * 37) % n), "n": k });
-                let changes = Changes { changed: vec![row.clone()], removed: vec![], reordered: false };
+                let changes = Changes {
+                    changed: vec![row.clone()],
+                    removed: vec![],
+                    reordered: false,
+                };
                 frame_of(&Json::Null, Some(&changes)).apply_to_list(&mut list, &mut index);
                 assert_eq!(list[(k * 37) % n], row);
             }
@@ -362,19 +436,31 @@ mod tests {
         let mut list = json!([{ "id": "a", "n": 0 }, { "id": "b", "n": 0 }, { "id": "c", "n": 0 }]);
         let mut index = Index::default();
         let change = |list: &mut Json, index: &mut Index, row: Json| {
-            let changes = Changes { changed: vec![row], removed: vec![], reordered: false };
+            let changes = Changes {
+                changed: vec![row],
+                removed: vec![],
+                reordered: false,
+            };
             frame_of(&Json::Null, Some(&changes)).apply_to_list(list, index);
         };
         change(&mut list, &mut index, json!({ "id": "c", "n": 1 }));
         list.as_array_mut().unwrap().remove(0);
         change(&mut list, &mut index, json!({ "id": "c", "n": 2 }));
         assert_eq!(list, json!([{ "id": "b", "n": 0 }, { "id": "c", "n": 2 }]));
-        *list.as_array_mut().unwrap() = vec![json!({ "id": "c", "n": 3 }), json!({ "id": "a", "n": 0 })];
+        *list.as_array_mut().unwrap() =
+            vec![json!({ "id": "c", "n": 3 }), json!({ "id": "a", "n": 0 })];
         change(&mut list, &mut index, json!({ "id": "a", "n": 1 }));
         change(&mut list, &mut index, json!({ "id": "d", "n": 0 }));
-        assert_eq!(list, json!([{ "id": "c", "n": 3 }, { "id": "a", "n": 1 }, { "id": "d", "n": 0 }]));
+        assert_eq!(
+            list,
+            json!([{ "id": "c", "n": 3 }, { "id": "a", "n": 1 }, { "id": "d", "n": 0 }])
+        );
         let mut list = json!([{ "id": "a", "n": 0 }, { "id": "a", "n": 1 }]);
-        change(&mut list, &mut Index::default(), json!({ "id": "a", "n": 2 }));
+        change(
+            &mut list,
+            &mut Index::default(),
+            json!({ "id": "a", "n": 2 }),
+        );
         assert_eq!(list, json!([{ "id": "a", "n": 0 }, { "id": "a", "n": 2 }]));
     }
 }

@@ -12,7 +12,6 @@ local boundary = require("@app/screens/shell/boundary")
 local store = require("@app/screens/chat/store")
 local Dock = require("@app/screens/chat/dock")
 local api = require("@app/screens/panel/home_api")
-local Previews = require("@app/screens/panel/previews")
 local lanes_seen = require("@app/screens/panel/lanes_seen")
 
 local M = {}
@@ -936,100 +935,10 @@ local function lanes(props: Props, sid: string): Node
 			}
 		)
 	end
-	ui.effect(function()
-		if props.showing() then
-			ui.on_cleanup(Previews.use(sid))
-		end
-	end)
-	local held = Previews.hold(function(): string?
-		return sid
-	end)
-	local ports = ui.computed(function(): { any }
-		local out = {}
-		for _, sv in held() do
-			local host = string.match(sv.url or "", "^%a+://([^/]+)") or ""
-			local name = if sv.name and sv.name ~= "" then sv.name else host
-			local process = if type(sv.process) == "string" and sv.process ~= "" then sv.process else nil
-			table.insert(out, {
-				id = `port:{sv.id}:{sv.port}`,
-				title = process or name,
-				corner = `:{sv.port}`,
-				detail = if sv.remote and sv.device and sv.device ~= "" then `{sv.device} · {host}` else host,
-				url = sv.url,
-				faded = sv.closed == true,
-				command = if type(sv.command) == "string" and sv.command ~= "" then sv.command else nil,
-				closed = sv.closed == true,
-			})
-		end
-		return out
-	end)
-	local function port_tip(l: any): string
-		local says = l.command or l.url or l.title
-		return if l.closed then `{locale.s("panel.home.port_closed")}\n{says}` else says
-	end
-	local function port_menu(l: any): { any }?
-		local url = l.url
-		if type(url) ~= "string" or url == "" then
-			return nil
-		end
-		return M.port_menu(url, function()
-			if props.open_url then
-				props.open_url(sid, url)
-			end
-		end)
-	end
-	local trouble = ui.computed(function(): string?
-		for _, l in ports:get() do
-			if not l.closed then
-				return Previews.trouble(sid)
-			end
-		end
-		return nil
-	end)
 	return ui.column {
 		id = "panel-home-lanes",
 		w_full = true,
 		gap = "$space.3",
-		ui.column {
-			w_full = true,
-			gap = "$zeron.list.gap",
-			part("panel-home-ports", "panel-home-port-list", "panel.home.ports", "ports", function(): { any }
-				return ports:get()
-			end, function(l: any): string
-				return locale.s("panel.browser.start.open_preview", { name = l.title })
-			end, function(l: any)
-				if props.open_url and l.url then
-					props.open_url(sid, l.url)
-				end
-			end, port_menu, {
-				icon = function(_l: any): string?
-					return "global"
-				end,
-			}, true, nil, port_tip),
-			ui.show(function(): boolean
-				return trouble:get() ~= nil
-			end, ui.row {
-				id = "panel-home-ports-trouble",
-				role = "status",
-				w_full = true,
-				h = 24,
-				px = "$space.2",
-				items = "center",
-				tooltip = Tooltip {
-					function(): string
-						return trouble:get() or ""
-					end,
-				},
-				ui.text {
-					locale.t("panel.home.previews_unavailable"),
-					grow = 1,
-					min_w = 0,
-					truncate = true,
-					text_size = "$font.size.sm",
-					color = "$zeron.tone.warning.ink",
-				},
-			}),
-		},
 		part("panel-home-side", "panel-home-side-list", "panel.home.side_chats", "side", function(): { any }
 			return side:get()
 		end, function(l: any): string

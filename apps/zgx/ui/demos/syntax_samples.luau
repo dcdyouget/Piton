@@ -292,7 +292,7 @@ public final class Relay implements AutoCloseable {
 S.csharp = [==[
 using System.Text.Json;
 
-namespace Zeron.Sync;
+namespace Piton.Sync;
 
 #nullable enable
 public sealed record Device(string Id, string Name, bool Online = false);
@@ -323,7 +323,7 @@ end
 
 S.json = [==[
 {
-  "name": "zeron",
+  "name": "piton",
   "version": "0.2.129",
   "private": true,
   "engines": { "node": ">=20" },
@@ -337,7 +337,7 @@ S.json = [==[
 S.toml = [==[
 # Cargo manifest
 [package]
-name = "zeron-zgx"
+name = "piton-zgx"
 version = "0.1.0"
 edition = "2021"
 published = 1979-05-27T07:32:00Z
@@ -347,7 +347,7 @@ zgx = { git = "https://github.com/zeronsh/zgx", branch = "main" }
 serde = { version = "1", features = ["derive"] }
 
 [[bin]]
-name = "zeron-zgx"
+name = "piton-zgx"
 description = """
 A multi-line
 basic string."""
@@ -383,7 +383,7 @@ jobs:
 S.markdown = [==[
 # Release notes
 
-Zeron **0.2.129** reports itself as `CLAUDE_CODE_ENTRYPOINT` for every
+Piton **0.2.129** reports itself as `CLAUDE_CODE_ENTRYPOINT` for every
 Claude it starts. See [the changelog](https://zeron.sh/changelog) and
 the _plan mode_ notes.
 
@@ -434,7 +434,7 @@ S.html = [==[
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Zeron &mdash; agents everywhere</title>
+  <title>Piton &mdash; agents everywhere</title>
   <style>
     body { font: 15px/1.6 "Geist", sans-serif; color: #1b1b1d; }
   </style>

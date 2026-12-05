@@ -1,4 +1,4 @@
--- A browser tab: a web page beside the chat, as Zeron's right panel has it (crates/ui/src/browser: the address bar, back and forward, reload, open in the default
+-- A browser tab: a web page beside the chat, as Piton's right panel has it (crates/ui/src/browser: the address bar, back and forward, reload, open in the default
 
 local ds = require("@ds")
 local Icon = require("@ds/icon")
@@ -9,7 +9,6 @@ local FadeText = require("@ds/fade_text")
 local Cargo = require("@ds/composer_cargo")
 local state = require("@app/screens/panel/state")
 local api = require("@app/screens/panel/browser_api")
-local Previews = require("@app/screens/panel/previews")
 local data = require("@app/screens/panel/browser_data")
 local Suggest = require("@app/screens/panel/browser_suggest")
 local ContextMenu = require("@ds/context_menu")
@@ -1286,23 +1285,6 @@ Page = ui.component(function(props: Props): Node
 		},
 	})
 
-	local chat_id = ui.computed(function(): string?
-		local s = read(props.session)
-		return if type(s) == "string" then s elseif type(s) == "table" then s.id else nil
-	end)
-	local function watching(): boolean
-		return not has_page(web) and chat_id:get() ~= nil
-	end
-	ui.effect(function()
-		if not watching() then
-			return
-		end
-		ui.on_cleanup(Previews.use(chat_id:get() :: string))
-	end)
-	local function services(): { any }
-		return Previews.services(chat_id:get())
-	end
-	preview_list = services
 
 	local failed_url: string? = nil
 

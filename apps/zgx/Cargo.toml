@@ -8,7 +8,7 @@ license = "MIT"
 publish = false
 
 [[bin]]
-name = "zeron-zgx"
+name = "piton-zgx"
 path = "src/main.rs"
 
 [features]
@@ -16,6 +16,7 @@ beta = []
 layout_probe = []
 
 [dependencies]
+piton-link = { path = "../../crates/link" }
 lz4_flex = { version = "0.11", default-features = false, features = ["safe-encode", "safe-decode"] }
 zgx = { git = "https://github.com/zeronsh/zgx", rev = "95e8d09ea1d50ac2e2a59e2384d5360168998659" }
 zgx-desktop = { git = "https://github.com/zeronsh/zgx", rev = "95e8d09ea1d50ac2e2a59e2384d5360168998659", features = ["mimalloc", "terminal", "webkitgtk"] }

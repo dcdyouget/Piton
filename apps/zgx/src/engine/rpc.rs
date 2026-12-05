@@ -1,4 +1,6 @@
 use serde_json::{Value, json};
+#[cfg(unix)]
+use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::{
     cell::{Cell, RefCell},
     collections::{HashMap, VecDeque},
@@ -11,8 +13,6 @@ use std::{
     task::{Poll, Waker},
     time::Duration,
 };
-#[cfg(unix)]
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 
 const DIAL_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -29,7 +29,13 @@ pub fn read_token(data_dir: &Path) -> Option<String> {
     (!token.is_empty()).then(|| token.to_string())
 }
 
-pub fn ask_now(port: u16, data_dir: &Path, method: &str, params: Value, within: Duration) -> Option<Value> {
+pub fn ask_now(
+    port: u16,
+    data_dir: &Path,
+    method: &str,
+    params: Value,
+    within: Duration,
+) -> Option<Value> {
     let until = std::time::Instant::now() + within;
     let token = read_token(data_dir);
     let mut socket = dial_within(port, token.as_deref(), within).ok()?;
@@ -37,9 +43,15 @@ pub fn ask_now(port: u16, data_dir: &Path, method: &str, params: Value, within: 
     socket.send(tungstenite::Message::text(request)).ok()?;
     let answer = loop {
         let left = until.checked_duration_since(std::time::Instant::now())?;
-        let _ = socket.get_mut().set_read_timeout(Some(left.max(Duration::from_millis(1))));
-        let tungstenite::Message::Text(text) = socket.read().ok()? else { continue };
-        let Ok(mut frame) = serde_json::from_str::<Value>(&text) else { continue };
+        let _ = socket
+            .get_mut()
+            .set_read_timeout(Some(left.max(Duration::from_millis(1))));
+        let tungstenite::Message::Text(text) = socket.read().ok()? else {
+            continue;
+        };
+        let Ok(mut frame) = serde_json::from_str::<Value>(&text) else {
+            continue;
+        };
         if frame.get("id").and_then(Value::as_u64) != Some(1) {
             continue;
         }
@@ -107,10 +119,15 @@ const LOOPBACK_CONNECT: Duration = Duration::from_millis(250);
 fn dial_within(port: u16, token: Option<&str>, within: Duration) -> Result<Socket, DialError> {
     use tungstenite::client::IntoClientRequest;
     let address = SocketAddr::from(([127, 0, 0, 1], port));
-    let stream = TcpStream::connect_timeout(&address, within.min(LOOPBACK_CONNECT)).map_err(|error| match error.kind() {
-        std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::TimedOut => DialError::Refused,
-        _ => DialError::Other(error.to_string()),
-    })?;
+    let stream =
+        TcpStream::connect_timeout(&address, within.min(LOOPBACK_CONNECT)).map_err(|error| {
+            match error.kind() {
+                std::io::ErrorKind::ConnectionRefused | std::io::ErrorKind::TimedOut => {
+                    DialError::Refused
+                }
+                _ => DialError::Other(error.to_string()),
+            }
+        })?;
     let _ = stream.set_read_timeout(Some(within));
     let _ = stream.set_nodelay(true);
     let mut request = format!("ws://127.0.0.1:{port}")
@@ -193,7 +210,11 @@ pub(crate) fn pipe() -> std::io::Result<(OwnedFd, OwnedFd)> {
         }
         let ends = (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1]));
         for fd in fds {
-            libc::fcntl(fd, libc::F_SETFL, libc::fcntl(fd, libc::F_GETFL) | libc::O_NONBLOCK);
+            libc::fcntl(
+                fd,
+                libc::F_SETFL,
+                libc::fcntl(fd, libc::F_GETFL) | libc::O_NONBLOCK,
+            );
             libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC);
         }
         Ok(ends)
@@ -228,17 +249,28 @@ pub(crate) fn wait(fds: &mut [libc::pollfd]) {
 
 #[cfg(unix)]
 pub(crate) fn poll_fd(fd: &impl AsRawFd, events: libc::c_short) -> libc::pollfd {
-    libc::pollfd { fd: fd.as_raw_fd(), events, revents: 0 }
+    libc::pollfd {
+        fd: fd.as_raw_fd(),
+        events,
+        revents: 0,
+    }
 }
 
 #[cfg(unix)]
 const QUIET_MS: libc::c_int = 2000;
 
-fn serve(mut socket: Socket, rx: mpsc::Receiver<String>, frames: Frames, #[cfg(unix)] heard: OwnedFd) {
+fn serve(
+    mut socket: Socket,
+    rx: mpsc::Receiver<String>,
+    frames: Frames,
+    #[cfg(unix)] heard: OwnedFd,
+) {
     #[cfg(unix)]
     let _ = socket.get_ref().set_nonblocking(true);
     #[cfg(not(unix))]
-    let _ = socket.get_ref().set_read_timeout(Some(Duration::from_millis(15)));
+    let _ = socket
+        .get_ref()
+        .set_read_timeout(Some(Duration::from_millis(15)));
     let fail = |error: tungstenite::Error| frames.push(None, Some(error.to_string()));
     #[cfg(unix)]
     let mut read_some = false;
@@ -288,7 +320,10 @@ fn serve(mut socket: Socket, rx: mpsc::Receiver<String>, frames: Frames, #[cfg(u
         #[cfg(unix)]
         {
             let out = if unsent { libc::POLLOUT } else { 0 };
-            let mut fds = [poll_fd(socket.get_ref(), libc::POLLIN | out), poll_fd(&heard, libc::POLLIN)];
+            let mut fds = [
+                poll_fd(socket.get_ref(), libc::POLLIN | out),
+                poll_fd(&heard, libc::POLLIN),
+            ];
             let woken = unsafe {
                 libc::poll(
                     fds.as_mut_ptr(),
@@ -337,22 +372,24 @@ pub fn connect(port: u16, token: Option<String>) -> impl Future<Output = Result<
     #[cfg(not(unix))]
     let ready = true;
     let spawned = ready.then(|| {
-        std::thread::Builder::new().name("zeron-ipc".into()).spawn(move || {
-            let socket = match dial(port, token.as_deref()) {
-                Ok(socket) => socket,
-                Err(error) => {
-                    open(Err(error));
-                    return;
+        std::thread::Builder::new()
+            .name("zeron-ipc".into())
+            .spawn(move || {
+                let socket = match dial(port, token.as_deref()) {
+                    Ok(socket) => socket,
+                    Err(error) => {
+                        open(Err(error));
+                        return;
+                    }
+                };
+                open(Ok(()));
+                #[cfg(unix)]
+                if let Some(heard) = heard {
+                    serve(socket, rx, thread_frames, heard);
                 }
-            };
-            open(Ok(()));
-            #[cfg(unix)]
-            if let Some(heard) = heard {
-                serve(socket, rx, thread_frames, heard);
-            }
-            #[cfg(not(unix))]
-            serve(socket, rx, thread_frames);
-        })
+                #[cfg(not(unix))]
+                serve(socket, rx, thread_frames);
+            })
     });
     if let Some(Err(error)) = spawned {
         let mut state = opened.lock().unwrap();
@@ -432,7 +469,11 @@ impl Rpc {
         self.0.closed.get()
     }
 
-    pub fn call(&self, method: &str, params: Value) -> Pin<Box<dyn Future<Output = Result<Value, String>>>> {
+    pub fn call(
+        &self,
+        method: &str,
+        params: Value,
+    ) -> Pin<Box<dyn Future<Output = Result<Value, String>>>> {
         let reply: Reply = Rc::default();
         if self.is_closed() {
             reply.borrow_mut().0 = Some(Err("closed".into()));
@@ -455,7 +496,12 @@ impl Rpc {
         }))
     }
 
-    pub fn watch(&self, method: &str, params: Value, on_item: impl FnMut(Value) + 'static) -> Watch {
+    pub fn watch(
+        &self,
+        method: &str,
+        params: Value,
+        on_item: impl FnMut(Value) + 'static,
+    ) -> Watch {
         self.watch_ending(method, params, on_item, |_| {})
     }
 
@@ -474,7 +520,10 @@ impl Rpc {
                 on_end: Some(Box::new(on_end)),
             }),
         );
-        Watch { rpc: self.clone(), id }
+        Watch {
+            rpc: self.clone(),
+            id,
+        }
     }
 
     pub async fn pump(&self) -> String {
@@ -483,7 +532,13 @@ impl Rpc {
                 Ok(frames) => frames,
                 Err(reason) => {
                     self.0.closed.set(true);
-                    let pending: Vec<Pending> = self.0.pending.borrow_mut().drain().map(|(_, p)| p).collect();
+                    let pending: Vec<Pending> = self
+                        .0
+                        .pending
+                        .borrow_mut()
+                        .drain()
+                        .map(|(_, p)| p)
+                        .collect();
                     for pending in pending {
                         match pending {
                             Pending::Call(reply) => {
@@ -493,7 +548,10 @@ impl Rpc {
                                     waker.wake();
                                 }
                             }
-                            Pending::Watch(Watching { on_end: Some(on_end), .. }) => on_end("closed".into()),
+                            Pending::Watch(Watching {
+                                on_end: Some(on_end),
+                                ..
+                            }) => on_end("closed".into()),
                             Pending::Watch(_) => {}
                         }
                     }
@@ -573,7 +631,14 @@ impl Rpc {
         let slot: Rc<RefCell<Option<Watch>>> = Rc::default();
         let on_item: Rc<RefCell<dyn FnMut(Value)>> = Rc::new(RefCell::new(on_item));
         let wait: Rc<dyn Fn(Again)> = Rc::new(wait);
-        let watch = set_up_watch(self.clone(), method.to_string(), params, on_item, wait, Rc::downgrade(&slot));
+        let watch = set_up_watch(
+            self.clone(),
+            method.to_string(),
+            params,
+            on_item,
+            wait,
+            Rc::downgrade(&slot),
+        );
         *slot.borrow_mut() = Some(watch);
         SetUpWatch(slot)
     }
@@ -603,7 +668,14 @@ fn set_up_watch(
                 if again_rpc.is_closed() {
                     return;
                 }
-                let watch = set_up_watch(again_rpc, again_method, again_params, on_item, w, Rc::downgrade(&held));
+                let watch = set_up_watch(
+                    again_rpc,
+                    again_method,
+                    again_params,
+                    on_item,
+                    w,
+                    Rc::downgrade(&held),
+                );
                 *held.borrow_mut() = Some(watch);
             }));
         },
@@ -618,7 +690,8 @@ pub struct Watch {
 impl Drop for Watch {
     fn drop(&mut self) {
         if self.rpc.0.pending.borrow_mut().remove(&self.id).is_some() && !self.rpc.is_closed() {
-            self.rpc.post(json!({ "id": self.id, "cancel": true }).to_string());
+            self.rpc
+                .post(json!({ "id": self.id, "cancel": true }).to_string());
         }
     }
 }
@@ -636,7 +709,9 @@ mod tests {
         std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
             let mut socket = tungstenite::accept(stream).unwrap();
-            let Ok(tungstenite::Message::Text(text)) = socket.read() else { return };
+            let Ok(tungstenite::Message::Text(text)) = socket.read() else {
+                return;
+            };
             let request: Value = serde_json::from_str(&text).unwrap();
             assert_eq!(request["method"], "WatchPlugins");
             match answer {
@@ -656,18 +731,54 @@ mod tests {
     #[test]
     fn asking_now_takes_the_first_answer_or_none_in_time() {
         let (port, dir) = engine_answering(Some(json!({ "plugins": [{ "id": "git" }] })));
-        let list = ask_now(port, &dir, "WatchPlugins", json!({}), Duration::from_secs(2)).unwrap();
+        let list = ask_now(
+            port,
+            &dir,
+            "WatchPlugins",
+            json!({}),
+            Duration::from_secs(2),
+        )
+        .unwrap();
         assert_eq!(list["plugins"][0]["id"], "git");
 
-        let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let free = std::net::TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
         let started = std::time::Instant::now();
-        assert!(ask_now(free, &dir, "WatchPlugins", json!({}), Duration::from_secs(2)).is_none());
-        assert!(started.elapsed() < Duration::from_secs(1), "refused at once");
+        assert!(
+            ask_now(
+                free,
+                &dir,
+                "WatchPlugins",
+                json!({}),
+                Duration::from_secs(2)
+            )
+            .is_none()
+        );
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "refused at once"
+        );
 
         let (port, dir) = engine_answering(None);
         let started = std::time::Instant::now();
-        assert!(ask_now(port, &dir, "WatchPlugins", json!({}), Duration::from_millis(150)).is_none());
-        assert!(started.elapsed() < Duration::from_millis(600), "waited {:?}", started.elapsed());
+        assert!(
+            ask_now(
+                port,
+                &dir,
+                "WatchPlugins",
+                json!({}),
+                Duration::from_millis(150)
+            )
+            .is_none()
+        );
+        assert!(
+            started.elapsed() < Duration::from_millis(600),
+            "waited {:?}",
+            started.elapsed()
+        );
     }
 
     fn loopback() -> (Rpc, Frames, OwnedFd) {
@@ -691,7 +802,12 @@ mod tests {
         let ended: Rc<RefCell<Vec<String>>> = Rc::default();
         let items: Rc<Cell<u32>> = Rc::default();
         let (e, i) = (ended.clone(), items.clone());
-        let watch = rpc.watch_ending("W", json!({}), move |_| i.set(i.get() + 1), move |why| e.borrow_mut().push(why));
+        let watch = rpc.watch_ending(
+            "W",
+            json!({}),
+            move |_| i.set(i.get() + 1),
+            move |why| e.borrow_mut().push(why),
+        );
         rpc.route(json!({ "id": watch.id, "item": 1 }));
         rpc.route(json!({ "id": watch.id, "item": 2 }));
         assert_eq!(items.get(), 2);
@@ -713,8 +829,15 @@ mod tests {
         frames.push(None, Some("gone".into()));
         let mut pump = std::pin::pin!(rpc.pump());
         let waker = std::task::Waker::noop();
-        assert!(pump.as_mut().poll(&mut std::task::Context::from_waker(waker)).is_ready());
-        assert_eq!(*ended.borrow(), vec!["no checkout".to_string(), "closed".to_string()]);
+        assert!(
+            pump.as_mut()
+                .poll(&mut std::task::Context::from_waker(waker))
+                .is_ready()
+        );
+        assert_eq!(
+            *ended.borrow(),
+            vec!["no checkout".to_string(), "closed".to_string()]
+        );
     }
 
     #[test]
@@ -723,7 +846,12 @@ mod tests {
         let heard: Rc<RefCell<Vec<Value>>> = Rc::default();
         let waiting: Rc<RefCell<Vec<Again>>> = Rc::default();
         let (h, w) = (heard.clone(), waiting.clone());
-        let watch = rpc.watch_set_up("WatchPlugins", json!({}), move |v| h.borrow_mut().push(v), move |again| w.borrow_mut().push(again));
+        let watch = rpc.watch_set_up(
+            "WatchPlugins",
+            json!({}),
+            move |v| h.borrow_mut().push(v),
+            move |again| w.borrow_mut().push(again),
+        );
         let first = watch.0.borrow().as_ref().unwrap().id;
         rpc.route(json!({ "id": first, "err": "capability error: setup_incomplete" }));
         assert!(heard.borrow().is_empty());
@@ -732,13 +860,20 @@ mod tests {
         again();
         let second = watch.0.borrow().as_ref().unwrap().id;
         assert_ne!(first, second, "a new watch");
-        rpc.route(json!({ "id": second, "item": { "plugins": [{ "id": "git", "status": "on" }] } }));
+        rpc.route(
+            json!({ "id": second, "item": { "plugins": [{ "id": "git", "status": "on" }] } }),
+        );
         assert_eq!(heard.borrow().len(), 1);
         assert_eq!(heard.borrow()[0]["plugins"][0]["id"], "git");
         rpc.route(json!({ "id": second, "err": "offline" }));
         assert!(waiting.borrow().is_empty());
         let (h, w) = (heard.clone(), waiting.clone());
-        let dropped = rpc.watch_set_up("WatchPlugins", json!({}), move |v| h.borrow_mut().push(v), move |again| w.borrow_mut().push(again));
+        let dropped = rpc.watch_set_up(
+            "WatchPlugins",
+            json!({}),
+            move |v| h.borrow_mut().push(v),
+            move |again| w.borrow_mut().push(again),
+        );
         let id = dropped.0.borrow().as_ref().unwrap().id;
         rpc.route(json!({ "id": id, "err": "setup_incomplete" }));
         drop(dropped);

@@ -82,62 +82,14 @@ local function skip(list: { any })
 	}
 end
 
-local function zeron_here(): any?
-	local a: any = about:get()
-	if not a then
-		return nil
-	end
-	if a.moved_on_to then
-		return {
-			id = "here:zeron",
-			device = "",
-			device_name = "",
-			here = true,
-			connected = true,
-			kind = "zeron",
-			installed = a.app_version,
-			latest = a.moved_on_to,
-			phase = "ready",
-			active = false,
-			action = "restart",
-		}
-	end
-	if a.self_updating ~= true or a.held ~= nil then
-		return nil
-	end
-	local flow = a.flow or "idle"
-	if flow == "installed" or (flow == "idle" and a.available ~= true) then
-		return nil
-	end
-	local row: any = {
-		id = "here:zeron",
-		device = "",
-		device_name = "",
-		here = true,
-		connected = true,
-		kind = "zeron",
-		installed = a.app_version,
-		latest = a.flow_version or a.latest,
-		phase = if flow == "downloading"
-			then "downloading"
-			elseif flow == "ready" then "ready"
-			elseif flow == "failed" then "failed"
-			else "available",
-		active = flow == "downloading",
-		message = a.flow_error,
-		action = if flow == "ready"
-			then "restart"
-			elseif flow == "failed" then "retry"
-			elseif flow == "idle" then "update"
-			else nil,
-	}
-	return row
-end
+-- Application updates are disabled until Piton has its own reviewed channel.
+local function zeron_here(): any? return nil end
 
 local rows = ui.computed(function(): { any }
 	local out: { any } = {}
 	local passed = skipped:get()
 	local function add(r: any)
+		if r.kind == "piton" or r.kind == "zeron" then return end
 		local token = skip_token(r)
 		if token == nil or passed[r.id] ~= token then
 			table.insert(out, r)
@@ -162,7 +114,7 @@ local marks = ui.computed(function(): { any }
 	local out: { any } = {}
 	local seen: { [string]: boolean } = {}
 	for _, r in rows:get() do
-		local what = if r.kind == "zeron" then "zeron" else r.harness or r.id
+		local what = if r.kind == "piton" then "piton" else r.harness or r.id
 		if not seen[what] then
 			seen[what] = true
 			table.insert(out, r)
@@ -197,9 +149,9 @@ local function state(): string
 end
 
 local function mark_of(r: any, size: number, bare: boolean?): Node
-	if r.kind == "zeron" then
+	if r.kind == "piton" then
 		if bare then
-			return ui.svg { src = "assets/icons/zeron-mark.svg", w = size, h = size, shrink = 0 }
+			return ui.svg { src = "assets/icons/piton-mark.svg", w = size, h = size, shrink = 0 }
 		end
 		return ui.row {
 			w = size,
@@ -212,7 +164,7 @@ local function mark_of(r: any, size: number, bare: boolean?): Node
 			border = 1,
 			border_color = "$zeron.mark.border",
 			shadow = "$shadow.sm",
-			ui.svg { src = "assets/icons/zeron-mark.svg", w = size * 0.62, h = size * 0.62, shrink = 0 },
+			ui.svg { src = "assets/icons/piton-mark.svg", w = size * 0.62, h = size * 0.62, shrink = 0 },
 		}
 	end
 	return ds.AgentMark {
@@ -226,7 +178,7 @@ local function mark_of(r: any, size: number, bare: boolean?): Node
 end
 
 local function name_of(r: any): string
-	return if r.kind == "zeron" then "Zeron" else r.name or ""
+	return if r.kind == "piton" then "Piton" else r.name or ""
 end
 
 local function running_on(device: string, here: boolean): number
@@ -271,7 +223,7 @@ local function line_of(r: any): string
 		then `{r.installed} → {r.latest}`
 		elseif r.latest then locale.s("shell.updates.version", { version = r.latest })
 		else locale.s("shell.updates.available")
-	if r.kind == "zeron" and not r.here then
+	if r.kind == "piton" and not r.here then
 		if r.why_not then
 			return r.why_not
 		end
@@ -289,7 +241,7 @@ end
 local function label_of(r: any): string
 	local a = r.action
 	if a == "update" then
-		if r.kind == "zeron" and not r.here and running_on(r.device, false) > 0 then
+		if r.kind == "piton" and not r.here and running_on(r.device, false) > 0 then
 			return locale.s("shell.updates.update_anyway")
 		end
 		return locale.s("shell.updates.update")
@@ -331,7 +283,7 @@ local function act(r: any, close: () -> ())
 		return
 	end
 	local name = name_of(r)
-	if r.kind == "zeron" and r.here then
+	if r.kind == "piton" and r.here then
 		if a == "restart" then
 			local about_now: any = about:peek()
 			asked_this_run = true
@@ -342,7 +294,7 @@ local function act(r: any, close: () -> ())
 			restarted_from:set(nil)
 			failed(name, err)
 		end)
-	elseif r.kind == "zeron" then
+	elseif r.kind == "piton" then
 		ui.call("updates.apply_zeron", { device = r.device }):after(function() end, function(err: any)
 			failed(name, err)
 		end)
@@ -460,7 +412,7 @@ local function signature(): string
 			r.installed or "",
 			r.latest or "",
 			tostring(r.connected),
-			tostring(if r.kind == "zeron" and not r.here then running_on(r.device, false) else 0),
+			tostring(if r.kind == "piton" and not r.here then running_on(r.device, false) else 0),
 		}, "\0"))
 	end
 	return table.concat(parts, "\n")
@@ -481,7 +433,7 @@ local function plan(list: { any }): any
 			table.insert(out.skipped, { r = r, why = locale.s("shell.updates.offline") })
 		elseif r.phase == "available" and r.action == "steps" then
 			table.insert(out.skipped, { r = r, why = locale.s("shell.updates.manual") })
-		elseif r.phase == "available" and r.kind == "zeron" and (r.action == nil or r.action == "copy") then
+		elseif r.phase == "available" and r.kind == "piton" and (r.action == nil or r.action == "copy") then
 			table.insert(out.skipped, { r = r, why = r.why_not or locale.s("shell.updates.on_that_device") })
 		end
 	end

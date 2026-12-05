@@ -47,7 +47,7 @@ return {
 			dialog.Dialog {
 				open = discard,
 				title = "Discard 3 changes?",
-				body = "The edits to badge.luau, tokens.luau and zeron-dark.json go for good. Stashed and committed work stays.",
+				body = "The edits to badge.luau, tokens.luau and piton-dark.json go for good. Stashed and committed work stays.",
 				tone = "danger",
 				confirm = { label = "Discard" },
 			},

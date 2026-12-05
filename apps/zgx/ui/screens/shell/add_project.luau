@@ -633,111 +633,6 @@ local function locations_page(device: string, name: string): Page
 	return page
 end
 
-local function cloud_page(): Page
-	local page: Page = {
-		id = "cloud-repos",
-		title = locale.s("shell.add_project.cloud_title"),
-		placeholder = locale.s("shell.add_project.search_repos"),
-		loading = { title = locale.s("shell.add_project.loading_repos") },
-		empty = { title = locale.s("shell.add_project.no_repos"), hint = locale.s("shell.add_project.no_repos_hint") },
-	}
-	local function to_settings(id: string, label: string, section: string): Item
-		return {
-			id = id,
-			label = label,
-			section = section,
-			icon = "arrow-up-right",
-			verb = locale.s("shell.add_project.open"),
-			run = function()
-				route.settings("cloud")
-			end,
-		}
-	end
-	page.load = function(done: ({ Item }) -> ())
-		cloud.load_repos(function()
-			local now = cloud.now:peek()
-			local why = now.repos_failure
-			if why == "github_not_connected" then
-				done({ to_settings("connect-github", locale.s("shell.add_project.connect_github"), locale.s("shell.add_project.github_not_connected")) })
-				return
-			elseif why and not now.repos then
-				page.empty = {
-					title = if why == "offline" then locale.s("shell.add_project.repos_offline") else locale.s("shell.add_project.repos_failed"),
-					hint = locale.s("shell.add_project.repos_failed_hint"),
-				}
-				done({})
-				return
-			end
-			local repos = table.clone(now.repos or {})
-			if #repos == 0 then
-				done({ to_settings("choose-repos", locale.s("shell.add_project.choose_repos"), locale.s("shell.add_project.no_repos_yet")) })
-				return
-			end
-			local function owner(r: cloud.Repo): string
-				return string.match(r.name, "^([^/]+)/") or r.name
-			end
-			local newest: { [string]: number } = {}
-			for _, r in repos do
-				local o = owner(r)
-				newest[o] = math.max(newest[o] or 0, r.pushed or 0)
-			end
-			table.sort(repos, function(a, b)
-				local oa, ob = owner(a), owner(b)
-				if oa ~= ob then
-					if newest[oa] ~= newest[ob] then
-						return newest[oa] > newest[ob]
-					end
-					return string.lower(oa) < string.lower(ob)
-				end
-				if (a.pushed or 0) ~= (b.pushed or 0) then
-					return (a.pushed or 0) > (b.pushed or 0)
-				end
-				return string.lower(a.name) < string.lower(b.name)
-			end)
-			local snap = sessions.now:peek()
-			local names: { [string]: string } = {}
-			for _, d in snap.devices do
-				names[d.id] = d.name
-			end
-			local out: { Item } = {}
-			for _, r in repos do
-				local on: string? = nil
-				for _, p in snap.projects do
-					if p.github and string.lower(p.github :: string) == string.lower(r.name) and string.sub(p.device, 1, 6) ~= "cloud-" then
-						on = names[p.device]
-					end
-				end
-				local words = {}
-				if on then
-					table.insert(words, locale.s("shell.add_project.on_device", { device = on }))
-				end
-				if r.private then
-					table.insert(words, locale.s("shell.add_project.private"))
-				end
-				local name = r.name
-				table.insert(out, {
-					id = `repo:{name}`,
-					label = name,
-					section = owner(r),
-					icon = "git-branch",
-					hint = if #words > 0 then table.concat(words, " · ") else nil,
-					verb = locale.s("shell.add_project.add_cloud_project"),
-					run = function()
-						local at = cloud.device()
-						if not at then
-							return
-						end
-						local short = string.match(name, "([^/]+)$") or name
-						M.add(at :: string, `/home/user/{short}`, true, name)
-					end,
-				})
-			end
-			done(out)
-		end)
-	end
-	return page
-end
-
 local function devices(): { Item }
 	local out: { Item } = {}
 	local here_id = sessions.here:get()
@@ -760,17 +655,7 @@ local function devices(): { Item }
 			table.insert(out, item)
 		end
 	end
-	if cloud.on() then
-		table.insert(out, {
-			id = "device:cloud",
-			label = locale.s("shell.add_project.cloud"),
-			section = locale.s("shell.add_project.devices"),
-			icon = "cloud",
-			hint = locale.s("shell.add_project.cloud_hint"),
-			verb = locale.s("shell.add_project.open"),
-			page = cloud_page,
-		})
-	end
+
 	return out
 end
 

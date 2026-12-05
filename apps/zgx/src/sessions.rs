@@ -648,7 +648,7 @@ pub fn install(cx: &mut WindowContext, host: &ScriptHost) {
         let a = a.clone();
         async move {
             if args.field("cloud").is_some_and(Value::truthy) {
-                a.create_on_cloud(args).await
+                Err("Hosted cloud sessions are not available in Piton.".to_string())
             } else {
                 a.create(args).await.map_err(String::from)
             }
@@ -1284,7 +1284,7 @@ impl Sessions {
             params["config"] = config;
         }
         let made = engine::get().call("Mutate", params).await.map_err(|error| {
-            eprintln!("zeron-zgx: sessions: no Cloud session: {error}");
+            eprintln!("piton-zgx: sessions: no Cloud session: {error}");
             match engine::outcome(&error) {
                 "failed" => cloud_words(&error),
                 word => word.to_string(),
@@ -1352,7 +1352,7 @@ impl Sessions {
                     .call("Mutate", json!({ "op": "changeSidebarPin", "change": change }))
                     .await
                 {
-                    eprintln!("zeron-zgx: sessions: a sidebar change didn't take: {error}");
+                    eprintln!("piton-zgx: sessions: a sidebar change didn't take: {error}");
                 }
             }
             me.sending.set(false);
@@ -1763,12 +1763,12 @@ fn connection(c: &Json) -> Option<&'static str> {
     }
 }
 
-fn workspace_locator(scope: &str, device: Option<&str>, signed_in: Option<(String, Option<String>)>) -> Option<String> {
+fn workspace_locator(scope: &str, device: Option<&str>, profile: Option<&str>) -> Option<String> {
     let (name, identity) = match scope {
         "synced" | "development" => {
-            let (user, org) = signed_in?;
+            let profile = profile.filter(|p| !p.is_empty())?;
             let name = if scope == "synced" { "Synced" } else { "Development" };
-            (name, format!("user:{user}:org:{}", org.as_deref().unwrap_or("personal")))
+            (name, format!("profile:{profile}"))
         }
         "local" => ("Local", format!("device:{}", device?)),
         _ => return None,
@@ -1779,7 +1779,7 @@ fn workspace_locator(scope: &str, device: Option<&str>, signed_in: Option<(Strin
 pub(crate) async fn current_locator() -> Option<String> {
     let info = engine::get().call("EngineInfo", json!({})).await.ok()?;
     let scope = info["workspaceScope"].as_str().unwrap_or_default();
-    workspace_locator(scope, info["deviceId"].as_str(), crate::auth::signed_in())
+    workspace_locator(scope, info["deviceId"].as_str(), crate::link::profile_id().as_deref())
 }
 
 use zeron_notify::links::conversation_link;
@@ -1896,15 +1896,16 @@ mod tests {
     }
 
     #[test]
-    fn conversation_links_match_production() {
-        let who = || Some(("u1".to_string(), Some("o1".to_string())));
-        assert_eq!(super::workspace_locator("synced", None, who()).as_deref(), Some("9a37c6ea679064d8"));
-        assert_eq!(super::workspace_locator("synced", None, Some(("u1".into(), None))).as_deref(), Some("0ddcd6f86c3d02d2"));
-        assert_eq!(super::workspace_locator("development", None, who()).as_deref(), Some("a86094ce7b623374"));
-        assert_eq!(super::workspace_locator("local", Some("d9"), None).as_deref(), Some("e2ee91fa9d910190"));
-        assert_eq!(super::workspace_locator("synced", None, None), None, "signed out: not knowable");
-        assert_eq!(super::workspace_locator("local", None, who()), None);
-        assert_eq!(super::conversation_link("c 1/x", "abc"), "zeron://open/chat/c%201%2Fx?workspace=abc");
+    fn conversation_links_are_partitioned_by_link_profile() {
+        let a = super::workspace_locator("synced", None, Some("server-a-space-1"));
+        let b = super::workspace_locator("synced", None, Some("server-b-space-1"));
+        assert_ne!(a, b, "different servers must not share persisted layouts or links");
+        assert_eq!(a, super::workspace_locator("synced", None, Some("server-a-space-1")));
+        assert_ne!(a, super::workspace_locator("development", None, Some("server-a-space-1")));
+        assert_ne!(super::workspace_locator("local", Some("d1"), None), super::workspace_locator("local", Some("d2"), None));
+        assert_eq!(super::workspace_locator("synced", None, None), None);
+        assert_eq!(super::workspace_locator("local", None, Some("server-a-space-1")), None);
+        assert_eq!(super::conversation_link("c 1/x", "abc"), "piton://open/chat/c%201%2Fx?workspace=abc");
     }
 
     #[test]

@@ -113,12 +113,12 @@ local function new_template()
 end
 
 local function package_filter(): { any }
-	return { { ui.t("templates.page.package_filter"):get(), { "zeron-template" } } }
+	return { { ui.t("templates.page.package_filter"):get(), { "piton-template" } } }
 end
 
 local function export_file(id: string, name: string)
 	ui.task(function()
-		local file = ui.save_file({ title = ui.t("templates.page.export_title"):get(), name = `{id}.zeron-template`, filters = package_filter() }):await()
+		local file = ui.save_file({ title = ui.t("templates.page.export_title"):get(), name = `{id}.piton-template`, filters = package_filter() }):await()
 		if not file then
 			return
 		end

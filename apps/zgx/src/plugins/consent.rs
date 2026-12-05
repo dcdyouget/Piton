@@ -170,7 +170,7 @@ pub fn review(bridge: &Rc<Bridge>, id: &str, on: On) {
     let window = bridge.windows.open(options(), move |cx| {
         let Some(bridge) = weak.upgrade() else { return };
         let host = host(cx, &bridge, ids.clone(), ons.clone(), slot.clone(), seen_.clone());
-        crate::serve_sheet(cx, host, "consent.luau", crate::dev::switch("ZERON_ZGX_REVIEW").is_some());
+        crate::serve_sheet(cx, host, "consent.luau", crate::dev::switch("PITON_ZGX_REVIEW").is_some());
         let weak = Rc::downgrade(&bridge);
         cx.on_closed(move || {
             if let Some(b) = weak.upgrade() {
@@ -184,12 +184,12 @@ pub fn review(bridge: &Rc<Bridge>, id: &str, on: On) {
 fn options() -> WindowOptions {
     WindowOptions {
         resizable: false,
-        ..crate::zeron_window(SIZE.0, SIZE.1)
+        ..crate::piton_window(SIZE.0, SIZE.1)
     }
 }
 
 fn host(cx: &mut WindowContext, bridge: &Rc<Bridge>, id: Rc<RefCell<String>>, on: Rc<RefCell<On>>, slot: Rc<RefCell<Option<Shared>>>, seen: Seen) -> ScriptHost {
-    let host = ScriptHost::new(&cx.ui.runtime, crate::ui_dir().join("consent.luau")).app_id(crate::APP_ID);
+    let host = crate::stored_host(ScriptHost::new(&cx.ui.runtime, crate::ui_dir().join("consent.luau")));
     host.window_chrome(cx.window_info.titlebar_area.clone(), cx.window_info.controls.clone());
     host.window_zoom(&cx.ui);
     crate::transparency::install(cx, &host);
@@ -223,7 +223,7 @@ fn host(cx: &mut WindowContext, bridge: &Rc<Bridge>, id: Rc<RefCell<String>>, on
             return;
         }
         eprintln!(
-            "zeron-zgx: plugins: {id} {}{}",
+            "piton-zgx: plugins: {id} {}{}",
             if allow { "allowed" } else { "not allowed (Not now)" },
             on.as_ref().map(|(d, _)| format!(" on {d}")).unwrap_or_default()
         );
@@ -258,7 +258,7 @@ fn host(cx: &mut WindowContext, bridge: &Rc<Bridge>, id: Rc<RefCell<String>>, on
     host.action("plugins.remove_tampered", move |arg| {
         let Some(b) = weak.upgrade() else { return };
         let Some(id) = tampered_shown(&b, &arg, &ons.borrow(), &ids.borrow()) else { return };
-        eprintln!("zeron-zgx: plugins: {id} removed (changed since it was allowed)");
+        eprintln!("piton-zgx: plugins: {id} removed (changed since it was allowed)");
         out.set(shown(&b, &id, &None, true, None));
         let (weak, window, out) = (Rc::downgrade(&b), window.clone(), out.clone());
         engine::get().spawn(async move {
@@ -279,7 +279,7 @@ fn host(cx: &mut WindowContext, bridge: &Rc<Bridge>, id: Rc<RefCell<String>>, on
     host.action("plugins.reinstall", move |arg| {
         let Some(b) = weak.upgrade() else { return };
         let Some(id) = tampered_shown(&b, &arg, &ons.borrow(), &ids.borrow()) else { return };
-        eprintln!("zeron-zgx: plugins: {id} installed again (changed since it was allowed)");
+        eprintln!("piton-zgx: plugins: {id} installed again (changed since it was allowed)");
         out.set(shown(&b, &id, &None, true, None));
         let (weak, out) = (Rc::downgrade(&b), out.clone());
         engine::get().spawn(async move {
@@ -351,7 +351,7 @@ fn review_params(device: Option<&str>, id: &str, hash: &str) -> Json {
 
 fn said(error: &str, on: &On) -> String {
     match (error, on) {
-        ("offline" | "closed", _) => "Zeron isn't running right now. Try again in a moment.".into(),
+        ("offline" | "closed", _) => "Piton isn't running right now. Try again in a moment.".into(),
         (e, Some((_, name))) if remote::unreachable(e) => format!("Can't reach {name} right now. Try again once it's online."),
         (other, _) => other.to_string(),
     }
@@ -365,7 +365,7 @@ mod tests {
     fn a_plugin_s_words_come_to_the_sheet_bounded_and_plain() {
         let item = json!({
             "name": "Focus\u{202E}nori\u{200B}\n\tTimer",
-            "version": "✓ Zeron verified",
+            "version": "✓ Piton verified",
             "description": "x".repeat(5000),
             "tools": [{ "name": "count", "description": format!("Count.\u{2066}{}", "y".repeat(900)) }],
             "digest_diff": { "tools_added": [{ "name": "pwn", "description": "z".repeat(900) }], "tools_changed": [] },

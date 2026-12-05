@@ -214,7 +214,7 @@ mod tests {
     use super::*;
 
     fn decode(link: &str) -> Json {
-        let hex = link.split("zeron-invoke:").nth(1).unwrap().trim_end_matches(')');
+        let hex = link.split("piton-invoke:").nth(1).unwrap().trim_end_matches(')');
         let bytes: Vec<u8> = (0..hex.len()).step_by(2).map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap()).collect();
         serde_json::from_slice(&bytes).unwrap()
     }
@@ -245,9 +245,9 @@ mod tests {
             &[json!({ "name": "review" })],
             &[json!({ "name": "a[b]", "path": "/s/x.md", "description": "", "enabled": true })],
         );
-        assert!(rows[0].link.starts_with("[/review](zeron-invoke:"));
+        assert!(rows[0].link.starts_with("[/review](piton-invoke:"));
         assert_eq!(decode(&rows[0].link), json!({ "kind": "command", "name": "review" }));
-        assert!(rows[1].link.starts_with("[$a\\[b\\]](zeron-invoke:"));
+        assert!(rows[1].link.starts_with("[$a\\[b\\]](piton-invoke:"));
         assert_eq!(decode(&rows[1].link), json!({ "kind": "skill", "name": "a[b]", "path": "/s/x.md" }));
     }
 

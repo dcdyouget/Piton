@@ -9,7 +9,7 @@ local address = ui.state("github_fixture.url", "https://github.com/zeronsh/zgx/p
 ui.theme.register {
 	name = "pink-light",
 	type = "light",
-	extends = "zeron-light",
+	extends = "piton-light",
 	tokens = {
 		accent = "#ff2d95",
 		background = "#ffe3f1",
@@ -19,7 +19,7 @@ ui.theme.register {
 ui.theme.register {
 	name = "pink-dark",
 	type = "dark",
-	extends = "zeron-dark",
+	extends = "piton-dark",
 	tokens = {
 		accent = "#ff4fa8",
 		background = "#24101c",

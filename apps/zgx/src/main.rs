@@ -7,9 +7,9 @@ mod acp_registry;
 mod agents;
 mod appshots;
 mod auth;
+mod link;
 mod carried_settings;
 mod chat;
-mod cloud;
 mod dev;
 mod dictation;
 mod completion;
@@ -21,7 +21,6 @@ mod errors;
 mod favicons;
 mod files;
 mod fonts;
-mod github;
 mod haptics;
 mod heap;
 mod images;
@@ -33,7 +32,6 @@ mod mcp;
 mod menu_bar;
 mod mermaid;
 mod plugins;
-mod previews;
 mod projects;
 mod quit_prompt;
 mod relaunch;
@@ -131,8 +129,6 @@ use zgx_desktop::{
 };
 use zgx_script::{ScriptHost, Shared, Value};
 
-const APP_ID: &str = if cfg!(feature = "beta") { "zeron" } else { "zeron-zgx" };
-
 const ONBOARDING_SIZE: (f64, f64) = (680., 500.);
 
 #[derive(Clone)]
@@ -154,12 +150,13 @@ fn raise_open_files() {
         }
         limit.rlim_cur = WANTED.min(limit.rlim_max);
         if libc::setrlimit(libc::RLIMIT_NOFILE, &limit) != 0 {
-            eprintln!("zeron-zgx: couldn't raise the open file limit: {}", std::io::Error::last_os_error());
+            eprintln!("piton-zgx: couldn't raise the open file limit: {}", std::io::Error::last_os_error());
         }
     }
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    zeron_cli::validate_environment()?;
     #[cfg(unix)]
     raise_open_files();
     let argv: Vec<String> = std::env::args().collect();
@@ -176,8 +173,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let mut open_url = None;
     zeron_update::set_app_version(about::APP_VERSION);
-    #[cfg(feature = "beta")]
-    zeron_update::set_app_follows_channels();
     #[cfg(all(windows, feature = "beta"))]
     {
         windows_install::complete_if_needed(&argv)?;
@@ -217,13 +212,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "main" => screen = Screen::Main,
             "gallery" => screen = Screen::Gallery,
             "--inspect" => inspect = true,
-            "--zeron-template" | "--safe-mode" => plugins::ask_zeron_template(),
+            "--piton-template" | "--safe-mode" => plugins::ask_zeron_template(),
             other if other.starts_with("fixture=") && other.ends_with(".luau") => {
                 screen = Screen::Fixture(other["fixture=".len()..].to_string());
             }
             other => {
                 return Err(format!(
-                    "unknown argument `{other}`: expected intro, onboarding, main, gallery, --inspect, --safe-mode or --zeron-template"
+                    "unknown argument `{other}`: expected intro, onboarding, main, gallery, --inspect, --safe-mode or --piton-template"
                 )
                 .into());
             }
@@ -236,7 +231,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     if matches!(screen, Screen::Intro) && !asked_for_intro {
-        let session = auth::session_exists();
+        let session = true; // Local use does not require a Piton account.
         match opening(session, session && finished_setup_before(), welcomed(), onboarded()) {
             Opening::Intro => {}
             Opening::Welcome => WELCOME.store(true, std::sync::atomic::Ordering::Relaxed),
@@ -254,17 +249,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for font in fonts() {
         application = application.font(font?);
     }
-    if cfg!(feature = "beta") {
-        application = application
-            .application_id("sh.zeron.app")?
-            .on_application_event(|event, _| {
-                if let zgx_desktop::ApplicationEvent::OpenUrls(urls) = event {
-                    for url in urls {
-                        links::open(&url);
-                    }
-                }
-            });
-    }
+    application = application
+        .application_id(if cfg!(feature = "beta") { "com.dcdyouget.piton" } else { "com.dcdyouget.piton.staging" })?
+        .on_application_event(|event, _| {
+            if let zgx_desktop::ApplicationEvent::OpenUrls(urls) = event {
+                for url in urls { links::open(&url); }
+            }
+        });
     links::take_banner_clicks();
     let options = match screen {
         Screen::Intro => intro_window(),
@@ -295,7 +286,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 fn dev_launch(args: &[String]) -> bool {
     args.iter().all(|arg| {
-        matches!(arg.as_str(), "intro" | "onboarding" | "main" | "gallery" | "--inspect" | "--zeron-template" | "--safe-mode")
+        matches!(arg.as_str(), "intro" | "onboarding" | "main" | "gallery" | "--inspect" | "--piton-template" | "--safe-mode")
             || (arg.starts_with("fixture=") && arg.ends_with(".luau"))
     })
 }
@@ -416,7 +407,7 @@ fn open(cx: &mut WindowContext, entry: &str, inspect: bool) {
 fn open_main(cx: &mut WindowContext, inspect: bool) {
     if cfg!(feature = "beta") {
         let from = engine::data_dir().map(|dir| dir.join("ui-settings.json"));
-        let state = zgx_script::app_data_dir(APP_ID).map(|dir| dir.join("script-state").join("app.luau"));
+        let state = ui_data_dir().map(|dir| dir.join("script-state").join("app.luau"));
         carried_settings::carry(from.as_deref(), state.as_deref());
     }
     let live = plugins::prepare_live();
@@ -433,17 +424,17 @@ fn open_main(cx: &mut WindowContext, inspect: bool) {
 }
 
 fn onboarded_marker() -> Option<PathBuf> {
-    zgx_script::app_data_dir(APP_ID).map(|dir| dir.join("onboarded"))
+    ui_data_dir().map(|dir| dir.join("onboarded"))
 }
 
 fn onboarded() -> bool {
-    onboarded_marker().is_some_and(|path| path.is_file()) || (cfg!(feature = "beta") && finished_in_zeron_app())
+    onboarded_marker().is_some_and(|path| path.is_file()) || (cfg!(feature = "beta") && finished_in_piton_app())
 }
 
 static WELCOME: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 fn welcomed_marker() -> Option<PathBuf> {
-    zgx_script::app_data_dir(APP_ID).map(|dir| dir.join("welcomed"))
+    ui_data_dir().map(|dir| dir.join("welcomed"))
 }
 
 fn welcomed() -> bool {
@@ -451,7 +442,7 @@ fn welcomed() -> bool {
 }
 
 fn finished_setup_before() -> bool {
-    onboarded_marker().is_some_and(|path| path.is_file()) || finished_in_zeron_app()
+    onboarded_marker().is_some_and(|path| path.is_file()) || finished_in_piton_app()
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -478,7 +469,7 @@ fn welcome_due(finished_before: bool, welcomed: bool) -> bool {
     finished_before && !welcomed
 }
 
-fn finished_in_zeron_app() -> bool {
+fn finished_in_piton_app() -> bool {
     engine::data_dir()
         .and_then(|dir| std::fs::read(dir.join("ui-settings.json")).ok())
         .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
@@ -491,6 +482,17 @@ fn script_limits() -> zgx_script::Limits {
     zgx_script::Limits { load: LOAD_BUDGET, ..Default::default() }
 }
 
+// Keep desktop state/trust next to this Piton engine, including isolated test roots.
+fn ui_data_dir() -> Option<PathBuf> {
+    engine::data_dir().map(|dir| dir.join("desktop"))
+}
+fn stored_host(host: ScriptHost) -> ScriptHost {
+    match ui_data_dir() {
+        Some(dir) => host.storage(dir.join("script-state")),
+        None => host,
+    }
+}
+
 fn script_host(cx: &mut WindowContext, entry: &str) -> ScriptHost {
     script_host_at(cx, ui_dir().join(entry), entry)
 }
@@ -498,7 +500,7 @@ fn script_host(cx: &mut WindowContext, entry: &str) -> ScriptHost {
 fn script_host_at(cx: &mut WindowContext, path: PathBuf, entry: &str) -> ScriptHost {
     let lent = path.clone();
     let host = plugins::lend_design_system(
-        ScriptHost::new(&cx.ui.runtime, path).app_id(APP_ID).large_heap_goal(150).limits(script_limits()),
+        stored_host(ScriptHost::new(&cx.ui.runtime, path)).large_heap_goal(150).limits(script_limits()),
         &lent,
     );
     errors::attach_host(&host, entry);
@@ -519,16 +521,16 @@ fn script_host_at(cx: &mut WindowContext, path: PathBuf, entry: &str) -> ScriptH
         });
     }
     host.shared("platform", std::env::consts::OS);
-    if let Ok(step) = std::env::var("ZERON_ZGX_STEP") {
+    if let Ok(step) = std::env::var("PITON_ZGX_STEP") {
         host.shared("onboarding.start", step.as_str());
     }
     if WELCOME.load(std::sync::atomic::Ordering::Relaxed) {
         host.shared("onboarding.welcome", true);
     }
-    if std::env::var_os("ZERON_ZGX_REPLAY").is_some() {
+    if std::env::var_os("PITON_ZGX_REPLAY").is_some() {
         host.shared("onboarding.replay", true);
     }
-    if std::env::var("ZERON_ZGX_TRACE_TRANSCRIPT").is_ok_and(|v| v == "1") {
+    if std::env::var("PITON_ZGX_TRACE_TRANSCRIPT").is_ok_and(|v| v == "1") {
         host.shared("trace.transcript", true);
     }
     desktop_blur::install(cx, &host);
@@ -548,13 +550,13 @@ fn script_host_at(cx: &mut WindowContext, path: PathBuf, entry: &str) -> ScriptH
         if let Some(path) = onboarded_marker() {
             let _ = path.parent().map(std::fs::create_dir_all);
             if let Err(error) = std::fs::write(&path, b"") {
-                eprintln!("zeron-zgx: setup's end wasn't remembered: {error}");
+                eprintln!("piton-zgx: setup's end wasn't remembered: {error}");
             }
         }
         if let Some(path) = welcomed_marker() {
             let _ = path.parent().map(std::fs::create_dir_all);
             if let Err(error) = std::fs::write(&path, b"") {
-                eprintln!("zeron-zgx: the welcome wasn't remembered: {error}");
+                eprintln!("piton-zgx: the welcome wasn't remembered: {error}");
             }
         }
         windows.open(main_window(), move |cx| open_main(cx, false));
@@ -580,7 +582,7 @@ fn script_host_at(cx: &mut WindowContext, path: PathBuf, entry: &str) -> ScriptH
             && !url.chars().any(char::is_control)
             && let Err(error) = open::that_detached(&*url)
         {
-            eprintln!("zeron-zgx: the browser didn't open: {error}");
+            eprintln!("piton-zgx: the browser didn't open: {error}");
         }
     });
     let selection = host.shared("selection", Value::Nil);
@@ -615,8 +617,8 @@ fn script_host_at(cx: &mut WindowContext, path: PathBuf, entry: &str) -> ScriptH
         agents::install(&host);
         mcp::install(&host);
         acp_registry::install(cx, &host);
-        github::install(cx, &host);
-        cloud::install(cx, &host);
+
+        link::install(&host);
         sessions::install(cx, &host);
         updates::install(&host);
         projects::install(&host);
@@ -760,7 +762,7 @@ fn serve_with(
     images::install(&host, platform.clone());
     pasted::install(&host, platform.clone());
     favicons::install(&host);
-    previews::install(&host);
+
     let looks_up = host.shared("looks_up", false);
     let view = host.view();
     let handle = cx.render(component(move |cx| {
@@ -782,11 +784,11 @@ fn serve_with(
         let tasks = cx.tasks.clone();
         match zgx_script::inspect::serve(session, entry, move |task| tasks.spawn(task)) {
             Ok(server) => {
-                eprintln!("zeron-zgx: devtools for {entry} at {}", server.path().display());
+                eprintln!("piton-zgx: devtools for {entry} at {}", server.path().display());
                 Some(server)
             }
             Err(error) => {
-                eprintln!("zeron-zgx: devtools: {error}");
+                eprintln!("piton-zgx: devtools: {error}");
                 None
             }
         }
@@ -803,7 +805,7 @@ fn serve_with(
             if let Some(host) = host
                 && let Err(error) = host.reload()
             {
-                eprintln!("zeron-zgx: reload interface: {error}");
+                eprintln!("piton-zgx: reload interface: {error}");
             }
         });
     });
@@ -887,7 +889,7 @@ fn serve_commands(cx: &mut WindowContext, host: &ScriptHost, role: menu_bar::Rol
             return;
         }
         if !run.run_command(&action.0) {
-            eprintln!("zeron-zgx: menus: {} chosen, but no command of this window runs it", action.0);
+            eprintln!("piton-zgx: menus: {} chosen, but no command of this window runs it", action.0);
         }
     });
     (served, listing)
@@ -900,7 +902,7 @@ fn palette_commands(bar: &[zgx_desktop::AppMenu], all: &[zgx_script::Command]) -
                 zgx_desktop::AppMenuEntry::Item { label, action, accelerator, .. } if action.0 != plugins::KEEP_TEMPLATE => {
                     let key = accelerator.as_ref().and_then(|_| match all.iter().find(|c| c.id == action.0) {
                         Some(command) => command.key.clone(),
-                        None => (action.0 == plugins::USE_ZERON_TEMPLATE).then(|| menu_bar::DEFAULT_INTERFACE_KEY.to_string()),
+                        None => (action.0 == plugins::USE_PITON_TEMPLATE).then(|| menu_bar::DEFAULT_INTERFACE_KEY.to_string()),
                     });
                     let mut fields = vec![("id", Value::from(action.0.as_str())), ("title", Value::from(label.as_str())), ("menu", Value::from(menu))];
                     if let Some(key) = key {
@@ -922,13 +924,13 @@ fn palette_commands(bar: &[zgx_desktop::AppMenu], all: &[zgx_script::Command]) -
 
 fn run_menu_command(host: &ScriptHost, id: &str) {
     if id.starts_with(menu_bar::HOST_COMMANDS) {
-        if id == plugins::USE_ZERON_TEMPLATE {
+        if id == plugins::USE_PITON_TEMPLATE {
             plugins::host_command(id);
         }
         return;
     }
     if id.contains('/') && plugins::preview::current().is_some() {
-        eprintln!("zeron-zgx: {id} waits until the template in preview is kept");
+        eprintln!("piton-zgx: {id} waits until the template in preview is kept");
         return;
     }
     host.run_command(id);
@@ -936,7 +938,7 @@ fn run_menu_command(host: &ScriptHost, id: &str) {
 
 fn intro_window() -> WindowOptions {
     WindowOptions {
-        title: "Zeron".into(),
+        title: "Piton".into(),
         transparent: true,
         decorations: false,
         resizable: false,
@@ -951,9 +953,9 @@ fn zeron_glass() -> Glass {
     Glass::new(GlassMaterial::UnderWindowBackground).plain()
 }
 
-fn zeron_window(width: f64, height: f64) -> WindowOptions {
+fn piton_window(width: f64, height: f64) -> WindowOptions {
     WindowOptions {
-        title: "Zeron".into(),
+        title: "Piton".into(),
         width,
         height,
         decorations: cfg!(target_os = "macos"),
@@ -967,20 +969,20 @@ fn zeron_window(width: f64, height: f64) -> WindowOptions {
 fn onboarding_window() -> WindowOptions {
     WindowOptions {
         resizable: false,
-        ..zeron_window(ONBOARDING_SIZE.0, ONBOARDING_SIZE.1)
+        ..piton_window(ONBOARDING_SIZE.0, ONBOARDING_SIZE.1)
     }
 }
 
 fn main_window() -> WindowOptions {
     placed(WindowOptions {
         min_size: Some((760., 500.)),
-        frame_autosave: Some("zeron-zgx-main".into()),
-        ..zeron_window(1240., 820.)
+        frame_autosave: Some("piton-main".into()),
+        ..piton_window(1240., 820.)
     })
 }
 
 fn placed(mut options: WindowOptions) -> WindowOptions {
-    let Some(frame) = std::env::var("ZERON_ZGX_FRAME").ok() else {
+    let Some(frame) = std::env::var("PITON_ZGX_FRAME").ok() else {
         return options;
     };
     let n: Vec<f64> = frame.split(',').filter_map(|v| v.trim().parse().ok()).collect();
@@ -999,13 +1001,13 @@ fn placed(mut options: WindowOptions) -> WindowOptions {
 fn gallery_window() -> WindowOptions {
     WindowOptions {
         min_size: Some((900., 560.)),
-        frame_autosave: Some("zeron-zgx-gallery".into()),
-        ..zeron_window(1240., 820.)
+        frame_autosave: Some("piton-gallery".into()),
+        ..piton_window(1240., 820.)
     }
 }
 
 fn ui_dir() -> PathBuf {
-    match dev::smoke_switch("ZERON_ZGX_UI") {
+    match dev::smoke_switch("PITON_ZGX_UI") {
         Some(dir) if !dir.is_empty() => PathBuf::from(dir),
         _ => bundled_ui().unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("ui")),
     }

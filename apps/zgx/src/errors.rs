@@ -16,14 +16,10 @@ use sha2::{Digest, Sha256};
 use zgx::issues::IssueKind;
 use zgx_script::ScriptHost;
 
-const QUEUE_CAPACITY: usize = 32;
 const MAX_BREADCRUMBS: usize = 20;
 const DEDUP_WINDOW: Duration = Duration::from_secs(60);
 const MAX_SPOOL_FILES: usize = 50;
 const MAX_SPOOL_AGE: Duration = Duration::from_secs(7 * 24 * 60 * 60);
-const UPLOAD_TIMEOUT: Duration = Duration::from_secs(6);
-const MAX_BATCH: usize = 10;
-const UPLOADER_STACK_BYTES: usize = 256 * 1024;
 const MAX_IPS_PER_LAUNCH: usize = 5;
 const MAX_IPS_BYTES: u64 = 2 * 1024 * 1024;
 const INITIAL_IPS_LOOKBACK_MS: i64 = 60 * 60 * 1000;
@@ -35,25 +31,15 @@ struct Breadcrumb {
     message: String,
 }
 
-enum Delivery {
-    Event(Json),
-    SpoolFile(PathBuf),
-    DrainSpool,
-}
-
 #[derive(Default)]
 struct State {
-    bearer: Option<String>,
     engine_version: Option<String>,
     screen: Option<String>,
     breadcrumbs: VecDeque<Breadcrumb>,
     dedup: HashMap<String, Instant>,
-    queue: VecDeque<Delivery>,
-    worker_running: bool,
 }
 
 struct Reporter {
-    edge_url: String,
     install_id: String,
     spool_dir: Option<PathBuf>,
     state: Mutex<State>,
@@ -69,7 +55,7 @@ thread_local! {
 fn disabled() -> bool {
     cfg!(test)
         || matches!(
-            std::env::var("ZERON_DISABLE_ERROR_REPORTING").as_deref(),
+            std::env::var("PITON_DISABLE_ERROR_REPORTING").as_deref(),
             Ok("1" | "true" | "TRUE" | "yes")
         )
 }
@@ -127,13 +113,11 @@ pub fn init() {
     if REPORTER.get().is_some() {
         return;
     }
-    let edge_url = crate::auth::endpoint().edge;
     let data_dir = crate::engine::data_dir();
     let install_id = load_or_create_install_id(data_dir.as_deref());
     let spool_dir = data_dir.map(|d| d.join("crash-reports"));
 
     let reporter = Arc::new(Reporter {
-        edge_url,
         install_id,
         spool_dir,
         state: Mutex::new(State::default()),
@@ -146,9 +130,9 @@ pub fn init() {
 
     install_panic_hook(Arc::clone(&reporter));
 
-    if has_pending_crash_reports(&reporter) {
-        reporter.enqueue(Delivery::DrainSpool, Some(Duration::from_secs(2)));
-    }
+    #[cfg(target_os = "macos")]
+    drain_macos_ips_reports(&reporter);
+    prune_local_reports(&reporter);
 }
 
 fn install_panic_hook(reporter: Arc<Reporter>) {
@@ -246,21 +230,8 @@ pub fn attach_host(host: &ScriptHost, entry: &str) {
     });
 }
 
-pub fn set_bearer(token: Option<String>) {
-    let Some(reporter) = REPORTER.get() else {
-        return;
-    };
-    let had_none = if let Ok(mut state) = reporter.state.lock() {
-        let was_none = state.bearer.is_none();
-        state.bearer = token.clone();
-        was_none
-    } else {
-        false
-    };
-    if had_none && token.is_some() && has_pending_crash_reports(reporter) {
-        reporter.enqueue(Delivery::DrainSpool, None);
-    }
-}
+/// Diagnostics never retain a network credential or send reports.
+pub fn set_bearer(_token: Option<String>) {}
 
 pub fn set_engine_version(version: Option<String>) {
     if let Some(reporter) = REPORTER.get()
@@ -294,38 +265,6 @@ pub fn record_breadcrumb(category: &str, message: &str) {
 }
 
 impl Reporter {
-    fn enqueue(self: &Arc<Self>, item: Delivery, initial_delay: Option<Duration>) {
-        let should_spawn = {
-            let Ok(mut state) = self.state.lock() else {
-                return;
-            };
-            if state.queue.len() >= QUEUE_CAPACITY {
-                return;
-            }
-            state.queue.push_back(item);
-            if state.worker_running {
-                false
-            } else {
-                state.worker_running = true;
-                true
-            }
-        };
-
-        if should_spawn {
-            let worker = Arc::clone(self);
-            let spawned = std::thread::Builder::new()
-                .name("zeron-errors".into())
-                .stack_size(UPLOADER_STACK_BYTES)
-                .spawn(move || drain_queue_and_exit(worker, initial_delay));
-            if spawned.is_err()
-                && let Ok(mut state) = self.state.lock()
-            {
-                state.worker_running = false;
-                state.queue = VecDeque::new();
-            }
-        }
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn capture(
         self: &Arc<Self>,
@@ -335,7 +274,7 @@ impl Reporter {
         location: Option<&str>,
         stack: Option<&str>,
         context: Option<Json>,
-        spool_to_disk: bool,
+        _spool_to_disk: bool,
     ) {
         let scrubbed_msg = scrub_text(message);
         let scrubbed_loc = location.map(scrub_text);
@@ -383,14 +322,10 @@ impl Reporter {
             "createdAt": now_ms(),
         });
 
-        if spool_to_disk
-            && let Some(dir) = &self.spool_dir
-            && let Some(path) = self.write_spool_file(dir, &event)
-        {
-            self.enqueue(Delivery::SpoolFile(path), None);
-            return;
+        if let Some(dir) = &self.spool_dir {
+            self.write_spool_file(dir, &event);
+            prune_local_reports(self);
         }
-        self.enqueue(Delivery::Event(event), None);
     }
 
     fn write_spool_file(&self, dir: &Path, event: &Json) -> Option<PathBuf> {
@@ -405,80 +340,9 @@ impl Reporter {
         Some(final_path)
     }
 
-    fn bearer(&self) -> Option<String> {
-        self.state.lock().ok().and_then(|s| s.bearer.clone())
-    }
 }
 
-fn drain_queue_and_exit(reporter: Arc<Reporter>, initial_delay: Option<Duration>) {
-    if let Some(delay) = initial_delay {
-        std::thread::sleep(delay);
-    }
-    loop {
-        let next = {
-            let Ok(mut state) = reporter.state.lock() else {
-                return;
-            };
-            match state.queue.pop_front() {
-                Some(item) => Some(item),
-                None => {
-                    state.queue = VecDeque::new();
-                    let now = Instant::now();
-                    state
-                        .dedup
-                        .retain(|_, at| now.duration_since(*at) < DEDUP_WINDOW);
-                    if state.dedup.is_empty() {
-                        state.dedup = HashMap::new();
-                    }
-                    state.worker_running = false;
-                    None
-                }
-            }
-        };
-        let Some(item) = next else {
-            return;
-        };
-        match item {
-            Delivery::Event(event) => {
-                let _ = post_events(&reporter.edge_url, reporter.bearer().as_deref(), &[event]);
-            }
-            Delivery::SpoolFile(path) => {
-                upload_spool_files(&reporter, &[path]);
-            }
-            Delivery::DrainSpool => {
-                drain_spool_dir(&reporter);
-                #[cfg(target_os = "macos")]
-                drain_macos_ips_reports(&reporter);
-            }
-        }
-    }
-}
-
-fn has_pending_crash_reports(reporter: &Reporter) -> bool {
-    if let Some(dir) = &reporter.spool_dir
-        && let Ok(entries) = fs::read_dir(dir)
-    {
-        for entry in entries.flatten() {
-            if entry.path().extension().and_then(|s| s.to_str()) == Some("json") {
-                return true;
-            }
-        }
-    }
-    #[cfg(target_os = "macos")]
-    {
-        if let Some(dir) = &reporter.spool_dir
-            && let Some(reports_dir) = macos_diagnostic_reports_dir()
-        {
-            let watermark = read_or_init_ips_watermark(dir, now_ms());
-            if has_unseen_ips_in(&reports_dir, watermark) {
-                return true;
-            }
-        }
-    }
-    false
-}
-
-fn drain_spool_dir(reporter: &Reporter) {
+fn prune_local_reports(reporter: &Reporter) {
     let Some(dir) = &reporter.spool_dir else {
         return;
     };
@@ -500,7 +364,6 @@ fn drain_spool_dir(reporter: &Reporter) {
         }
     }
 
-    let mut fresh = Vec::new();
     for path in files {
         let expired = fs::metadata(&path)
             .and_then(|m| m.modified())
@@ -509,50 +372,7 @@ fn drain_spool_dir(reporter: &Reporter) {
             .is_some_and(|age| age > MAX_SPOOL_AGE);
         if expired {
             let _ = fs::remove_file(&path);
-        } else {
-            fresh.push(path);
         }
-    }
-
-    for chunk in fresh.chunks(MAX_BATCH) {
-        if !upload_spool_files(reporter, chunk) {
-            break;
-        }
-    }
-}
-
-fn upload_spool_files(reporter: &Reporter, paths: &[PathBuf]) -> bool {
-    let mut events = Vec::with_capacity(paths.len());
-    let mut valid_paths = Vec::with_capacity(paths.len());
-    for path in paths {
-        let Ok(bytes) = fs::read(path) else {
-            continue;
-        };
-        match serde_json::from_slice::<Json>(&bytes) {
-            Ok(mut ev) => {
-                if let Some(obj) = ev.as_object_mut() {
-                    obj.entry("installId".to_string())
-                        .or_insert_with(|| Json::String(reporter.install_id.clone()));
-                }
-                events.push(ev);
-                valid_paths.push(path.clone());
-            }
-            Err(_) => {
-                let _ = fs::remove_file(path);
-            }
-        }
-    }
-    if events.is_empty() {
-        return true;
-    }
-    match post_events(&reporter.edge_url, reporter.bearer().as_deref(), &events) {
-        UploadOutcome::Accepted | UploadOutcome::Drop => {
-            for path in valid_paths {
-                let _ = fs::remove_file(path);
-            }
-            true
-        }
-        UploadOutcome::RetryLater => false,
     }
 }
 
@@ -590,9 +410,9 @@ fn write_ips_watermark(spool_dir: &Path, watermark_ms: i64) {
 }
 
 #[allow(dead_code)]
-fn is_zeron_ips_filename(name: &str) -> bool {
+fn is_piton_ips_filename(name: &str) -> bool {
     name.ends_with(".ips")
-        && (name.starts_with("Zeron") || name.starts_with("zeron"))
+        && (name.starts_with("Piton") || name.starts_with("piton"))
 }
 
 #[allow(dead_code)]
@@ -605,7 +425,7 @@ fn has_unseen_ips_in(reports_dir: &Path, watermark_ms: i64) -> bool {
         let Some(name) = file_name.to_str() else {
             continue;
         };
-        if !is_zeron_ips_filename(name) {
+        if !is_piton_ips_filename(name) {
             continue;
         }
         if let Ok(meta) = entry.metadata()
@@ -629,7 +449,7 @@ fn collect_unseen_ips_in(reports_dir: &Path, watermark_ms: i64) -> Vec<(i64, Pat
         let Some(name) = file_name.to_str() else {
             continue;
         };
-        if !is_zeron_ips_filename(name) {
+        if !is_piton_ips_filename(name) {
             continue;
         }
         let Ok(meta) = entry.metadata() else {
@@ -683,12 +503,12 @@ fn drain_macos_ips_reports(reporter: &Reporter) {
         return;
     }
 
-    match post_events(&reporter.edge_url, reporter.bearer().as_deref(), &events) {
-        UploadOutcome::Accepted | UploadOutcome::Drop => {
-            write_ips_watermark(spool_dir, max_ts);
+    for event in &events {
+        if reporter.write_spool_file(spool_dir, event).is_none() {
+            return;
         }
-        UploadOutcome::RetryLater => {}
     }
+    write_ips_watermark(spool_dir, max_ts);
 }
 
 pub(crate) fn parse_macos_ips(raw: &str, install_id: &str, fallback_ts_ms: i64) -> Option<Json> {
@@ -706,7 +526,7 @@ pub(crate) fn parse_macos_ips(raw: &str, install_id: &str, fallback_ts_ms: i64) 
         .get("procName")
         .and_then(|v| v.as_str())
         .or_else(|| header.get("app_name").and_then(|v| v.as_str()))
-        .unwrap_or("Zeron");
+        .unwrap_or("Piton");
     let app_version = header
         .get("app_version")
         .and_then(|v| v.as_str())
@@ -819,14 +639,14 @@ pub(crate) fn parse_macos_ips(raw: &str, install_id: &str, fallback_ts_ms: i64) 
                 first_location = Some(loc_str.clone());
             }
             if app_location.is_none()
-                && (img_name.starts_with("Zeron") || img_name.starts_with("zeron"))
+                && (img_name.starts_with("Piton") || img_name.starts_with("piton"))
             {
                 app_location = Some(loc_str);
             }
         }
     }
 
-    let source = if proc_name == "zeron-engine" || proc_name == "zeron" {
+    let source = if proc_name == "piton-engine" || proc_name == "piton" {
         "engine"
     } else {
         "desktop"
@@ -858,35 +678,6 @@ pub(crate) fn parse_macos_ips(raw: &str, install_id: &str, fallback_ts_ms: i64) 
         },
         "createdAt": fallback_ts_ms,
     }))
-}
-
-enum UploadOutcome {
-    Accepted,
-    Drop,
-    RetryLater,
-}
-
-fn post_events(edge_url: &str, bearer: Option<&str>, events: &[Json]) -> UploadOutcome {
-    let url = format!("{}/telemetry/errors", edge_url.trim_end_matches('/'));
-    let payload = if events.len() == 1 {
-        events[0].clone()
-    } else {
-        json!({ "events": events })
-    };
-    let agent = ureq::AgentBuilder::new().timeout(UPLOAD_TIMEOUT).build();
-    let mut req = agent
-        .post(&url)
-        .set("content-type", "application/json");
-    if let Some(token) = bearer {
-        req = req.set("authorization", &format!("Bearer {token}"));
-    }
-    match req.send_json(payload) {
-        Ok(_) => UploadOutcome::Accepted,
-        Err(ureq::Error::Status(code, _)) if (400..500).contains(&code) && code != 429 => {
-            UploadOutcome::Drop
-        }
-        Err(_) => UploadOutcome::RetryLater,
-    }
 }
 
 fn dedup_key_for(kind: &str, location: Option<&str>, message: &str) -> String {
@@ -1000,8 +791,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn diagnostics_stay_local_and_bounded() {
+        let root = tempfile::tempdir().unwrap();
+        let reports = root.path().join("piton/crash-reports");
+        let foreign = root.path().join("zeron/crash-reports");
+        fs::create_dir_all(&foreign).unwrap();
+        fs::write(foreign.join("keep.json"), "unchanged").unwrap();
+        let reporter = Arc::new(Reporter {
+            install_id: "local-test".into(),
+            spool_dir: Some(reports.clone()),
+            state: Mutex::new(State::default()),
+            seq: AtomicU64::new(1),
+        });
+        for n in 0..MAX_SPOOL_FILES + 3 {
+            reporter.capture("test", "error", &format!("error {n}"), None, None, None, false);
+        }
+        assert_eq!(fs::read_dir(&reports).unwrap().count(), MAX_SPOOL_FILES);
+        assert_eq!(fs::read_to_string(foreign.join("keep.json")).unwrap(), "unchanged");
+        assert!(is_piton_ips_filename("Piton-2026-12-06.ips"));
+        assert!(!is_piton_ips_filename("Zeron-2026-12-06.ips"));
+    }
+
+    #[test]
     fn scrubs_user_paths_and_tokens() {
-        let raw = "panic at /Users/alice/dev/zeron/a.rs and /home/bob/.zeron and C:\\Users\\carol\\AppData with Bearer supersecrettoken12345 and ghp_abcdefghij12345";
+        let raw = "panic at /Users/alice/dev/zeron/a.rs and /home/bob/.piton and C:\\Users\\carol\\AppData with Bearer supersecrettoken12345 and ghp_abcdefghij12345";
         let cleaned = scrub_text(raw);
         assert!(!cleaned.contains("alice"), "{cleaned}");
         assert!(!cleaned.contains("bob"), "{cleaned}");
@@ -1009,7 +822,7 @@ mod tests {
         assert!(!cleaned.contains("supersecrettoken12345"), "{cleaned}");
         assert!(!cleaned.contains("ghp_abcdefghij12345"), "{cleaned}");
         assert!(cleaned.contains("/Users/<redacted>/dev/zeron/a.rs"), "{cleaned}");
-        assert!(cleaned.contains("/home/<redacted>/.zeron"), "{cleaned}");
+        assert!(cleaned.contains("/home/<redacted>/.piton"), "{cleaned}");
         assert!(cleaned.contains("C:\\Users\\<redacted>\\AppData"), "{cleaned}");
         assert!(cleaned.contains("Bearer <redacted>"), "{cleaned}");
     }
@@ -1041,16 +854,16 @@ mod tests {
     #[test]
     fn parses_macos_ips_crash_report() {
         let ips = concat!(
-            "{\"app_name\":\"Zeron\",\"app_version\":\"0.3.16\",\"bug_type\":\"309\",\"os_version\":\"macOS 15.3 (24D60)\"}\n",
+            "{\"app_name\":\"Piton\",\"app_version\":\"0.3.16\",\"bug_type\":\"309\",\"os_version\":\"macOS 15.3 (24D60)\"}\n",
             "{\n",
-            "  \"procName\": \"Zeron\",\n",
+            "  \"procName\": \"Piton\",\n",
             "  \"cpuType\": \"ARM-64\",\n",
             "  \"exception\": {\"type\": \"EXC_BAD_ACCESS\", \"signal\": \"SIGSEGV\", \"subtype\": \"KERN_INVALID_ADDRESS at 0x0000000000000018\"},\n",
             "  \"termination\": {\"indicator\": \"Segmentation fault: 11\", \"namespace\": \"SIGNAL\", \"code\": 11},\n",
             "  \"faultingThread\": 0,\n",
             "  \"usedImages\": [\n",
             "    {\"name\": \"libsystem_platform.dylib\"},\n",
-            "    {\"name\": \"Zeron\"}\n",
+            "    {\"name\": \"Piton\"}\n",
             "  ],\n",
             "  \"threads\": [\n",
             "    {\n",
@@ -1071,14 +884,14 @@ mod tests {
         assert_eq!(ev["platform"], "macos");
         assert_eq!(ev["arch"], "aarch64");
         assert_eq!(ev["osVersion"], "macOS 15.3 (24D60)");
-        assert_eq!(ev["location"], "Zeron!zgx::gpu::submit_frame");
+        assert_eq!(ev["location"], "Piton!zgx::gpu::submit_frame");
         assert!(ev["message"].as_str().unwrap().contains("EXC_BAD_ACCESS (SIGSEGV)"));
         assert!(ev["stack"].as_str().unwrap().contains("zgx::gpu::submit_frame + 144"));
     }
 
     #[test]
     fn skips_non_crash_ips_reports() {
-        let ips = "{\"app_name\":\"Zeron\",\"bug_type\":\"210\"}\n{\"procName\":\"Zeron\"}\n";
+        let ips = "{\"app_name\":\"Piton\",\"bug_type\":\"210\"}\n{\"procName\":\"Piton\"}\n";
         assert!(parse_macos_ips(ips, "install_abc", 1_700_000_000_000).is_none());
     }
 }

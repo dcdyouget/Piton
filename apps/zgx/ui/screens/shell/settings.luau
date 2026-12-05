@@ -74,7 +74,7 @@ function M.add(page: Page)
 end
 
 local TITLE_H = 38
-local EXTRAS_BEFORE = "Zeron"
+local EXTRAS_BEFORE = "Piton"
 
 M.add {
 	id = "archived",
@@ -89,6 +89,7 @@ M.add {
 local BACK = "::back"
 
 local TITLE_KEYS: { [string]: { string } } = {
+	link = { "Link", "settings.link.title" },
 	general = { "General", "settings.general.title" },
 	appearance = { "Appearance", "settings.appearance.title" },
 	activity = { "Activity", "settings.activity.title" },

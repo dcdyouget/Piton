@@ -604,7 +604,7 @@ fn a_show_visual_call_leaves_no_tool_row_and_its_visual_sits_in_place() {
     );
     let mcp = |id: &str, tool: &str, error: bool, output: &str| {
         json!({ "kind": "tool", "id": id, "resolved": true, "isError": error, "output": output,
-                "call": { "kind": "mcp", "server": "zeron", "tool": tool, "input": {} } })
+                "call": { "kind": "mcp", "server": "piton", "tool": tool, "input": {} } })
     };
     let exec = |id: &str| {
         json!({ "kind": "tool", "id": id, "resolved": true, "isError": false,

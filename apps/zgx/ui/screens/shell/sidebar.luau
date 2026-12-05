@@ -578,18 +578,8 @@ end
 
 type User = { id: string?, name: string }
 local function user(): User
-	local u = auth.user:get()
-	if u then
-		local name = if u.first_name then (u.first_name :: string):match("^%s*(.-)%s*$") else nil
-		local fallback = if PrivateText.hidden:get() then locale.s("shell.sidebar.you") else u.email
-		local settings_store: any = boundary.load("@app/screens/settings/store")
-		local avatar = if settings_store then settings_store.photo_file(settings_store.photo()) else ""
-		return { id = u.id, name = if name and name ~= "" then name else fallback, avatar = if avatar ~= "" then avatar else nil }
-	end
-	if auth.state:get() == "restoring" then
-		return { name = "" }
-	end
-	return { name = locale.s("shell.sidebar.local") }
+ local link = ui.shared("piton_link", { status = "disconnected" } :: any):get()
+ return { name = if link.status == "connected" then (link.space or "Piton") else locale.s("shell.sidebar.local") }
 end
 
 local star: () -> Node
@@ -668,7 +658,7 @@ local function foot_notes(): Node
 	}
 end
 
-local REPO = "https://github.com/zeronsh/comet"
+local REPO = "https://github.com/dcdyouget/Piton"
 local starred = ui.persist("shell_star_banner_dismissed", false)
 function star(): Node
 	local function away()
@@ -789,15 +779,15 @@ local M = {}
 M.user = user
 M.account = {
 	on_user = function()
-		route.settings("profile")
+		route.settings("link")
 	end,
 	user_open = function(): boolean
 		local c = route.current:get()
-		return c.name == "settings" and c.page == "profile"
+		return c.name == "settings" and c.page == "link"
 	end,
 	on_settings = function()
 		local c = route.current:peek()
-		if c.name == "settings" and c.page ~= "profile" then
+		if c.name == "settings" and c.page ~= "link" then
 			route.leave_settings()
 		else
 			route.settings(if c.name == "settings" then "general" else nil)
@@ -805,7 +795,7 @@ M.account = {
 	end,
 	settings_open = function(): boolean
 		local c = route.current:get()
-		return c.name == "settings" and c.page ~= "profile"
+		return c.name == "settings" and c.page ~= "link"
 	end,
 }
 

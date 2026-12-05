@@ -286,7 +286,7 @@ impl Reader {
         let (by_itself, shared, root) = (stopped.clone(), shared.clone(), root.to_path_buf());
         let stop_value = stop as usize;
         let spawned = std::thread::Builder::new()
-            .name("zeron-zgx templates".into())
+            .name("piton-zgx templates".into())
             .spawn(move || read(io, stop_value as HANDLE, &root, &shared, &by_itself));
         match spawned {
             Ok(thread) => Some(Self { stop: stop_value, stopped, thread: Some(thread) }),
@@ -421,7 +421,7 @@ mod tests {
     const QUIET: Duration = Duration::from_millis(300);
 
     fn scratch(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("zeron-zgx-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("piton-zgx-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir

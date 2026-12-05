@@ -11,7 +11,7 @@ local MESSAGE: { Item } = {
 }
 
 local SHAPES: { Item } = {
-	{ src = "assets/favicons/zeron.png", name = "zeron.png (64 × 64)" },
+	{ src = "assets/favicons/piton.png", name = "zeron.png (64 × 64)" },
 	{ src = "assets/lightbox/tall.png", name = "tall.png (520 × 1800)" },
 	{ src = "assets/art/plate-2-bluehour.jpg", name = "plate-2-bluehour.jpg (2100 × 700)" },
 	{ src = "assets/lightbox/pixels.png", name = "pixels.png (1200 × 800)" },

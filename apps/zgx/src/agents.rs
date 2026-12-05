@@ -291,7 +291,7 @@ pub fn install(host: &ScriptHost) {
         if let Some(page) = page.filter(|p| openable(p))
             && let Err(error) = crate::auth::open_sign_in(&page)
         {
-            eprintln!("zeron-zgx: agents: the browser didn't open: {error}");
+            eprintln!("piton-zgx: agents: the browser didn't open: {error}");
         }
     });
     let a = agents.clone();
@@ -714,7 +714,7 @@ impl Agents {
         let params = addressed_to(target, params);
         engine::get().spawn(async move {
             if let Err(error) = engine::get().call(method, params).await {
-                eprintln!("zeron-zgx: agents: {method} failed: {error}");
+                eprintln!("piton-zgx: agents: {method} failed: {error}");
             }
         });
     }
@@ -730,6 +730,9 @@ impl Agents {
     }
 
     fn retarget(self: &Rc<Self>, target: Option<String>) {
+        if target.as_deref().is_some_and(|id| id == zeron_proto::CLOUD_ACCOUNTS_DEVICE || zeron_proto::is_cloud_device(id, "")) {
+            return;
+        }
         if *self.target.borrow() == target {
             return;
         }
@@ -767,7 +770,7 @@ impl Agents {
         let params = self.addressed(params);
         engine::get().spawn(async move {
             if let Err(error) = engine::get().call(method, params).await {
-                eprintln!("zeron-zgx: agents: {method} failed: {error}");
+                eprintln!("piton-zgx: agents: {method} failed: {error}");
             }
         });
     }
@@ -837,7 +840,7 @@ impl Agents {
                 );
                 self.publish();
             }
-            Err(error) => eprintln!("zeron-zgx: agents: {id} didn't say whether it's signed in: {error}"),
+            Err(error) => eprintln!("piton-zgx: agents: {id} didn't say whether it's signed in: {error}"),
         }
     }
 
@@ -850,7 +853,7 @@ impl Agents {
                 Ok(Value::Nil)
             }
             Err(error) => {
-                eprintln!("zeron-zgx: agents: {id}'s key wasn't kept: {error}");
+                eprintln!("piton-zgx: agents: {id}'s key wasn't kept: {error}");
                 Err(fail(&error))
             }
         }
@@ -873,7 +876,7 @@ impl Agents {
                 Ok(Value::Nil)
             }
             Err(error) => {
-                eprintln!("zeron-zgx: agents: {id} didn't sign out: {error}");
+                eprintln!("piton-zgx: agents: {id} didn't sign out: {error}");
                 Err(fail(&error))
             }
         }
@@ -885,7 +888,7 @@ impl Agents {
         match engine::get().call("ListAgentAccounts", params).await {
             Ok(_) if *self.target.borrow() != asked_of => {}
             Ok(snapshot) => self.take_accounts(&snapshot),
-            Err(error) => eprintln!("zeron-zgx: agents: accounts unavailable: {error}"),
+            Err(error) => eprintln!("piton-zgx: agents: accounts unavailable: {error}"),
         }
     }
 
@@ -934,6 +937,7 @@ impl Agents {
     }
 
     fn watch_device(self: &Rc<Self>, key: String) {
+        if key == zeron_proto::CLOUD_ACCOUNTS_DEVICE || zeron_proto::is_cloud_device(&key, "") { return; }
         let first = {
             let mut devices = self.device_accounts.borrow_mut();
             let device = devices.entry(key.clone()).or_default();
@@ -945,6 +949,7 @@ impl Agents {
     }
 
     fn load_device(self: &Rc<Self>, key: String, force: bool) {
+        if key == zeron_proto::CLOUD_ACCOUNTS_DEVICE || zeron_proto::is_cloud_device(&key, "") { return; }
         let paint_first = {
             let mut devices = self.device_accounts.borrow_mut();
             let device = devices.entry(key.clone()).or_default();
@@ -970,6 +975,7 @@ impl Agents {
     }
 
     async fn switch_on(self: Rc<Self>, key: String, id: String, account: String) -> Result<Value, &'static str> {
+        if key == zeron_proto::CLOUD_ACCOUNTS_DEVICE || zeron_proto::is_cloud_device(&key, "") { return Err("unavailable"); }
         let before = self.device_accounts.borrow().get(&key).map(|d| d.accounts.clone());
         if let Some(device) = self.device_accounts.borrow_mut().get_mut(&key) {
             mark_switched(&mut device.accounts, &id, &account);
@@ -989,7 +995,7 @@ impl Agents {
                 Ok(Value::Nil)
             }
             Err(error) => {
-                eprintln!("zeron-zgx: agents: ActivateAgentAccount failed: {error}");
+                eprintln!("piton-zgx: agents: ActivateAgentAccount failed: {error}");
                 if let (Some(before), Some(device)) = (before, self.device_accounts.borrow_mut().get_mut(&key)) {
                     device.accounts = before;
                 }
@@ -1051,7 +1057,7 @@ impl Agents {
                 Ok(Value::Nil)
             }
             Err(error) => {
-                eprintln!("zeron-zgx: agents: {id}'s code didn't finish the sign-in: {error}");
+                eprintln!("piton-zgx: agents: {id}'s code didn't finish the sign-in: {error}");
                 self.settle(&id, generation, true);
                 Err(fail(&error))
             }
@@ -1088,7 +1094,7 @@ impl Agents {
         let start = match engine::get().call("StartAgentLogin", addressed_to(device, params)).await {
             Ok(start) => start,
             Err(error) => {
-                eprintln!("zeron-zgx: agents: {id}'s sign-in didn't start: {error}");
+                eprintln!("piton-zgx: agents: {id}'s sign-in didn't start: {error}");
                 self.settle(&id, generation, true);
                 return Err(fail(&error));
             }
@@ -1105,7 +1111,7 @@ impl Agents {
             if let Some(url) = start["url"].as_str().filter(|u| !u.is_empty() && openable(u))
                 && let Err(error) = crate::auth::open_sign_in(url)
             {
-                eprintln!("zeron-zgx: agents: the browser didn't open: {error}");
+                eprintln!("piton-zgx: agents: the browser didn't open: {error}");
             }
             if let Some(login) = self.logins.borrow_mut().get_mut(&id) {
                 login.code = true;
@@ -1121,7 +1127,7 @@ impl Agents {
                 && opened.as_deref() != Some(url)
             {
                 if let Err(error) = crate::auth::open_sign_in(url) {
-                    eprintln!("zeron-zgx: agents: the browser didn't open: {error}");
+                    eprintln!("piton-zgx: agents: the browser didn't open: {error}");
                 }
                 opened = Some(url.to_string());
                 if let Some(login) = this.logins.borrow_mut().get_mut(&open_id)
@@ -1147,7 +1153,7 @@ impl Agents {
             let poll = match engine::get().call("PollAgentLogin", addressed_to(device, json!({ "loginId": login_id }))).await {
                 Ok(poll) => poll,
                 Err(error) => {
-                    eprintln!("zeron-zgx: agents: lost {id}'s sign-in: {error}");
+                    eprintln!("piton-zgx: agents: lost {id}'s sign-in: {error}");
                     self.settle(&id, generation, true);
                     return Err(fail(&error));
                 }
@@ -1167,7 +1173,7 @@ impl Agents {
                 }
                 Some("error") => {
                     eprintln!(
-                        "zeron-zgx: agents: {id}'s sign-in failed: {}",
+                        "piton-zgx: agents: {id}'s sign-in failed: {}",
                         poll["message"].as_str().unwrap_or("no reason given")
                     );
                     if id.starts_with("acp.") {
@@ -1249,7 +1255,7 @@ impl Agents {
             }
             Ok(_) => Ok(Value::Nil),
             Err(error) => {
-                eprintln!("zeron-zgx: agents: {id} couldn't be turned {}: {error}", if enabled { "on" } else { "off" });
+                eprintln!("piton-zgx: agents: {id} couldn't be turned {}: {error}", if enabled { "on" } else { "off" });
                 self.publish();
                 Err(fail(&error))
             }
@@ -1258,7 +1264,7 @@ impl Agents {
 
     async fn add_key(&self, id: String, provider: String, key: String, name: Option<String>) -> Result<Value, String> {
         if self.target.borrow().as_deref() == Some(zeron_proto::CLOUD_ACCOUNTS_DEVICE) {
-            return self.add_cloud_key(&id, &provider, key.trim()).await;
+            return Err("Hosted account storage is not available in Piton.".into());
         }
         if self.target.borrow().is_some() {
             return Err("remote".into());
@@ -1272,17 +1278,6 @@ impl Agents {
             Err(error) if engine::outcome(&error) == "offline" => Err("offline".into()),
             Err(error) => Err(error),
         }
-    }
-
-    async fn add_cloud_key(&self, id: &str, group: &str, key: &str) -> Result<Value, String> {
-        let provider = cloud_key_provider(id, group).ok_or("Cloud doesn't take that kind of key")?;
-        if key.is_empty() || key.len() > 4096 || key.chars().any(char::is_control) {
-            return Err("That isn't an API key".into());
-        }
-        let params = json!({ "provider": provider.as_str(), "key": key });
-        engine::get().call("VaultPutApiKey", params).await.map_err(|error| engine::outcome(&error).to_string())?;
-        self.load_accounts(true).await;
-        Ok(Value::Nil)
     }
 
     async fn rename(&self, id: String, account: String, name: String) -> Result<Value, String> {
@@ -1307,7 +1302,7 @@ impl Agents {
                 Ok(Value::Nil)
             }
             Err(error) => {
-                eprintln!("zeron-zgx: agents: {method} failed: {error}");
+                eprintln!("piton-zgx: agents: {method} failed: {error}");
                 Err(if fail(&error) == "offline" { "offline".into() } else { error })
             }
         }
@@ -1347,7 +1342,7 @@ impl Agents {
         let (state, why) = match &reply {
             Ok(outcome) => reset_state(outcome["outcome"].as_str()),
             Err(error) => {
-                eprintln!("zeron-zgx: agents: the reset wasn't used: {error}");
+                eprintln!("piton-zgx: agents: the reset wasn't used: {error}");
                 ("failed", Some(reset_failure(error)))
             }
         };
@@ -1401,7 +1396,7 @@ impl Agents {
                 Ok(Value::Nil)
             }
             Err(error) => {
-                eprintln!("zeron-zgx: agents: {id} didn't install: {error}");
+                eprintln!("piton-zgx: agents: {id} didn't install: {error}");
                 self.publish();
                 Err(fail(&error))
             }

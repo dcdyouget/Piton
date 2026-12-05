@@ -110,10 +110,7 @@ local function on_cloud(): boolean
 	return now().target == CLOUD
 end
 local function cloud_choice(): { any }
-	if cloud.on() or on_cloud() then
-		return { { value = CLOUD, label = ui.t("settings.providers.cloud"):get(), icon = "cloud" } }
-	end
-	return {}
+ return {}
 end
 local function shown_device(): string?
 	return now().target or here()
@@ -210,7 +207,7 @@ local function load_zeron_only()
 	if requested ~= zeron_only_device then
 		zeron_only:set(nil)
 	end
-	host.call("settings.engine", { method = "GetZeronMcpOnly", params = engine_params({}) }):after(function(v: any)
+	host.call("settings.engine", { method = "GetPitonMcpOnly", params = engine_params({}) }):after(function(v: any)
 		if shown_device() ~= requested then
 			return
 		end
@@ -803,7 +800,7 @@ local function settings_dialog(): Node
 							if not a then
 								return
 							end
-							host.call("settings.engine", { method = "SetZeronMcpOnly", params = engine_params({ harness = a.id, enabled = on }) }):after(function(v: any)
+							host.call("settings.engine", { method = "SetPitonMcpOnly", params = engine_params({ harness = a.id, enabled = on }) }):after(function(v: any)
 								if v and v.supported then
 									zeron_only:set({ supported = v.supported, on = v.on or {} })
 								end
@@ -914,9 +911,6 @@ end
 
 function M.view(): Node
 	visits.once("providers", function()
-		if cloud.now:peek().phase == "unknown" then
-			cloud.load()
-		end
 		agents.load()
 		registry.load()
 		if view:peek() ~= "agents" then

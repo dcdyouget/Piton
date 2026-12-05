@@ -69,7 +69,7 @@ local function choose(id: string)
 end
 
 local function package_filter(): { any }
-	return { { ui.t("plugins.page.package_filter"):get(), { "zeron-plugin" } } }
+	return { { ui.t("plugins.page.package_filter"):get(), { "piton-plugin" } } }
 end
 
 local function failed(title: string | Message): (err: any) -> ()

@@ -217,7 +217,7 @@ local LISTED: { [string]: boolean } = {
 	["shell.reload_interface"] = true,
 	["shell.palette"] = true,
 }
-local DEFAULT_INTERFACE = "zeron.use-zeron-template"
+local DEFAULT_INTERFACE = "zeron.use-piton-template"
 local function command_items(): { Item }
 	local out: { Item } = {}
 	for _, c in menu_commands:get() do
@@ -508,7 +508,7 @@ return function(): Node
 		CommandPalette {
 			open = view.palette,
 			recent = recent,
-			root = setmetatable({ id = "root", title = "Zeron", items = root, search = search_files, scopes = true }, {
+			root = setmetatable({ id = "root", title = "Piton", items = root, search = search_files, scopes = true }, {
 				__index = function(_, field: string): any
 					return if field == "placeholder" then locale.s("shell.palette.search") else nil
 				end,

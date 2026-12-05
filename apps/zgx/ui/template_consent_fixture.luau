@@ -17,7 +17,7 @@ local PACKAGES: { [string]: any } = {
 		files = 42,
 		ignored = { "screens/plugins/page.luau", "account/sessions.luau" },
 		hash = "ledger-hash-1",
-		source = "ledger.zeron-template",
+		source = "ledger.piton-template",
 		author = { kind = "verified", username = "ada" },
 	},
 	mystery = {

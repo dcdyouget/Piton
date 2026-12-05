@@ -103,7 +103,7 @@ impl Entry {
                 self.keep_awake = started.elapsed() > UNFELT_START;
             }
             Err(error) => {
-                eprintln!("zeron-zgx: visual {id} failed to load: {error}");
+                eprintln!("piton-zgx: visual {id} failed to load: {error}");
                 self.load = Load::Failed(error.message);
                 self.rev += 1;
             }
@@ -422,7 +422,7 @@ async fn open(v: Rc<Visuals>, arg: Value) -> Result<Value, String> {
     v.with(&id, |e| match loaded {
         Ok((source, assets)) => e.start(&id, source, assets),
         Err(why) => {
-            eprintln!("zeron-zgx: visual {id} unavailable: {why}");
+            eprintln!("piton-zgx: visual {id} unavailable: {why}");
             e.load = Load::Failed(why);
             e.rev += 1;
         }
@@ -1075,7 +1075,7 @@ fn gpu_send(job: Job) {
     static SENDER: OnceLock<Mutex<mpsc::Sender<Job>>> = OnceLock::new();
     let sender = SENDER.get_or_init(|| {
         let (tx, rx) = mpsc::channel::<Job>();
-        let _ = std::thread::Builder::new().name("zeron-visual-gpu".into()).spawn(move || gpu_thread(rx));
+        let _ = std::thread::Builder::new().name("piton-visual-gpu".into()).spawn(move || gpu_thread(rx));
         Mutex::new(tx)
     });
     if let Ok(sender) = sender.lock() {

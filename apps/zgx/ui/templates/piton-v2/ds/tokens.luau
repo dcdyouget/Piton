@@ -390,8 +390,8 @@ function M.setup()
 			},
 		}
 	end)
-	ui.theme.load("ds/themes/zeron-dark.json")
-	ui.theme.load("ds/themes/zeron-light.json")
+	ui.theme.load("ds/themes/piton-dark.json")
+	ui.theme.load("ds/themes/piton-light.json")
 	local palettes = require("@self/palettes")
 	local ok, own = pcall(require, "@app/theme")
 	if ok then

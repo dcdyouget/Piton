@@ -35,7 +35,7 @@ local function about(e: state.Entry): string
 	if e.status and e.status.ok == false then
 		return e.status.message or ui.t("themes.page.needs_fixing"):get()
 	end
-	if e.id == "zeron" then
+	if e.id == "piton" then
 		return ui.t("themes.page.about.default"):get()
 	end
 	local light, dark = state.has(e, "light") ~= nil, state.has(e, "dark") ~= nil

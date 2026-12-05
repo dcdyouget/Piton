@@ -1,5 +1,3 @@
-local api = require("@account/api")
-
 export type Step = "signin" | "appearance" | "username" | "card" | "org" | "invite" | "github" | "providers" | "done"
 export type Path = "signed_in" | "skipped"
 export type Appearance = "system" | "dark" | "light"
@@ -9,8 +7,8 @@ export type SignIn = "ready" | "waiting" | "failed"
 local M = {}
 
 M.PATHS = {
-	signed_in = { "signin", "appearance", "username", "card", "org", "invite", "github", "providers", "done" },
-	skipped = { "signin", "appearance", "providers", "done" },
+	signed_in = { "providers", "appearance", "done" },
+	skipped = { "providers", "appearance", "done" },
 } :: { [Path]: { Step } }
 
 M.WELCOME = { "signin", "username", "card", "done" } :: { Step }
@@ -32,12 +30,13 @@ M.device_done = ui.persist("onboarding_done", {} :: { [string]: boolean })
 M.passed = ui.state("passed", {} :: { [string]: boolean })
 M.replay = ui.shared("onboarding.replay", false):peek() == true
 
-local start = ui.shared("onboarding.start", "signin"):peek() :: Step
+local requested = ui.shared("onboarding.start", "providers"):peek()
+local start: Step = if requested == "appearance" or requested == "done" then requested else "providers"
 M.step = ui.state("step", start)
 M.path = ui.state("path", "skipped" :: Path)
 M.name_done = ui.state("name_done", false)
 M.claimed = ui.state("claimed", false)
-M.card = ui.state("card", nil :: api.Card?)
+M.card = ui.state("card", nil :: any)
 M.card_dealt = ui.state("card_dealt", false)
 M.wall_again = ui.state("wall_again", false)
 

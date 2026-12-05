@@ -57,6 +57,7 @@ pub struct Engine {
     scope: RefCell<Option<String>>,
     signed_in: Cell<bool>,
     restarting: Cell<bool>,
+    paused: Cell<bool>,
     listeners: RefCell<Vec<Listener>>,
     answered: Cell<bool>,
     down_since: Cell<Instant>,
@@ -106,13 +107,63 @@ impl Drop for Supervising {
     }
 }
 
+/// Holds the supervisor stopped while the caller changes startup identity.
+/// Dropping this guard always restores ordinary engine supervision.
+pub struct PausedEngine(Rc<Engine>);
+impl Drop for PausedEngine {
+    fn drop(&mut self) {
+        self.0.spawner.borrow_mut().retry_now();
+        self.0.paused.set(false);
+    }
+}
+impl PausedEngine {
+    pub async fn stop_when_idle(&self) -> Result<(), String> {
+        let engine = &self.0;
+        let Some(rpc) = engine.current().filter(|rpc| !rpc.is_closed()) else {
+            // A corrupt startup config can prevent the engine from ever serving
+            // IPC. The write itself must still take engine.lock exclusively.
+            return if engine
+                .data_dir()
+                .is_some_and(|dir| !zeron_launch::data_dir_held(&dir))
+            {
+                Ok(())
+            } else {
+                Err("engine_unavailable".into())
+            };
+        };
+        rpc.call("StopEngine", json!({"onlyIfIdle": true})).await?;
+        let until = Instant::now() + Duration::from_secs(30);
+        loop {
+            let unlocked = engine
+                .data_dir()
+                .is_some_and(|dir| !zeron_launch::data_dir_held(&dir));
+            if rpc.is_closed() && unlocked {
+                return Ok(());
+            }
+            if Instant::now() >= until {
+                return Err("engine_stop_timeout".into());
+            }
+            zgx::timer::sleep(Duration::from_millis(100)).await;
+        }
+    }
+}
+
 impl Engine {
+    pub fn pause_for_link(self: &Rc<Self>) -> Result<PausedEngine, String> {
+        if self.paused.replace(true) {
+            return Err("link_busy".into());
+        }
+        Ok(PausedEngine(self.clone()))
+    }
+
     fn new() -> Self {
         let account = crate::auth::endpoint();
         let config = Config::from_env(&account.edge, &account.client, account.port);
         match &config {
-            Ok(config) => eprintln!("zeron-zgx: engine: {}", config.describe()),
-            Err(why) => eprintln!("zeron-zgx: engine: refused ({why}); nothing that needs it works"),
+            Ok(config) => eprintln!("piton-zgx: engine: {}", config.describe()),
+            Err(why) => {
+                eprintln!("piton-zgx: engine: refused ({why}); nothing that needs it works")
+            }
         }
         Self {
             config,
@@ -120,6 +171,7 @@ impl Engine {
             scope: RefCell::default(),
             signed_in: Cell::new(false),
             restarting: Cell::new(false),
+            paused: Cell::new(false),
             listeners: RefCell::default(),
             answered: Cell::new(false),
             down_since: Cell::new(Instant::now()),
@@ -135,7 +187,10 @@ impl Engine {
     }
 
     pub fn ipc_endpoint(&self) -> Option<(u16, std::path::PathBuf)> {
-        self.config.as_ref().ok().map(|c| (c.port, c.data_dir.clone()))
+        self.config
+            .as_ref()
+            .ok()
+            .map(|c| (c.port, c.data_dir.clone()))
     }
 
     pub fn config(&self) -> Option<&Config> {
@@ -177,15 +232,24 @@ impl Engine {
     }
 
     pub fn on_unreachable(&self, listener: impl Fn() + 'static) {
-        self.unreachable_listeners.borrow_mut().push(Rc::new(listener));
+        self.unreachable_listeners
+            .borrow_mut()
+            .push(Rc::new(listener));
     }
 
     pub fn unreachable(&self) -> bool {
-        says_unreachable(self.config.is_err(), self.answered.get(), self.can_start(), self.down_since.get().elapsed())
+        says_unreachable(
+            self.config.is_err(),
+            self.answered.get(),
+            self.can_start(),
+            self.down_since.get().elapsed(),
+        )
     }
 
     pub fn can_start(&self) -> bool {
-        self.config.as_ref().is_ok_and(|config| config.startable().is_some())
+        self.config
+            .as_ref()
+            .is_ok_and(|config| config.startable().is_some())
     }
 
     pub async fn connection(&self, wait: Duration) -> Option<Rpc> {
@@ -235,7 +299,8 @@ impl Engine {
     }
 
     pub fn keeps_chats_local(&self) -> bool {
-        self.data_dir().is_some_and(|dir| zeron_proto::keeps_chats_local(&dir))
+        self.data_dir()
+            .is_some_and(|dir| zeron_proto::keeps_chats_local(&dir))
     }
 
     pub fn keep_chats_local(&self, on: bool) -> Result<(), String> {
@@ -248,7 +313,10 @@ impl Engine {
     fn follow_session(&self) {
         let scope = self.scope.borrow().clone();
         let keep_local = self.keeps_chats_local();
-        if self.restarting.get() || !manager::needs_restart(scope.as_deref(), self.signed_in.get(), keep_local) {
+        if self.paused.get()
+            || self.restarting.get()
+            || !manager::needs_restart(scope.as_deref(), self.signed_in.get(), keep_local)
+        {
             return;
         }
         let Some(rpc) = self.rpc.borrow().clone() else {
@@ -256,15 +324,19 @@ impl Engine {
         };
         self.restarting.set(true);
         if keep_local {
-            eprintln!("zeron-zgx: engine: chats kept on this device; starting it again on the local workspace");
+            eprintln!(
+                "piton-zgx: engine: chats kept on this device; starting it again on the local workspace"
+            );
         } else {
-            eprintln!("zeron-zgx: engine: signed in on a local workspace; starting it again to sync");
+            eprintln!(
+                "piton-zgx: engine: signed in on a local workspace; starting it again to sync"
+            );
         }
         self.spawn(async move {
             if let Err(error) = rpc.call("StopEngine", json!({})).await
                 && error != "closed"
             {
-                eprintln!("zeron-zgx: engine: didn't stop: {error}");
+                eprintln!("piton-zgx: engine: didn't stop: {error}");
             }
         });
     }
@@ -279,10 +351,14 @@ impl Engine {
         let mut said_unreachable = false;
         let mut refused = None::<Option<String>>;
         loop {
+            if self.paused.get() {
+                zgx::timer::sleep(Duration::from_millis(100)).await;
+                continue;
+            }
             let token = rpc::read_token(&config.data_dir);
             let stale = refused.as_ref() == Some(&token);
             let mut refused_now = false;
-            if !zeron_launch::data_dir_held(&config.data_dir) {
+            if !self.paused.get() && !zeron_launch::data_dir_held(&config.data_dir) {
                 self.spawner.borrow_mut().start_if_due(config);
             }
             match rpc::connect(config.port, token.clone()).await {
@@ -292,14 +368,15 @@ impl Engine {
                     said_unreachable = false;
                     refused = None;
                     self.answered.set(true);
-                    eprintln!("zeron-zgx: engine: connected");
+                    eprintln!("piton-zgx: engine: connected");
                     *self.rpc.borrow_mut() = Some(rpc.clone());
                     self.scope.borrow_mut().take();
                     self.restarting.set(false);
                     let (me, info) = (self.clone(), rpc.clone());
                     self.spawn(async move {
                         if let Ok(answer) = info.call("EngineInfo", json!({})).await {
-                            *me.scope.borrow_mut() = answer["workspaceScope"].as_str().map(Into::into);
+                            *me.scope.borrow_mut() =
+                                answer["workspaceScope"].as_str().map(Into::into);
                             me.follow_session();
                         }
                     });
@@ -309,20 +386,23 @@ impl Engine {
                     }
                     let reason = rpc.pump().await;
                     self.rpc.borrow_mut().take();
+                    crate::link::engine_offline();
                     self.down_since.set(Instant::now());
-                    eprintln!("zeron-zgx: engine: connection ended ({reason})");
+                    eprintln!("piton-zgx: engine: connection ended ({reason})");
                 }
                 Err(DialError::Refused) => {
                     refused = None;
                     let mut spawner = self.spawner.borrow_mut();
-                    if spawner.start_if_due(config) || spawner.held() || spawner.starting() {
+                    if !self.paused.get()
+                        && (spawner.start_if_due(config) || spawner.held() || spawner.starting())
+                    {
                         delay = Duration::from_millis(100);
                     }
                 }
                 Err(DialError::Unauthorized) => {
                     if stale && said.as_deref() != Some(STALE_TOKEN) {
                         eprintln!(
-                            "zeron-zgx: engine: {STALE_TOKEN} ({}): trying it again less often",
+                            "piton-zgx: engine: {STALE_TOKEN} ({}): trying it again less often",
                             config.data_dir.join("ipc-token").display()
                         );
                         said = Some(STALE_TOKEN.to_string());
@@ -333,7 +413,7 @@ impl Engine {
                 Err(DialError::Other(error)) => {
                     refused = None;
                     if said.as_deref() != Some(&error) {
-                        eprintln!("zeron-zgx: engine: can't connect: {error}");
+                        eprintln!("piton-zgx: engine: can't connect: {error}");
                         said = Some(error);
                     }
                 }
@@ -348,7 +428,9 @@ impl Engine {
             let waited = Instant::now();
             loop {
                 zgx::timer::sleep(delay.min(TOKEN_LOOK)).await;
-                let changed = refused.as_ref().is_some_and(|was| *was != rpc::read_token(&config.data_dir));
+                let changed = refused
+                    .as_ref()
+                    .is_some_and(|was| *was != rpc::read_token(&config.data_dir));
                 if changed || waited.elapsed() >= delay {
                     break;
                 }
@@ -363,7 +445,11 @@ const TOKEN_LOOK: Duration = Duration::from_secs(3);
 const STALE_TOKEN_WAIT: Duration = Duration::from_secs(60);
 
 fn next_delay(delay: Duration, stale_token: bool) -> Duration {
-    (delay * 2).min(if stale_token { STALE_TOKEN_WAIT } else { Duration::from_secs(3) })
+    (delay * 2).min(if stale_token {
+        STALE_TOKEN_WAIT
+    } else {
+        Duration::from_secs(3)
+    })
 }
 
 fn keeps_waiting(answered: bool, startable: bool) -> bool {
@@ -378,7 +464,10 @@ pub fn outcome(error: &str) -> &'static str {
     let lower = error.to_ascii_lowercase();
     if error == "offline" || error == "closed" || lower.contains("unreachable") {
         "offline"
-    } else if lower.contains("signed out") || lower.contains("signed-in") || lower.contains("sign in") {
+    } else if lower.contains("signed out")
+        || lower.contains("signed-in")
+        || lower.contains("sign in")
+    {
         "signed_out"
     } else {
         "failed"
@@ -448,9 +537,19 @@ mod tests {
             }
             dials
         };
-        assert!(dials_in_ten_minutes(false) >= 195, "an engine starting is retried as before");
-        assert!(dials_in_ten_minutes(true) <= 20, "{} dials", dials_in_ten_minutes(true));
-        assert_eq!(next_delay(Duration::from_secs(3), false), Duration::from_secs(3));
+        assert!(
+            dials_in_ten_minutes(false) >= 195,
+            "an engine starting is retried as before"
+        );
+        assert!(
+            dials_in_ten_minutes(true) <= 20,
+            "{} dials",
+            dials_in_ten_minutes(true)
+        );
+        assert_eq!(
+            next_delay(Duration::from_secs(3), false),
+            Duration::from_secs(3)
+        );
         assert_eq!(next_delay(Duration::from_secs(40), true), STALE_TOKEN_WAIT);
     }
 
