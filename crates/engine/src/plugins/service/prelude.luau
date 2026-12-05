@@ -189,7 +189,7 @@ local function service(id: string): any
 	function M.serve(name: string, fn: (any, any) -> any, opts: { safe: boolean? }?)
 		assert(type(name) == "string" and name ~= "", "zeron.serve: a method's name")
 		assert(type(fn) == "function", "zeron.serve: a function to answer it")
-		assert(string.sub(name, 1, 1) ~= "@", "zeron.serve: names starting with @ are Zeron's")
+		assert(string.sub(name, 1, 1) ~= "@", "zeron.serve: names starting with @ are Piton's")
 		served[name] = { fn = fn, safe = (opts and opts.safe) == true }
 	end
 

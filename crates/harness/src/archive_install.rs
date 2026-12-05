@@ -674,7 +674,7 @@ mod tests {
 
     #[test]
     fn verified_installs_commit_only_after_verification_passes() {
-        if std::env::var_os("ZERON_TEST_VERIFIED_INSTALL").is_none() {
+        if std::env::var_os("PITON_TEST_VERIFIED_INSTALL").is_none() {
             let root = tempfile::tempdir().unwrap();
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
@@ -682,8 +682,8 @@ mod tests {
                     "archive_install::tests::verified_installs_commit_only_after_verification_passes",
                     "--nocapture",
                 ])
-                .env("ZERON_ADAPTERS_DIR", root.path())
-                .env("ZERON_TEST_VERIFIED_INSTALL", "1")
+                .env("PITON_ADAPTERS_DIR", root.path())
+                .env("PITON_TEST_VERIFIED_INSTALL", "1")
                 .output()
                 .unwrap();
             assert!(
@@ -866,7 +866,7 @@ mod tests {
             sha512: "test-digest",
         };
         assert!(installed_entry(&pin).is_none());
-        if std::env::var_os("HOME").is_some() || std::env::var_os("ZERON_ADAPTERS_DIR").is_some() {
+        if std::env::var_os("HOME").is_some() || std::env::var_os("PITON_ADAPTERS_DIR").is_some() {
             let expected = install_dir(pin.name, pin.version).unwrap().join(pin.entry);
             assert!(expected.ends_with("never-installed-acp/0.0.0-test/server"));
         }

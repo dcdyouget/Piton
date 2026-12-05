@@ -326,7 +326,7 @@ impl Commands {
 
     fn get(&self, id: &str) -> Result<Arc<Background>, String> {
         lock(&self.inner.background).get(id).cloned().ok_or_else(|| {
-            format!("No command {id} on this device (it may have ended over an hour ago, or Zeron restarted there)")
+            format!("No command {id} on this device (it may have ended over an hour ago, or Piton restarted there)")
         })
     }
 
@@ -574,7 +574,7 @@ impl ShellKind {
     }
 }
 
-const FOLDER_FILE_ENV: &str = "ZERON_COMMAND_FOLDER_FILE";
+const FOLDER_FILE_ENV: &str = "PITON_COMMAND_FOLDER_FILE";
 
 fn spawn(
     shell: &str,
@@ -589,7 +589,7 @@ fn spawn(
     let mut cmd = Command::new(shell);
     cmd.args(kind.args(script)?);
     for (key, _) in std::env::vars_os() {
-        if key.to_string_lossy().starts_with("ZERON_") {
+        if key.to_string_lossy().starts_with("PITON_") {
             cmd.env_remove(key);
         }
     }
@@ -1032,8 +1032,8 @@ mod tests {
 
     #[tokio::test]
     async fn zerons_own_variables_stay_out_of_a_command() {
-        unsafe { std::env::set_var("ZERON_TEST_SECRET_9F3A", "leaked") };
-        let ran = run("echo \"[${ZERON_TEST_SECRET_9F3A:-}]\"", DEFAULT_TIMEOUT).await;
+        unsafe { std::env::set_var("PITON_TEST_SECRET_9F3A", "leaked") };
+        let ran = run("echo \"[${PITON_TEST_SECRET_9F3A:-}]\"", DEFAULT_TIMEOUT).await;
         assert_eq!(ran.output, "[]\n");
     }
 
@@ -1126,13 +1126,13 @@ mod tests {
         let script = ShellKind::PowerShell.script("git status", true);
         assert!(script.contains("\ngit status\n$__zeronOk = $?"), "{script}");
         assert!(
-            script.contains("WriteAllText($env:ZERON_COMMAND_FOLDER_FILE,"),
+            script.contains("WriteAllText($env:PITON_COMMAND_FOLDER_FILE,"),
             "{script}"
         );
         assert!(script.contains("exit $__zeronCode"), "{script}");
         let posix = ShellKind::Posix.script("ls", true);
         assert!(
-            posix.contains("pwd -P >| \"$ZERON_COMMAND_FOLDER_FILE\""),
+            posix.contains("pwd -P >| \"$PITON_COMMAND_FOLDER_FILE\""),
             "{posix}"
         );
         assert_eq!(ShellKind::Posix.script("ls", false), "ls");

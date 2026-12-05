@@ -1,6 +1,7 @@
 use zeron_cli::{Engines, Launch};
 
 fn main() -> anyhow::Result<()> {
+    zeron_cli::validate_environment()?;
     if std::env::args().nth(1).as_deref() == Some("mcp-proxy") {
         return zeron_mcp::proxy::run();
     }
@@ -11,9 +12,9 @@ fn main() -> anyhow::Result<()> {
         Launch::Done(result) => result,
         Launch::Engine(command) => zeron_app::run_engine_command(command),
         #[cfg(target_os = "linux")]
-        Launch::Appshot => anyhow::bail!("Appshots are the desktop app's: open Zeron and use its shortcut"),
+        Launch::Appshot => anyhow::bail!("Appshots are the desktop app's: open Piton and use its shortcut"),
         Launch::Window { .. } => anyhow::bail!(
-            "this `zeron` has no window: open the Zeron app, or run `zeron headless` for the engine alone"
+            "this `piton` has no window: open the Piton app, or run `piton headless` for the engine alone"
         ),
     }
 }

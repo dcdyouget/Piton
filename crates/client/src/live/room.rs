@@ -440,20 +440,20 @@ pub(crate) struct ChatUrl {
 
 impl UrlProvider for ChatUrl {
     fn url(&self) -> BoxFuture<'static, Result<String, SyncError>> {
-        let bearer = self.bearer.clone();
-        let host = lock(&self.host).clone();
-        let (edge, chat, device) = (
-            self.edge.clone(),
-            self.chat_id.clone(),
-            self.device_id.clone(),
+        let url = format!(
+            "{}&hostDevice={}",
+            urls::chat_ws(&self.edge, &self.chat_id, &self.device_id),
+            urls::encode(&lock(&self.host)),
         );
+        Box::pin(async move { Ok(url) })
+    }
+
+    fn request(&self) -> BoxFuture<'static, Result<zeron_sync::dial::WsRequest, SyncError>> {
+        let url = self.url();
+        let bearer = self.bearer.clone();
         Box::pin(async move {
             let token = bearer.get().await?;
-            Ok(format!(
-                "{}&hostDevice={}",
-                urls::chat_ws(&edge, &chat, &token, &device),
-                urls::encode(&host)
-            ))
+            zeron_sync::dial::bearer_request(&url.await?, &token)
         })
     }
 }

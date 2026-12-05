@@ -149,7 +149,7 @@ async fn calls_the_named_tool_on_the_server_that_lists_it() {
             ("FAKE_ACP_CALL_ARGS", r#"{"text":"a b c"}"#),
         ],
     );
-    req.mcp = Some(server("zeron", &stub, "whoami"));
+    req.mcp = Some(server("piton", &stub, "whoami"));
     req.extra_mcp = vec![server("plugin-focus", &stub, "focus__count_words")];
     let text = reply(req).await;
     let result: serde_json::Value = serde_json::from_str(&text).expect(&text);
@@ -168,16 +168,16 @@ async fn a_prompt_can_name_the_tool_and_a_pinned_server() {
     let mut req = request(
         r#"call-tool whoami {"fail": true}"#,
         dir.path(),
-        &[("FAKE_ACP_MCP_SERVER", "zeron")],
+        &[("FAKE_ACP_MCP_SERVER", "piton")],
     );
-    req.mcp = Some(server("zeron", &stub, "whoami"));
+    req.mcp = Some(server("piton", &stub, "whoami"));
     let text = reply(req).await;
     let result: serde_json::Value = serde_json::from_str(&text).expect(&text);
     assert_eq!(result["isError"], true);
-    assert_eq!(result["structuredContent"]["label"], "zeron");
+    assert_eq!(result["structuredContent"]["label"], "piton");
 
     let mut missing = request("call-tool nope", dir.path(), &[]);
-    missing.mcp = Some(server("zeron", &stub, "whoami"));
+    missing.mcp = Some(server("piton", &stub, "whoami"));
     assert_eq!(
         reply(missing).await,
         "fake-acp-tool: no MCP server lists nope"

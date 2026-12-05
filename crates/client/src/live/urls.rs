@@ -23,12 +23,11 @@ pub(crate) fn encode(value: &str) -> String {
     out
 }
 
-pub(crate) fn registry_ws(edge: &str, org_id: &str, token: &str, device_id: &str) -> String {
+pub(crate) fn registry_ws(edge: &str, org_id: &str, device_id: &str) -> String {
     format!(
-        "{}/registry/{}/ws?token={}&device={}",
+        "{}/registry/{}/ws?device={}",
         ws_base(edge),
         encode(org_id),
-        encode(token),
         encode(device_id)
     )
 }
@@ -73,12 +72,11 @@ pub(crate) fn registry_push_target(edge: &str, org_id: &str, device_id: &str) ->
     )
 }
 
-pub(crate) fn chat_ws(edge: &str, chat_id: &str, token: &str, device_id: &str) -> String {
+pub(crate) fn chat_ws(edge: &str, chat_id: &str, device_id: &str) -> String {
     format!(
-        "{}/chat2/{}/ws?token={}&device={}",
+        "{}/chat2/{}/ws?device={}",
         ws_base(edge),
         encode(chat_id),
-        encode(token),
         encode(device_id)
     )
 }
@@ -149,12 +147,12 @@ mod tests {
         assert_eq!(ws_base("https://edge.zeron.sh/"), "wss://edge.zeron.sh");
         assert_eq!(ws_base("http://127.0.0.1:8787"), "ws://127.0.0.1:8787");
         assert_eq!(
-            registry_ws("https://e.sh", "org_1", "a.b", "ios-1"),
-            "wss://e.sh/registry/org_1/ws?token=a.b&device=ios-1"
+            registry_ws("https://e.sh", "org_1", "ios-1"),
+            "wss://e.sh/registry/org_1/ws?device=ios-1"
         );
         assert_eq!(
-            chat_ws("https://e.sh", "c1", "t@o", "ios-1"),
-            "wss://e.sh/chat2/c1/ws?token=t%40o&device=ios-1"
+            chat_ws("https://e.sh", "c1", "ios-1"),
+            "wss://e.sh/chat2/c1/ws?device=ios-1"
         );
         assert_eq!(
             registry_rows("https://e.sh", "o", "d", 0, false),

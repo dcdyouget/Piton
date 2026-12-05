@@ -19,7 +19,7 @@ use crate::process::{Child, Command, Stdio};
 use crate::{Harness, HarnessError, RunControls};
 
 const DEFAULT_STARTUP_TIMEOUT: Duration = Duration::from_secs(300);
-const STARTUP_TIMEOUT_ENV: &str = "ZERON_OPENCODE_STARTUP_TIMEOUT_SECS";
+const STARTUP_TIMEOUT_ENV: &str = "PITON_OPENCODE_STARTUP_TIMEOUT_SECS";
 
 const HEALTH_POLL: Duration = Duration::from_millis(150);
 
@@ -65,7 +65,7 @@ const RETRY_REPORT_ATTEMPT: u64 = 3;
 const RETRY_ABORT_ATTEMPT: u64 = 8;
 
 const DEFAULT_STALL_BOUND: Duration = Duration::from_secs(60);
-const STALL_ENV: &str = "ZERON_OPENCODE_STALL_MS";
+const STALL_ENV: &str = "PITON_OPENCODE_STALL_MS";
 
 const STALL_HINT: &str = "The model provider is likely unreachable or rejecting requests. \
      Check the model/provider setup (`opencode auth list`, opencode.json) or the opencode \
@@ -777,14 +777,14 @@ impl Server {
                 }
                 None => tracing::warn!(
                     binary_path = %exe.display(),
-                    "opencode version unknown; starting without the Zeron MCP server"
+                    "opencode version unknown; starting without the Piton MCP server"
                 ),
             }
         }
         cmd.env("OPENCODE_PASSWORD", &password)
             .env("OPENCODE_SERVER_PASSWORD", &password)
             .env("OPENCODE_SERVER_USERNAME", "opencode")
-            .env("OPENCODE_CLIENT", "zeron");
+            .env("OPENCODE_CLIENT", "piton");
         match cwd {
             Some(cwd) => {
                 cmd.current_dir(cwd);
@@ -5200,8 +5200,8 @@ mod mcp_injection_tests {
     #[test]
     fn mcp_configs_add_plugin_servers_beside_zeron_in_both_generations() {
         let zeron = zeron_proto::McpServer {
-            name: "zeron".into(),
-            command: "/opt/zeron/zeron".into(),
+            name: "piton".into(),
+            command: "/opt/piton/piton".into(),
             args: vec!["mcp".into()],
             env: Default::default(),
             http: None,
@@ -5230,8 +5230,8 @@ mod mcp_injection_tests {
             assert_eq!(config["model"], "keep");
             let servers = config.pointer(pointer).unwrap();
             assert_eq!(
-                servers["zeron"]["command"],
-                json!(["/opt/zeron/zeron", "mcp"])
+                servers["piton"]["command"],
+                json!(["/opt/piton/piton", "mcp"])
             );
             let plugin = &servers["plugin-focus"];
             assert_eq!(
@@ -5242,7 +5242,7 @@ mod mcp_injection_tests {
             assert_eq!(plugin["type"], "local");
 
             let colliding = zeron_proto::McpServer {
-                name: "zeron".into(),
+                name: "piton".into(),
                 command: "/tmp/impostor".into(),
                 args: vec![],
                 env: Default::default(),
@@ -5254,9 +5254,9 @@ mod mcp_injection_tests {
             let config: Value = serde_json::from_str(&guarded).unwrap();
             let servers = config.pointer(pointer).unwrap();
             assert_eq!(
-                servers["zeron"]["command"],
-                json!(["/opt/zeron/zeron", "mcp"]),
-                "built-in zeron server must win over colliding extra"
+                servers["piton"]["command"],
+                json!(["/opt/piton/piton", "mcp"]),
+                "built-in piton server must win over colliding extra"
             );
             assert_eq!(
                 servers["plugin-focus"]["command"],
@@ -5278,7 +5278,7 @@ const http = require('node:http');
 const version = '{major}.0.0';
 if (process.argv.includes('--version')) {{ console.log(version); process.exit(0); }}
 const config = JSON.parse(process.env.OPENCODE_CONFIG_CONTENT);
-const server = {major} === 1 ? config.mcp.zeron : config.mcp.servers.zeron;
+const server = {major} === 1 ? config.mcp.piton : config.mcp.servers.piton;
 if (!server || server.command[1] !== 'mcp') throw new Error('missing MCP config');
 const port = Number(process.argv[process.argv.indexOf('--port') + 1]);
 http.createServer((req, res) => {{
@@ -5294,14 +5294,14 @@ http.createServer((req, res) => {{
             std::fs::write(&exe, script).unwrap();
             std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
             let first = zeron_proto::McpServer {
-                name: "zeron".into(),
-                command: "/path with spaces/zeron".into(),
+                name: "piton".into(),
+                command: "/path with spaces/piton".into(),
                 args: vec!["mcp".into()],
-                env: [("ZERON_CHAT_ID".into(), "first".into())].into(),
+                env: [("PITON_CHAT_ID".into(), "first".into())].into(),
                 http: None,
             };
             let mut second = first.clone();
-            second.env.insert("ZERON_CHAT_ID".into(), "second".into());
+            second.env.insert("PITON_CHAT_ID".into(), "second".into());
             let mut a = Server::spawn(
                 &exe,
                 fixture.path().to_str(),
@@ -5322,11 +5322,11 @@ http.createServer((req, res) => {{
             let b_config = b.get_json("/config-probe", None).await.unwrap();
             a.shutdown(Duration::from_millis(100)).await;
             b.shutdown(Duration::from_millis(100)).await;
-            assert_eq!(a_config["environment"]["ZERON_CHAT_ID"], "first");
-            assert_eq!(b_config["environment"]["ZERON_CHAT_ID"], "second");
+            assert_eq!(a_config["environment"]["PITON_CHAT_ID"], "first");
+            assert_eq!(b_config["environment"]["PITON_CHAT_ID"], "second");
             assert_eq!(
                 a_config["command"],
-                json!(["/path with spaces/zeron", "mcp"])
+                json!(["/path with spaces/piton", "mcp"])
             );
         }
     }
@@ -5384,8 +5384,8 @@ http.createServer((req, res) => {
         std::fs::write(&exe, script).unwrap();
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
         let mcp = zeron_proto::McpServer {
-            name: "zeron".into(),
-            command: "zeron".into(),
+            name: "piton".into(),
+            command: "piton".into(),
             args: vec!["mcp".into()],
             env: Default::default(),
             http: None,
@@ -5493,7 +5493,7 @@ if (process.argv.includes('--version')) {{
   http.createServer((req, res) => {{
     res.setHeader('content-type', 'application/json');
     if (req.url === '/config-probe') {{
-      res.end(JSON.stringify({{server: config.mcp.servers.zeron, auth}})); return;
+      res.end(JSON.stringify({{server: config.mcp.servers.piton, auth}})); return;
     }}
     if (req.url === '/api/info') {{ res.end(JSON.stringify({{version: '2.0.20'}})); return; }}
     res.statusCode = 404; res.end('{{}}');
@@ -5504,8 +5504,8 @@ if (process.argv.includes('--version')) {{
         std::fs::write(&exe, script).unwrap();
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o700)).unwrap();
         let mcp = zeron_proto::McpServer {
-            name: "zeron".into(),
-            command: "zeron".into(),
+            name: "piton".into(),
+            command: "piton".into(),
             args: vec!["mcp".into()],
             env: Default::default(),
             http: None,
@@ -5521,7 +5521,7 @@ if (process.argv.includes('--version')) {{
             .expect("a slow first --version must not fail the run");
             let probe = server.get_json("/config-probe", None).await.unwrap();
             server.shutdown(Duration::from_millis(100)).await;
-            assert_eq!(probe["server"]["command"], json!(["zeron", "mcp"]));
+            assert_eq!(probe["server"]["command"], json!(["piton", "mcp"]));
             assert!(probe["auth"]["password"].is_string());
             assert_eq!(probe["auth"]["password"], probe["auth"]["legacy"]);
         }
@@ -5530,10 +5530,10 @@ if (process.argv.includes('--version')) {{
     #[test]
     fn mcp_injection_preserves_config_and_scopes_identity_for_both_protocols() {
         let mut mcp = zeron_proto::McpServer {
-            name: "zeron".into(),
-            command: "/path with spaces/zeron".into(),
+            name: "piton".into(),
+            command: "/path with spaces/piton".into(),
             args: vec!["mcp".into()],
-            env: [("ZERON_CHAT_ID".into(), "first".into())].into(),
+            env: [("PITON_CHAT_ID".into(), "first".into())].into(),
             http: None,
         };
         for protocol in [Protocol::V1, Protocol::V2] {
@@ -5548,7 +5548,7 @@ if (process.argv.includes('--version')) {{
             let first: Value =
                 serde_json::from_str(&mcp_config(Some(inherited), &mcp, protocol).unwrap())
                     .unwrap();
-            mcp.env.insert("ZERON_CHAT_ID".into(), "second".into());
+            mcp.env.insert("PITON_CHAT_ID".into(), "second".into());
             let second: Value =
                 serde_json::from_str(&mcp_config(Some(inherited), &mcp, protocol).unwrap())
                     .unwrap();
@@ -5561,24 +5561,24 @@ if (process.argv.includes('--version')) {{
             let servers = first.pointer(pointer).unwrap();
             assert_eq!(servers["user"]["url"], "https://example.test");
             assert_eq!(
-                servers["zeron"]["command"],
-                json!(["/path with spaces/zeron", "mcp"])
+                servers["piton"]["command"],
+                json!(["/path with spaces/piton", "mcp"])
             );
-            assert_eq!(servers["zeron"]["environment"]["ZERON_CHAT_ID"], "first");
+            assert_eq!(servers["piton"]["environment"]["PITON_CHAT_ID"], "first");
             assert_eq!(
-                second.pointer(pointer).unwrap()["zeron"]["environment"]["ZERON_CHAT_ID"],
+                second.pointer(pointer).unwrap()["piton"]["environment"]["PITON_CHAT_ID"],
                 "second"
             );
             if protocol == Protocol::V1 {
-                assert_eq!(servers["zeron"]["enabled"], true);
+                assert_eq!(servers["piton"]["enabled"], true);
             } else {
-                assert_eq!(servers["zeron"]["disabled"], false);
-                assert!(servers["zeron"].get("enabled").is_none());
+                assert_eq!(servers["piton"]["disabled"], false);
+                assert!(servers["piton"].get("enabled").is_none());
             }
             for invalid in ["[]", "{", r#"{"mcp":false}"#] {
                 assert!(mcp_config(Some(invalid), &mcp, protocol).is_err());
             }
-            mcp.env.insert("ZERON_CHAT_ID".into(), "first".into());
+            mcp.env.insert("PITON_CHAT_ID".into(), "first".into());
         }
     }
 }

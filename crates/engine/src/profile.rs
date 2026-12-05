@@ -15,6 +15,7 @@ const LEGACY_UPLOADS_OWNER_FILE: &str = "legacy-uploads-owner.json";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EngineProfile {
     scope: WorkspaceScope,
+    linked: bool,
     device_root: PathBuf,
     store_root: PathBuf,
     uploads_root: PathBuf,
@@ -28,12 +29,30 @@ impl EngineProfile {
         let store_root = data_dir.join("profiles").join("local");
         Ok(Self {
             scope: WorkspaceScope::Local,
+            linked: false,
             device_root: data_dir.to_path_buf(),
             uploads_root: store_root.join("uploads"),
             store_root,
             org_id: LOCAL_ORG_ID.to_string(),
             user_id: profile_id,
         })
+    }
+
+    pub fn linked(data_dir: &Path, link: &piton_link::LinkConfig) -> Self {
+        let store_root = data_dir.join("profiles/linked").join(link.profile_id());
+        Self {
+            scope: WorkspaceScope::Synced,
+            linked: true,
+            device_root: data_dir.to_path_buf(),
+            uploads_root: store_root.join("uploads"),
+            store_root,
+            org_id: link.identity.org_id.clone(),
+            user_id: link.identity.user_id.clone(),
+        }
+    }
+
+    pub fn is_linked(&self) -> bool {
+        self.linked
     }
 
     pub fn synced(data_dir: &Path, org_id: &str, user_id: &str) -> Self {
@@ -51,6 +70,7 @@ impl EngineProfile {
             .join(sanitize_path_id(user_id));
         Self {
             scope,
+            linked: false,
             device_root: data_dir.to_path_buf(),
             uploads_root: store_root.join("uploads"),
             store_root,
@@ -84,7 +104,7 @@ impl EngineProfile {
     }
 
     pub(crate) fn claim_legacy_uploads_root(&self) -> Result<Option<PathBuf>, EngineError> {
-        if self.scope == WorkspaceScope::Local {
+        if self.scope == WorkspaceScope::Local || self.linked {
             return Ok(None);
         }
 
@@ -377,8 +397,8 @@ mod tests {
     #[tokio::test]
     async fn development_constructor_uses_account_scoped_uploads() {
         let dir = tempfile::tempdir().unwrap();
-        let org_id = crate::env_or("ZERON_ORG_ID", crate::DEFAULT_ORG_ID);
-        let user_id = crate::env_or("ZERON_USER_ID", crate::DEFAULT_USER_ID);
+        let org_id = crate::env_or("PITON_ORG_ID", crate::DEFAULT_ORG_ID);
+        let user_id = crate::env_or("PITON_USER_ID", crate::DEFAULT_USER_ID);
         let expected = EngineProfile::development(dir.path(), &org_id, &user_id);
         let core = crate::EngineCore::assemble(
             dir.path(),
@@ -391,7 +411,7 @@ mod tests {
         assert_eq!(core.workspace_scope(), WorkspaceScope::Development);
         assert_eq!(core.uploads.dir(), expected.store_root().join("uploads"));
         assert!(expected.store_root().is_dir());
-        if std::env::var("ZERON_ORG_ID").is_err() && std::env::var("ZERON_USER_ID").is_err() {
+        if std::env::var("PITON_ORG_ID").is_err() && std::env::var("PITON_USER_ID").is_err() {
             assert_eq!(
                 expected.store_root(),
                 dir.path().join("orgs/dev-org/dev-user")

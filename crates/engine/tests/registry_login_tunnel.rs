@@ -106,7 +106,7 @@ fn added() -> RegistryAgent {
             "program": fixture(), "args": [], "env": {}, "verified": true
         });
         std::fs::write(dir.path().join("fake-login/agent.json"), record.to_string()).unwrap();
-        unsafe { std::env::set_var("ZERON_AGENTS_DIR", dir.path()) };
+        unsafe { std::env::set_var("PITON_AGENTS_DIR", dir.path()) };
         dir
     });
     let _ = dir;

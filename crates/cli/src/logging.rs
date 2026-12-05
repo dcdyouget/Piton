@@ -292,7 +292,7 @@ fn open_log_file_in(
     mode: &str,
 ) -> Option<(std::fs::File, std::path::PathBuf)> {
     std::fs::create_dir_all(dir).ok()?;
-    let path = dir.join(format!("zeron-{mode}.log"));
+    let path = dir.join(format!("piton-{mode}.log"));
     #[cfg(unix)]
     {
         use std::os::unix::io::AsRawFd;
@@ -306,7 +306,7 @@ fn open_log_file_in(
             .ok()?;
         let rc = unsafe { libc::flock(existing.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
         if rc != 0 {
-            let overflow = dir.join(format!("zeron-{mode}.{}.log", std::process::id()));
+            let overflow = dir.join(format!("piton-{mode}.{}.log", std::process::id()));
             return std::fs::File::create(&overflow)
                 .ok()
                 .map(|file| (file, overflow));
@@ -335,14 +335,14 @@ mod rotating_log_tests {
     #[test]
     fn a_log_past_its_limit_moves_to_old_and_starts_over() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("zeron-engine.log");
+        let path = dir.path().join("piton-engine.log");
         let file = std::fs::File::create(&path).unwrap();
         let log = RotatingLog::new(file, path.clone(), 100);
         let mut writer = &log;
         writer.write_all(&[b'a'; 120]).unwrap();
         writer.write_all(b"fresh\n").unwrap();
         writer.flush().unwrap();
-        let old = dir.path().join("zeron-engine.log.old");
+        let old = dir.path().join("piton-engine.log.old");
         assert_eq!(std::fs::metadata(&old).unwrap().len(), 120);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "fresh\n");
     }
@@ -350,7 +350,7 @@ mod rotating_log_tests {
     #[test]
     fn rotating_again_keeps_the_log_before_too() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("zeron-headless.log");
+        let path = dir.path().join("piton-headless.log");
         let file = std::fs::File::create(&path).unwrap();
         let log = RotatingLog::new(file, path.clone(), 10);
         let mut writer = &log;
@@ -359,9 +359,9 @@ mod rotating_log_tests {
         writer.write_all(b"third\n").unwrap();
         writer.flush().unwrap();
         let read = |name: &str| std::fs::read_to_string(dir.path().join(name)).unwrap();
-        assert_eq!(read("zeron-headless.log"), "third\n");
-        assert_eq!(read("zeron-headless.log.old"), "second----\n");
-        assert_eq!(read("zeron-headless.log.old.2"), "first-----\n");
+        assert_eq!(read("piton-headless.log"), "third\n");
+        assert_eq!(read("piton-headless.log.old"), "second----\n");
+        assert_eq!(read("piton-headless.log.old.2"), "first-----\n");
     }
 }
 
@@ -383,13 +383,13 @@ mod log_history_tests {
     #[test]
     fn several_launches_back_are_kept_newest_first() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("zeron-headless.log");
+        let path = dir.path().join("piton-headless.log");
         for n in 1..=5 {
             launch(&path, &format!("launch {n}\n"), 10, 1 << 20);
         }
         assert_eq!(read(&path).as_deref(), Some("launch 5\n"));
         assert_eq!(
-            dir.path().join("zeron-headless.log.old"),
+            dir.path().join("piton-headless.log.old"),
             previous_log(&path, 1)
         );
         for (generation, n) in [(1, 4), (2, 3), (3, 2), (4, 1)] {
@@ -405,7 +405,7 @@ mod log_history_tests {
     #[test]
     fn only_so_many_are_kept() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("zeron-headless.log");
+        let path = dir.path().join("piton-headless.log");
         for n in 1..=7 {
             launch(&path, &format!("launch {n}\n"), 3, 1 << 20);
         }
@@ -419,7 +419,7 @@ mod log_history_tests {
     #[test]
     fn the_oldest_go_once_they_weigh_too_much_but_the_last_one_stays() {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("zeron-headless.log");
+        let path = dir.path().join("piton-headless.log");
         launch(&path, &"a".repeat(40), 10, 100);
         launch(&path, &"b".repeat(40), 10, 100);
         launch(&path, &"c".repeat(40), 10, 100);
@@ -443,19 +443,19 @@ mod log_file_tests {
         let dir = tempfile::tempdir().unwrap();
         let dir = dir.path();
         let first = open_log_file_in(dir, "headed").expect("first log");
-        assert!(dir.join("zeron-headed.log").is_file());
+        assert!(dir.join("piton-headed.log").is_file());
         let second = open_log_file_in(dir, "headed").expect("second log");
-        let pid_path = dir.join(format!("zeron-headed.{}.log", std::process::id()));
+        let pid_path = dir.join(format!("piton-headed.{}.log", std::process::id()));
         assert!(pid_path.is_file(), "expected pid-suffixed overflow log");
         assert!(
-            !dir.join("zeron-headed.log.old").exists(),
+            !dir.join("piton-headed.log.old").exists(),
             "live canonical log must not be rotated away"
         );
         drop(second);
         drop(first);
         let third = open_log_file_in(dir, "headed").expect("third log");
         assert!(
-            dir.join("zeron-headed.log.old").is_file(),
+            dir.join("piton-headed.log.old").is_file(),
             "rotation resumes"
         );
         drop(third);
@@ -471,9 +471,9 @@ mod log_file_tests {
             writeln!(file, "launch {n}").unwrap();
         }
         let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
-        assert_eq!(read("zeron-headless.log"), "launch 3\n");
-        assert_eq!(read("zeron-headless.log.old"), "launch 2\n");
-        assert_eq!(read("zeron-headless.log.old.2"), "launch 1\n");
+        assert_eq!(read("piton-headless.log"), "launch 3\n");
+        assert_eq!(read("piton-headless.log.old"), "launch 2\n");
+        assert_eq!(read("piton-headless.log.old.2"), "launch 1\n");
     }
 }
 
@@ -482,7 +482,7 @@ fn sweep_stale_pid_logs(dir: &std::path::Path, mode: &str) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    let prefix = format!("zeron-{mode}.");
+    let prefix = format!("piton-{mode}.");
     let week = std::time::Duration::from_secs(7 * 24 * 60 * 60);
     for entry in entries.flatten() {
         let name = entry.file_name();

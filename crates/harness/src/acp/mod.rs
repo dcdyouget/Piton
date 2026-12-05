@@ -176,7 +176,7 @@ fn grok_spec() -> AcpAgentSpec {
         prompt_complete_extension: true,
         prompt_stall: Some(Duration::from_secs(30)),
         stall_hint: "The agent process is likely wedged — a stale shared leader \
-             process or a hung startup check; zeron launches it with --no-leader \
+             process or a hung startup check; piton launches it with --no-leader \
              and --no-auto-update to avoid both.",
         effort_in_model_id: false,
         auth_method: None,
@@ -2130,7 +2130,7 @@ impl AcpHarness {
         }
 
         let tmp_dir = std::env::temp_dir().join(format!(
-            "zeron-agy-refresh-{}",
+            "piton-agy-refresh-{}",
             uuid::Uuid::new_v4()
         ));
         std::fs::create_dir_all(&tmp_dir)?;
@@ -2154,7 +2154,7 @@ impl AcpHarness {
             ANTIGRAVITY_SSH_FILE_STORAGE_VALUE.into(),
         );
         env.insert("AGY_CLI_DISABLE_AUTO_UPDATE".into(), "1".into());
-        env.insert("ZERON_ANTIGRAVITY_THOUGHTS_PROXY".into(), "0".into());
+        env.insert("PITON_ANTIGRAVITY_THOUGHTS_PROXY".into(), "0".into());
 
         let (_guards, mut child, stderr_tail, sign_in_prompted) = self
             .spawn_agent(None, false, &[], None, &env, false, None)
@@ -2415,7 +2415,7 @@ impl AcpHarness {
         let (exe, args) = self.resolve_program(false).await?;
         let openers = env
             .iter()
-            .find(|(k, _)| k == "ZERON_LOGIN_URL_FILE")
+            .find(|(k, _)| k == "PITON_LOGIN_URL_FILE")
             .and_then(|(_, file)| login_openers(Path::new(file)));
         let command = |extra: &[String], extra_env: &[(String, String)]| {
             let mut cmd = Command::new(&exe);
@@ -4087,8 +4087,8 @@ fn initialize_params(harness: HarnessId) -> Value {
     json!({
         "protocolVersion": 1,
         "clientInfo": {
-            "name": "zeron",
-            "title": "Zeron",
+            "name": "piton",
+            "title": "Piton",
             "version": env!("CARGO_PKG_VERSION"),
         },
         "clientCapabilities": capabilities,
@@ -5937,9 +5937,9 @@ async fn run_session(session: Session) {
     };
 
     let mut prompt_seq: u64 = 1;
-    let mut current_prompt_id = prompt_complete_extension.then(|| format!("zeron-p{prompt_seq}"));
+    let mut current_prompt_id = prompt_complete_extension.then(|| format!("piton-p{prompt_seq}"));
     let mut completed_prompts: VecDeque<String> = VecDeque::new();
-    let prompt_stall: Option<Duration> = match std::env::var("ZERON_ACP_PROMPT_STALL_MS")
+    let prompt_stall: Option<Duration> = match std::env::var("PITON_ACP_PROMPT_STALL_MS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
     {
@@ -6225,7 +6225,7 @@ async fn run_session(session: Session) {
                     last_update_at = tokio::time::Instant::now();
                     prompt_seq += 1;
                     current_prompt_id =
-                        prompt_complete_extension.then(|| format!("zeron-p{prompt_seq}"));
+                        prompt_complete_extension.then(|| format!("piton-p{prompt_seq}"));
                     prompt_stall_deadline =
                         prompt_stall.map(|d| tokio::time::Instant::now() + d);
                     current_prompt = PromptInput::join(prompts);
@@ -6518,7 +6518,7 @@ async fn run_session(session: Session) {
                     last_update_at = tokio::time::Instant::now();
                     prompt_seq += 1;
                     current_prompt_id =
-                        prompt_complete_extension.then(|| format!("zeron-p{prompt_seq}"));
+                        prompt_complete_extension.then(|| format!("piton-p{prompt_seq}"));
                     prompt_stall_deadline =
                         prompt_stall.map(|d| tokio::time::Instant::now() + d);
                     current_prompt = text;
@@ -6563,7 +6563,7 @@ async fn run_session(session: Session) {
                     last_update_at = tokio::time::Instant::now();
                     prompt_seq += 1;
                     current_prompt_id =
-                        prompt_complete_extension.then(|| format!("zeron-p{prompt_seq}"));
+                        prompt_complete_extension.then(|| format!("piton-p{prompt_seq}"));
                     prompt_stall_deadline =
                         prompt_stall.map(|d| tokio::time::Instant::now() + d);
                     current_prompt = text;
@@ -6634,7 +6634,7 @@ async fn run_session(session: Session) {
                     last_update_at = tokio::time::Instant::now();
                     prompt_seq += 1;
                     current_prompt_id =
-                        prompt_complete_extension.then(|| format!("zeron-p{prompt_seq}"));
+                        prompt_complete_extension.then(|| format!("piton-p{prompt_seq}"));
                     prompt_stall_deadline =
                         prompt_stall.map(|d| tokio::time::Instant::now() + d);
                     current_prompt = text;
@@ -6782,7 +6782,7 @@ async fn run_session(session: Session) {
                         last_update_at = tokio::time::Instant::now();
                         prompt_seq += 1;
                     current_prompt_id =
-                        prompt_complete_extension.then(|| format!("zeron-p{prompt_seq}"));
+                        prompt_complete_extension.then(|| format!("piton-p{prompt_seq}"));
                     prompt_stall_deadline =
                         prompt_stall.map(|d| tokio::time::Instant::now() + d);
                     current_prompt = prompt;
@@ -7070,10 +7070,10 @@ mod tests {
             Path::new("/missing/bin/true"),
         ];
         assert_eq!(
-            unix_noop_browser(&missing, Some(Path::new("/opt/My Apps/zeron"))).unwrap(),
-            "'/opt/My Apps/zeron' --noop-browser %s"
+            unix_noop_browser(&missing, Some(Path::new("/opt/My Apps/piton"))).unwrap(),
+            "'/opt/My Apps/piton' --noop-browser %s"
         );
-        for path in ["/opt/a:b/zeron", "/opt/it's/zeron", "/opt/100%s/zeron"] {
+        for path in ["/opt/a:b/piton", "/opt/it's/piton", "/opt/100%s/piton"] {
             assert!(
                 unix_noop_browser(&missing, Some(Path::new(path))).is_err(),
                 "{path}"
@@ -7139,13 +7139,13 @@ mod tests {
 
     #[test]
     fn windows_browser_suppression_quotes_the_executable_path() {
-        let command = windows_noop_browser(Path::new(r"C:\Program Files\Zeron\zeron.exe"))
+        let command = windows_noop_browser(Path::new(r"C:\Program Files\Piton\piton.exe"))
             .expect("browser command");
         assert_eq!(
             command,
-            r#""C:\\Program Files\\Zeron\\zeron.exe" --noop-browser %s"#
+            r#""C:\\Program Files\\Piton\\piton.exe" --noop-browser %s"#
         );
-        for path in [r"C:\semi;colon\zeron.exe", r"C:\percent%s\zeron.exe"] {
+        for path in [r"C:\semi;colon\piton.exe", r"C:\percent%s\piton.exe"] {
             assert!(windows_noop_browser(Path::new(path)).is_err());
         }
     }
@@ -7445,7 +7445,7 @@ mod tests {
     #[test]
     fn antigravity_unknown_named_home_fails_before_auth_selection() {
         let cwd = tempfile::tempdir().unwrap();
-        let path = PathBuf::from(format!("~zeron-missing-{}", uuid::Uuid::new_v4()));
+        let path = PathBuf::from(format!("~piton-missing-{}", uuid::Uuid::new_v4()));
         assert!(
             antigravity_paths::resolve_home(Some(&path), Some(cwd.path()), cwd.path()).is_err()
         );
@@ -7466,7 +7466,7 @@ mod tests {
     #[cfg(any(unix, windows))]
     #[test]
     fn antigravity_launches_the_newest_trusted_install_and_prunes_the_rest() {
-        let Ok(adapters) = std::env::var("ZERON_TEST_AGY_ADAPTERS") else {
+        let Ok(adapters) = std::env::var("PITON_TEST_AGY_ADAPTERS") else {
             let root = tempfile::tempdir().unwrap();
             let output = std::process::Command::new(std::env::current_exe().unwrap())
                 .args([
@@ -7474,10 +7474,10 @@ mod tests {
                     "acp::tests::antigravity_launches_the_newest_trusted_install_and_prunes_the_rest",
                     "--nocapture",
                 ])
-                .env("ZERON_ADAPTERS_DIR", root.path())
-                .env("ZERON_TEST_AGY_ADAPTERS", root.path())
+                .env("PITON_ADAPTERS_DIR", root.path())
+                .env("PITON_TEST_AGY_ADAPTERS", root.path())
                 .env("PATH", root.path().join("bin"))
-                .env("ZERON_NO_LOGIN_SHELL", "1")
+                .env("PITON_NO_LOGIN_SHELL", "1")
                 .env_remove("ANTIGRAVITY_ACP_EXECUTABLE")
                 .output()
                 .unwrap();
@@ -7600,7 +7600,7 @@ mod tests {
 
     #[tokio::test]
     async fn antigravity_live_release_is_refused_when_it_misreports_its_version() {
-        if std::env::var_os("ZERON_TEST_AGY_LIVE_SIGNED").is_none() {
+        if std::env::var_os("PITON_TEST_AGY_LIVE_SIGNED").is_none() {
             return;
         }
         let pin = antigravity_archive().unwrap();
@@ -7797,7 +7797,7 @@ mod tests {
             "agent exited during setup",
             "session store is locked (code -32603)",
             "Invalid params (code -32602)",
-            "MCP server command not found: zeron (code -32603)",
+            "MCP server command not found: piton (code -32603)",
             "model not found: grok-9 (code -32603)",
             "Path not found. (code -32603)",
         ] {
@@ -8965,10 +8965,10 @@ mod mcp_injection_tests {
     fn acp_mcp_servers_spell_env_as_name_value_pairs_and_default_empty() {
         assert!(acp_mcp_servers(None).is_empty());
         let mcp = zeron_proto::McpServer {
-            name: "zeron".into(),
-            command: "/opt/zeron/zeron".into(),
+            name: "piton".into(),
+            command: "/opt/piton/piton".into(),
             args: vec!["mcp".into()],
-            env: [("ZERON_IPC_PORT".to_owned(), "27654".to_owned())]
+            env: [("PITON_IPC_PORT".to_owned(), "27654".to_owned())]
                 .into_iter()
                 .collect(),
             http: None,
@@ -8977,18 +8977,18 @@ mod mcp_injection_tests {
         assert_eq!(
             servers,
             vec![json!({
-                "name": "zeron",
-                "command": "/opt/zeron/zeron",
+                "name": "piton",
+                "command": "/opt/piton/piton",
                 "args": ["mcp"],
-                "env": [{ "name": "ZERON_IPC_PORT", "value": "27654" }],
+                "env": [{ "name": "PITON_IPC_PORT", "value": "27654" }],
             })]
         );
     }
     #[test]
     fn acp_session_mcp_servers_list_plugin_servers_after_zeron() {
         let zeron = zeron_proto::McpServer {
-            name: "zeron".into(),
-            command: "/opt/zeron/zeron".into(),
+            name: "piton".into(),
+            command: "/opt/piton/piton".into(),
             args: vec!["mcp".into()],
             env: Default::default(),
             http: None,
@@ -9002,7 +9002,7 @@ mod mcp_injection_tests {
         };
         let servers = acp_session_mcp_servers(Some(&zeron), std::slice::from_ref(&extra), false);
         assert_eq!(servers.len(), 2);
-        assert_eq!(servers[0]["name"], "zeron");
+        assert_eq!(servers[0]["name"], "piton");
         assert_eq!(
             servers[1],
             json!({
@@ -9018,10 +9018,10 @@ mod mcp_injection_tests {
     #[test]
     fn zeron_s_server_is_http_only_where_the_agent_takes_it() {
         let zeron = zeron_proto::McpServer {
-            name: "zeron".into(),
-            command: "/opt/zeron/zeron-engine".into(),
+            name: "piton".into(),
+            command: "/opt/piton/piton-engine".into(),
             args: vec!["mcp-proxy".into()],
-            env: [("ZERON_MCP_TOKEN".to_owned(), "t".to_owned())].into_iter().collect(),
+            env: [("PITON_MCP_TOKEN".to_owned(), "t".to_owned())].into_iter().collect(),
             http: Some(zeron_proto::McpHttp {
                 url: "http://127.0.0.1:4321/mcp".into(),
                 headers: [("Authorization".to_owned(), "Bearer t".to_owned())]
@@ -9034,7 +9034,7 @@ mod mcp_injection_tests {
         assert_eq!(http[0]["url"], "http://127.0.0.1:4321/mcp");
         assert_eq!(http[0]["headers"], json!([{ "name": "Authorization", "value": "Bearer t" }]));
         let stdio = acp_session_mcp_servers(Some(&zeron), &[], false);
-        assert_eq!(stdio[0]["command"], "/opt/zeron/zeron-engine");
+        assert_eq!(stdio[0]["command"], "/opt/piton/piton-engine");
         assert_eq!(stdio[0]["args"], json!(["mcp-proxy"]));
         assert!(stdio[0].get("type").is_none());
         let init = json!({ "agentCapabilities": { "mcpCapabilities": { "http": true } } });

@@ -167,8 +167,8 @@ impl Observed {
     }
 }
 
-async fn observe(url: String, observed: Arc<Mutex<Observed>>) {
-    let (mut socket, _) = tokio_tungstenite::connect_async(url).await.expect("observer connects");
+async fn observe(url: String, token: String, observed: Arc<Mutex<Observed>>) {
+    let (mut socket, _) = tokio_tungstenite::connect_async(zeron_sync::dial::bearer_request(&url, &token).unwrap()).await.expect("observer connects");
     socket
         .send(WsMessage::Text(json!({"t": "hello", "cursor": null, "device": "observer"}).to_string().into()))
         .await
@@ -222,9 +222,9 @@ fn report(phase: &str, seconds: u64, from: u64, to: u64, before: &Tally, after: 
 }
 
 #[tokio::test(flavor = "multi_thread")]
-#[ignore = "requires a live edge: set ZERON_EDGE_WS (e.g. ws://127.0.0.1:27640)"]
+#[ignore = "requires a live edge: set PITON_EDGE_WS (e.g. ws://127.0.0.1:27640)"]
 async fn registry_writes_per_turn_and_parked_minute() {
-    let base = std::env::var("ZERON_EDGE_WS").expect("set ZERON_EDGE_WS");
+    let base = std::env::var("PITON_EDGE_WS").expect("set PITON_EDGE_WS");
     let http = base.replacen("ws", "http", 1);
     let org = format!("org-{}", uuid::Uuid::new_v4().simple());
     let token = format!("alice@{org}");
@@ -248,7 +248,8 @@ async fn registry_writes_per_turn_and_parked_minute() {
 
     let observed = Arc::new(Mutex::new(Observed::default()));
     tokio::spawn(observe(
-        format!("{base}/registry/{org}/ws?token={token}&device=observer"),
+        format!("{base}/registry/{org}/ws?device=observer"),
+        token.clone(),
         observed.clone(),
     ));
 

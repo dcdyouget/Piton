@@ -25,7 +25,7 @@ const RELAY_SNAPSHOT_LIMIT: usize = 24 * 1024 * 1024;
 
 pub fn relay_layer_enabled() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
-    *ENABLED.get_or_init(|| relay_layer_on(std::env::var("ZERON_RELAY_LAYER").ok().as_deref()))
+    *ENABLED.get_or_init(|| relay_layer_on(std::env::var("PITON_RELAY_LAYER").ok().as_deref()))
 }
 
 pub fn relay_layer_on(flag: Option<&str>) -> bool {
@@ -603,7 +603,7 @@ pub(super) fn posts_checkpoint(reason: &str, room_gen: u32, is_host: bool) -> bo
 
 fn legacy_hold() -> Duration {
     #[cfg(debug_assertions)]
-    if let Some(secs) = std::env::var("ZERON_RELAY_LEGACY_HOLD_SECS").ok().and_then(|v| v.parse().ok()) {
+    if let Some(secs) = std::env::var("PITON_RELAY_LEGACY_HOLD_SECS").ok().and_then(|v| v.parse().ok()) {
         return Duration::from_secs(secs);
     }
     LEGACY_HOLD
@@ -611,7 +611,7 @@ fn legacy_hold() -> Duration {
 
 fn relay_snapshot_limit() -> usize {
     #[cfg(debug_assertions)]
-    if let Some(limit) = std::env::var("ZERON_RELAY_SNAPSHOT_LIMIT").ok().and_then(|v| v.parse().ok()) {
+    if let Some(limit) = std::env::var("PITON_RELAY_SNAPSHOT_LIMIT").ok().and_then(|v| v.parse().ok()) {
         return limit;
     }
     RELAY_SNAPSHOT_LIMIT

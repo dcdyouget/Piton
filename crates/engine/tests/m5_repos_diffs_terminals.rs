@@ -142,7 +142,7 @@ async fn repos_round_trip_add_branches_worktrees() {
         .await
         .expect("worktree");
     assert!(
-        worktree.branch.starts_with("zeron/"),
+        worktree.branch.starts_with("piton/"),
         "branch: {}",
         worktree.branch
     );
@@ -199,7 +199,7 @@ async fn repos_round_trip_add_branches_worktrees() {
         .expect("branches after delete");
     assert!(
         !branches.contains(&worktree.branch),
-        "zeron branch deleted: {branches:?}"
+        "piton branch deleted: {branches:?}"
     );
 
     let created = repos.create("demo repo!").await.expect("create repo");
@@ -316,7 +316,7 @@ async fn repository_identity_spans_worktrees_and_clones() {
     .await;
     git(
         &shallow,
-        &["remote", "set-url", "origin", "https://GitHub.com/ZeronSH/Zeron.git"],
+        &["remote", "set-url", "origin", "https://GitHub.com/ZeronSH/Piton.git"],
     )
     .await;
     assert_eq!(
@@ -1442,7 +1442,7 @@ async fn diff_capture_truncates_at_patch_cap() {
     let snapshot = capture_diff(&repos, &repo_dir).await.expect("capture");
     assert!(snapshot.truncated, "patch cap hit");
     assert!(snapshot.patch.len() <= 3 * 1024 * 1024 + 64);
-    assert!(snapshot.patch.contains("# Zeron diff truncated"));
+    assert!(snapshot.patch.contains("# Piton diff truncated"));
     let (statuses, complete) = snapshot.git_status.unwrap();
     assert!(complete, "patch truncation must not truncate Git status");
     assert_eq!(statuses.len(), 1);
@@ -1841,7 +1841,7 @@ async fn project_actions_crud_preserves_saved_actions_with_invalid_imports() {
         )
         .unwrap();
     let client = zeron_rpc::memory_client(core.rpc_service());
-    let path = project.join("zeron.json");
+    let path = project.join("piton.json");
     std::fs::create_dir(&path).unwrap();
     let listed = client
         .call(
@@ -1953,8 +1953,8 @@ async fn project_actions_run_in_fresh_host_resolved_terminals() {
                 name: "Environment".into(),
                 command: concat!(
                     "printf 'ROOT=%s|WT=%s|CWD=%s\\n' ",
-                    "\"$ZERON_PROJECT_ROOT\" ",
-                    "\"${ZERON_WORKTREE_PATH-unset}\" ",
+                    "\"$PITON_PROJECT_ROOT\" ",
+                    "\"${PITON_WORKTREE_PATH-unset}\" ",
                     "\"$PWD\""
                 )
                 .into(),
@@ -2121,7 +2121,7 @@ async fn project_actions_run_in_fresh_host_resolved_terminals() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rpc_dispatch_for_m5_methods() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    unsafe { std::env::set_var("ZERON_WORKTREES_DIR", tmp.path().join("worktrees")) };
+    unsafe { std::env::set_var("PITON_WORKTREES_DIR", tmp.path().join("worktrees")) };
     let core = assemble(&tmp.path().join("data"));
     let client = zeron_rpc::memory_client(core.rpc_service());
 
@@ -2238,8 +2238,8 @@ async fn rpc_dispatch_for_m5_methods() {
                 command: concat!(
                     "sleep 2; ",
                     "printf 'ROOT=%s\\nWT=%s\\nCWD=%s\\n' ",
-                    "\"$ZERON_PROJECT_ROOT\" \"$ZERON_WORKTREE_PATH\" \"$PWD\" ",
-                    "| tee .zeron-setup-env"
+                    "\"$PITON_PROJECT_ROOT\" \"$PITON_WORKTREE_PATH\" \"$PWD\" ",
+                    "| tee .piton-setup-env"
                 )
                 .into(),
                 icon: ProjectActionIcon::Configure,
@@ -2263,13 +2263,13 @@ async fn rpc_dispatch_for_m5_methods() {
         worktree["branch"]
             .as_str()
             .expect("branch")
-            .starts_with("zeron/")
+            .starts_with("piton/")
     );
     assert!(worktree["checkoutId"].is_string());
     assert!(worktree.get("setupAction").is_none());
     assert!(
         !PathBuf::from(&worktree_path)
-            .join(".zeron-setup-env")
+            .join(".piton-setup-env")
             .exists()
     );
     let deleted = client
@@ -2341,7 +2341,7 @@ async fn rpc_dispatch_for_m5_methods() {
     assert!(setup_output.contains(&format!("ROOT={}", canonical_repo.display())));
     assert!(setup_output.contains(&format!("WT={}", canonical_worktree.display())));
     assert!(setup_output.contains(&format!("CWD={}", canonical_worktree.display())));
-    assert!(canonical_worktree.join(".zeron-setup-env").exists());
+    assert!(canonical_worktree.join(".piton-setup-env").exists());
     core.terminals
         .close(&setup.terminal.id)
         .expect("close setup terminal");

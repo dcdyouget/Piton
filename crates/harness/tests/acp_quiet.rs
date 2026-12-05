@@ -17,7 +17,7 @@ const QUIET_MS: u64 = 1200;
 fn init_env() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        unsafe { std::env::set_var("ZERON_ACP_QUIET_SETTLE_MS", QUIET_MS.to_string()) };
+        unsafe { std::env::set_var("PITON_ACP_QUIET_SETTLE_MS", QUIET_MS.to_string()) };
     });
 }
 

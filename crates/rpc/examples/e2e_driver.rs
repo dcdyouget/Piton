@@ -143,8 +143,8 @@ async fn wait_for_replies(client: &RpcClient, chat_id: &str, count: usize, label
 }
 
 fn room_stats(chat_id: &str) -> serde_json::Value {
-    let edge = std::env::var("ZERON_E2E_EDGE_URL").unwrap_or_else(|_| fail("ZERON_E2E_EDGE_URL unset"));
-    let token = std::env::var("ZERON_E2E_TOKEN").unwrap_or_else(|_| fail("ZERON_E2E_TOKEN unset"));
+    let edge = std::env::var("PITON_E2E_EDGE_URL").unwrap_or_else(|_| fail("PITON_E2E_EDGE_URL unset"));
+    let token = std::env::var("PITON_E2E_TOKEN").unwrap_or_else(|_| fail("PITON_E2E_TOKEN unset"));
     let output = std::process::Command::new("curl")
         .args(["-sf", "-m", "5", "-H", &format!("authorization: Bearer {token}")])
         .arg(format!("{edge}/chat2/{chat_id}/stats"))
@@ -184,7 +184,7 @@ async fn relay_layer(
     }
     pass("the turn stored no rows, and its queued command left the room");
 
-    let Ok(restart) = std::env::var("ZERON_E2E_RESTART_B") else {
+    let Ok(restart) = std::env::var("PITON_E2E_RESTART_B") else {
         return;
     };
     let stop = std::process::Command::new("bash").arg(&restart).arg("stop").status();
@@ -228,7 +228,7 @@ async fn relay_layer(
     if !stop.is_ok_and(|status| status.success()) {
         fail("couldn't stop the old B");
     }
-    let settle: u64 = std::env::var("ZERON_E2E_OLD_GONE_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(150);
+    let settle: u64 = std::env::var("PITON_E2E_OLD_GONE_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(150);
     tokio::time::sleep(Duration::from_secs(settle)).await;
     let before = room_stats(chat_id);
     queue_run(a, chat_id, "the old client has gone").await;
@@ -291,7 +291,7 @@ async fn whale_chat(a: &RpcClient, b: &RpcClient, space_id: &str, a_port: u16, a
         fail("a chat over the relay limit moved to generation 3");
     }
     pass("a chat over the relay limit stays on stored rows");
-    let Ok(restart) = std::env::var("ZERON_E2E_RESTART_A") else {
+    let Ok(restart) = std::env::var("PITON_E2E_RESTART_A") else {
         return;
     };
     let restarted = std::process::Command::new("bash").arg(&restart).status();
@@ -516,9 +516,9 @@ async fn main() {
     .await;
     pass("session status (A working -> idle) round-tripped to B");
 
-    if std::env::var("ZERON_E2E_RELAY").as_deref() == Ok("1") {
+    if std::env::var("PITON_E2E_RELAY").as_deref() == Ok("1") {
         relay_layer(&a, &b, &chat_id, b_port, b_dir.as_deref()).await;
-        if std::env::var("ZERON_E2E_RESTART_B").is_err() {
+        if std::env::var("PITON_E2E_RESTART_B").is_err() {
             whale_chat(&a, &b, &space_id, a_port, a_dir.as_deref()).await;
         }
     } else {

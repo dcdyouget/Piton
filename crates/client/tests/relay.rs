@@ -320,10 +320,10 @@ fn journal(dir: &Path, chat: &str) -> usize {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-#[ignore = "requires a live edge without the layer: set ZERON_PLAIN_EDGE"]
+#[ignore = "requires a live edge without the layer: set PITON_PLAIN_EDGE"]
 async fn a_phone_with_the_layer_works_on_an_edge_without_it() {
     let _serial = SERIAL.lock().await;
-    let edge = std::env::var("ZERON_PLAIN_EDGE").expect("ZERON_PLAIN_EDGE");
+    let edge = std::env::var("PITON_PLAIN_EDGE").expect("PITON_PLAIN_EDGE");
     let user = format!("plain-{}", uuid::Uuid::new_v4().simple());
     let chat = uuid::Uuid::new_v4().to_string();
     let token = format!("{user}@org1");
@@ -346,10 +346,10 @@ async fn a_phone_with_the_layer_works_on_an_edge_without_it() {
         doc.upsert_chat(&chat_row(&chat, 3, false)).unwrap();
     }
     let url = format!(
-        "{}/registry/org1/ws?token={token}&device={HOST}",
+        "{}/registry/org1/ws?device={HOST}",
         edge.replacen("http", "ws", 1)
     );
-    let registry = RegistryClient::connect(&url, host, HOST).await.expect("the host joins");
+    let registry = RegistryClient::connect_via(Arc::new(zeron_sync::StaticUrl::with_bearer(url, token.clone())), host, HOST).await.expect("the host joins");
     registry.nudge();
     registry.set_presence(Utc::now().timestamp_millis());
 

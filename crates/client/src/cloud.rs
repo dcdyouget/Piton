@@ -197,7 +197,10 @@ impl Client {
             Ok(repos) => {
                 let mut cache = crate::lock(&self.inner.cloud_repos);
                 for repo in &repos.repos {
-                    cache.insert(repo.full_name.to_ascii_lowercase(), CloudRepoRef::from(repo));
+                    cache.insert(
+                        repo.full_name.to_ascii_lowercase(),
+                        CloudRepoRef::from(repo),
+                    );
                 }
                 drop(cache);
                 Ok(repos.repos)
@@ -562,7 +565,7 @@ impl Client {
             .await?
             .ok_or_else(|| {
                 ClientError::Unsupported(
-                "Cloud can't reach this project's repository — install the Zeron GitHub App on it."
+                "Cloud can't reach this project's repository — install the Piton GitHub App on it."
                     .into(),
             )
             })?;
@@ -680,65 +683,11 @@ impl Client {
         body: Option<serde_json::Value>,
         what: &str,
     ) -> std::result::Result<T, Failure> {
-        let live = self.inner.live().ok_or_else(|| {
-            Failure::Error(ClientError::Unsupported("Cloud needs an account.".into()))
-        })?;
-        let mut url = reqwest::Url::parse(&live.edge)
-            .map_err(|e| Failure::Error(ClientError::Internal(format!("invalid edge url: {e}"))))?;
-        {
-            let mut path = url
-                .path_segments_mut()
-                .map_err(|_| Failure::Error(ClientError::Internal("invalid edge url".into())))?;
-            path.pop_if_empty();
-            let (root, rest) = segments.split_first().expect("a route root");
-            path.push(root);
-            path.push(self.inner.credentials.org_id());
-            path.extend(rest);
-        }
-        if !query.is_empty() {
-            url.query_pairs_mut().extend_pairs(query);
-        }
-        let is_read = method == reqwest::Method::GET;
-        let token = self.inner.tokens.bearer().await.map_err(Failure::Error)?;
-        let mut request = crate::auth::http()
-            .request(method, url)
-            .bearer_auth(token)
-            .header(
-                zeron_proto::CLOUD_STATES_HEADER,
-                zeron_proto::CLOUD_STATES_UNDERSTOOD,
-            )
-            .header(
-                zeron_proto::VAULT_PROVIDERS_HEADER,
-                zeron_proto::vault_providers_understood(),
-            );
-        if let Some(body) = body {
-            request = request.json(&body);
-        }
-        let response = request.send().await.map_err(|e| {
-            Failure::Error(ClientError::Network(format!(
-                "Couldn't reach Zeron's servers: {e}"
-            )))
-        })?;
-        let status = response.status().as_u16();
-        let bytes = response.bytes().await.map_err(|e| {
-            Failure::Error(ClientError::Network(format!(
-                "{what}: the reply was cut off: {e}"
-            )))
-        })?;
-        if !(200..300).contains(&status) {
-            let error = edge_error(status, &bytes, what);
-            let status_read = segments == ["cloud"];
-            return Err(if is_read && (matches!(status, 404 | 501) || (status == 503 && !status_read)) {
-                Failure::Missing(error)
-            } else {
-                Failure::Error(error)
-            });
-        }
-        serde_json::from_slice(&bytes).map_err(|e| {
-            Failure::Error(ClientError::HostError(format!(
-                "{what}: unexpected reply from Zeron's servers ({e})"
-            )))
-        })
+        // Never send workspace credentials or Provider secrets to commercial routes.
+        let _ = (method, segments, query, body, what);
+        Err(Failure::Error(ClientError::Unsupported(
+            "Commercial Cloud, billing and Vault are unavailable in Piton.".into(),
+        )))
     }
 }
 
@@ -765,15 +714,15 @@ fn edge_error(status: u16, body: &[u8], what: &str) -> ClientError {
         (Some("out_of_credits"), _) => "You're out of Cloud credits.".into(),
         (Some("upstream"), _) => "The provider didn't answer — try again in a moment.".into(),
         (_, 400) => format!("{what}: the request was rejected."),
-        (_, 401) => "Your Zeron session expired — sign in again.".into(),
+        (_, 401) => "Your Piton session expired — sign in again.".into(),
         (_, 402) => "You're out of Cloud credits.".into(),
         (_, 403) => "This account can't manage Cloud for this workspace.".into(),
         (_, 404) => format!("{what}: not found."),
         (_, 409) => "Cloud is busy with another change — try again in a moment.".into(),
         (_, 429) => "Too many requests — try again in a moment.".into(),
-        (_, 501 | 503) => "Cloud isn't available on this Zeron server yet.".into(),
+        (_, 501 | 503) => "Cloud isn't available on this Piton server yet.".into(),
         (_, status) if status >= 500 => {
-            format!("{what} failed on Zeron's servers ({status}) — try again.")
+            format!("{what} failed on Piton's servers ({status}) — try again.")
         }
         (_, status) => format!("{what} failed ({status})."),
     });
@@ -843,7 +792,7 @@ mod demo {
             ],
             devices: Vec::new(),
             available: true,
-            github_install_url: Some("https://github.com/apps/zeron/installations/new".into()),
+            github_install_url: None,
         }
     }
 

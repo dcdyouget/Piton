@@ -57,8 +57,8 @@ async fn serve(files: Vec<(&'static str, Vec<u8>)>) -> String {
 async fn a_registry_agent_installs_launches_and_is_removed() {
     let root = tempfile::tempdir().unwrap();
     unsafe {
-        std::env::set_var("ZERON_AGENTS_DIR", root.path());
-        std::env::set_var("ZERON_ACP_REGISTRY_LOOPBACK", "1");
+        std::env::set_var("PITON_AGENTS_DIR", root.path());
+        std::env::set_var("PITON_ACP_REGISTRY_LOOPBACK", "1");
     }
     let built = archive();
     let sha = format!("{:x}", Sha256::digest(&built));
@@ -80,7 +80,7 @@ async fn a_registry_agent_installs_launches_and_is_removed() {
         "agents": [
             {
                 "id": "fake-agent", "name": "Fake Agent", "version": "1.2.3",
-                "description": "Answers in scripts.", "authors": ["Zeron tests"], "license": "MIT",
+                "description": "Answers in scripts.", "authors": ["Piton tests"], "license": "MIT",
                 "icon": format!("{base}/icon.svg"),
                 "distribution": { "binary": { platform: {
                     "archive": format!("{base}/fake.tar.gz"), "cmd": "./fake/agent",

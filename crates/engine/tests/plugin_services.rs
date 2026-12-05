@@ -150,7 +150,7 @@ async fn install_asking(e: &Engine, dir: &Path, version: &str, more: &[&str]) {
         "commands": ["echo"],
         "icon": "icon.svg",
     });
-    std::fs::write(folder.join("zeron-plugin.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
+    std::fs::write(folder.join("piton-plugin.json"), serde_json::to_vec_pretty(&manifest).unwrap()).unwrap();
     let review = review(e, "hello-devices").await;
     let signed = e
         .client
@@ -264,7 +264,7 @@ async fn a_window_on_one_device_calls_its_service_on_another() {
     allow(&b).await;
     let refused = a
         .client
-        .call(methods::INSTALL_PLUGIN, json!({ "targetDeviceId": "device-b", "path": "/tmp/x.zeron-plugin" }))
+        .call(methods::INSTALL_PLUGIN, json!({ "targetDeviceId": "device-b", "path": "/tmp/x.piton-plugin" }))
         .await;
     assert!(refused.is_err(), "{refused:?}");
     let answered = ask(&a, "device-b", "where", json!({})).await;

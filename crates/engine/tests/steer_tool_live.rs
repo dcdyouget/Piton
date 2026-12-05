@@ -80,8 +80,8 @@ fn dump(entries: &[SessionMessageEntry]) -> String {
 #[tokio::test]
 #[ignore = "uses real model quota; select the harness explicitly"]
 async fn steering_never_aborts_a_running_tool() {
-    let name = std::env::var("ZERON_TEST_HARNESS").expect("select harness");
-    let model = std::env::var("ZERON_TEST_MODEL").ok();
+    let name = std::env::var("PITON_TEST_HARNESS").expect("select harness");
+    let model = std::env::var("PITON_TEST_MODEL").ok();
     let harness = harness(&name);
     let id = harness.id();
     let dir = tempfile::tempdir().unwrap();

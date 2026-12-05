@@ -386,7 +386,7 @@ impl DemoHost {
             let Some((upload_id, name)) = crate::attachments::parse_pending_ref(reference) else {
                 continue;
             };
-            let path = format!("/Users/dev/.zeron/uploads/{upload_id}-{name}");
+            let path = format!("/Users/dev/.piton/uploads/{upload_id}-{name}");
             if let Some(bytes) = client.attachment_cache.get(host, reference) {
                 lock(&self.uploads).insert(path.clone(), bytes.clone());
                 client.attachment_cache.put(host, &path, bytes);
@@ -1082,13 +1082,13 @@ impl DemoHost {
             current,
             worktree_path: worktree.map(str::to_owned),
         };
-        if path.contains("zeron") {
+        if path.contains("piton") {
             vec![
                 r("main", true, None),
                 r(
                     "veil-fade",
                     false,
-                    Some("/Users/dev/.zeron/worktrees/zeron-veil-fade"),
+                    Some("/Users/dev/.piton/worktrees/piton-veil-fade"),
                 ),
                 r("feature/diff-pane", false, None),
                 r("fix/tool-colors", false, None),
@@ -1125,7 +1125,7 @@ impl DemoHost {
         tokio::time::sleep(Duration::from_millis(250)).await;
         let folder = path.rsplit('/').next().unwrap_or("repo");
         let worktree = format!(
-            "/Users/dev/.zeron/worktrees/{folder}-{}",
+            "/Users/dev/.piton/worktrees/{folder}-{}",
             base.replace('/', "-")
         );
         let mut refs = lock(&self.refs);
@@ -1159,20 +1159,20 @@ impl DemoHost {
                 "Downloads",
                 "Projects",
                 "scratch",
-                "zeron",
-                "zeron-ios",
+                "piton",
+                "piton-ios",
             ],
             "/Users/dev/Documents" => &["notes", "specs"],
-            "/Users/dev/Projects" => &["blog", "dotfiles", "playground", "zeron"],
-            "/Users/dev/Projects/zeron" => &["apps", "crates", "docs", "edge"],
+            "/Users/dev/Projects" => &["blog", "dotfiles", "playground", "piton"],
+            "/Users/dev/Projects/piton" => &["apps", "crates", "docs", "edge"],
             "/Users/dev/Projects/blog" => &["content", "public"],
             "/srv" => &["backups", "deploys"],
             "/srv/deploys" => &["edge", "landing"],
             _ => &[],
         };
         const REPOS: &[&str] = &[
-            "zeron",
-            "zeron-ios",
+            "piton",
+            "piton-ios",
             "dotfiles",
             "blog",
             "playground",
@@ -1207,7 +1207,7 @@ impl DemoHost {
                 progress(step as f64 / 4.0);
             }
         }
-        let path = format!("/Users/dev/.zeron/uploads/{}-{name}", &crate::new_id()[..8]);
+        let path = format!("/Users/dev/.piton/uploads/{}-{name}", &crate::new_id()[..8]);
         let bytes = Arc::new(data);
         lock(&self.uploads).insert(path.clone(), bytes.clone());
         client.attachment_cache.put(device_id, &path, bytes);

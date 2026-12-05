@@ -987,9 +987,9 @@ async fn a_revived_turn_waits_for_the_port_its_zeron_tools_dial() {
     let zeron = revived
         .mcp
         .as_ref()
-        .expect("the revived run carries Zeron's MCP server");
+        .expect("the revived run carries Piton's MCP server");
     assert_eq!(
-        zeron.env.get("ZERON_IPC_PORT").map(String::as_str),
+        zeron.env.get("PITON_IPC_PORT").map(String::as_str),
         Some("27699")
     );
     core.shutdown().await;

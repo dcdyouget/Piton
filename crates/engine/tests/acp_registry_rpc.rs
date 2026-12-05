@@ -31,7 +31,7 @@ async fn serve(files: Vec<(String, Vec<u8>)>) {
         .map(|(p, b)| (p, String::from_utf8(b.clone()).map(|t| t.replace("PORT", &port.to_string()).into_bytes()).unwrap_or(b)))
         .collect();
     unsafe {
-        std::env::set_var("ZERON_ACP_REGISTRY_URL", format!("http://127.0.0.1:{port}/registry.json"));
+        std::env::set_var("PITON_ACP_REGISTRY_URL", format!("http://127.0.0.1:{port}/registry.json"));
     }
     tokio::spawn(async move {
         loop {
@@ -64,8 +64,8 @@ fn find<'a>(list: &'a Value, key: &str, id: &str) -> Option<&'a Value> {
 async fn registry_agents_are_listed_added_as_harnesses_and_removed() {
     let dir = tempfile::tempdir().unwrap();
     unsafe {
-        std::env::set_var("ZERON_ACP_REGISTRY_LOOPBACK", "1");
-        std::env::set_var("ZERON_AGENTS_DIR", dir.path().join("agents"));
+        std::env::set_var("PITON_ACP_REGISTRY_LOOPBACK", "1");
+        std::env::set_var("PITON_AGENTS_DIR", dir.path().join("agents"));
     }
     let build = fake_agent();
     let sha = format!("{:x}", Sha256::digest(&build));
@@ -74,7 +74,7 @@ async fn registry_agents_are_listed_added_as_harnesses_and_removed() {
         "version": "1.0.0",
         "agents": [
             { "id": "fake-agent", "name": "Fake Agent", "version": "2.0.0", "description": "Answers in scripts.",
-              "authors": ["Zeron tests <tests@zeron.sh>"], "license": "MIT", "repository": "https://github.com/zeronsh/fake-agent",
+              "authors": ["Piton tests <tests@zeron.sh>"], "license": "MIT", "repository": "https://github.com/zeronsh/fake-agent",
               "icon": "http://127.0.0.1:PORT/fake-agent.svg",
               "distribution": { "binary": { platform: { "archive": "http://127.0.0.1:PORT/fake.tar.gz", "cmd": "./agent", "sha256": sha } } } },
             { "id": "claude-acp", "name": "Claude Agent", "version": "0.99.1", "description": "Built in.",
@@ -143,10 +143,10 @@ async fn registry_agents_are_listed_added_as_harnesses_and_removed() {
     assert_eq!(status["installedVersion"], "2.0.0", "{status}");
     assert_eq!(status["latestVersion"], "2.0.0");
     assert_eq!(status["phase"], "current");
-    assert_eq!(status["source"], "managed-by-zeron");
+    assert_eq!(status["source"], "managed-by-piton");
     assert_eq!(status["canApply"], true);
-    let url = std::env::var("ZERON_ACP_REGISTRY_URL").unwrap();
-    unsafe { std::env::set_var("ZERON_ACP_REGISTRY_URL", url.replace("registry.json", "registry-newer.json")) };
+    let url = std::env::var("PITON_ACP_REGISTRY_URL").unwrap();
+    unsafe { std::env::set_var("PITON_ACP_REGISTRY_URL", url.replace("registry.json", "registry-newer.json")) };
     client.call(methods::LIST_ACP_REGISTRY, json!({ "refresh": true })).await.unwrap();
     let statuses = client
         .call(methods::CHECK_HARNESS_UPDATES, json!({ "harness": "acp.fake-agent" }))

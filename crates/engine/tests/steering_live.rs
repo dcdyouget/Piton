@@ -30,9 +30,9 @@ async fn wait(core: &EngineCore, mut predicate: impl FnMut() -> bool, what: &str
 #[tokio::test]
 #[ignore = "uses real model quota; select harness and inexpensive model explicitly"]
 async fn rapid_steers_preserve_children_context_and_held_queue() {
-    let name = std::env::var("ZERON_TEST_HARNESS").expect("select harness");
-    let model = std::env::var("ZERON_TEST_MODEL").ok();
-    let burst: usize = std::env::var("ZERON_TEST_BURST")
+    let name = std::env::var("PITON_TEST_HARNESS").expect("select harness");
+    let model = std::env::var("PITON_TEST_MODEL").ok();
+    let burst: usize = std::env::var("PITON_TEST_BURST")
         .ok()
         .map(|s| s.parse().unwrap())
         .unwrap_or(3);

@@ -419,7 +419,7 @@ pub fn sweep_in_background(data_dir: &Path) {
     {
         let dir = data_dir.to_path_buf();
         let started = std::thread::Builder::new()
-            .name("zeron-agent-sweep".into())
+            .name("piton-agent-sweep".into())
             .spawn(move || {
                 let runtime = match tokio::runtime::Builder::new_current_thread()
                     .enable_all()
@@ -568,7 +568,7 @@ mod linux {
             .get_or_init(|| {
                 let (sender, jobs) = mpsc::channel::<Job>();
                 std::thread::Builder::new()
-                    .name("zeron-agent-spawner".into())
+                    .name("piton-agent-spawner".into())
                     .spawn(move || {
                         for mut job in jobs {
                             let entered = job.runtime.as_ref().map(|runtime| runtime.enter());
@@ -781,7 +781,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn linux_agents_get_the_engines_death_signal() {
-        if std::env::var_os("ZERON_PDEATHSIG_CHILD").is_some() {
+        if std::env::var_os("PITON_PDEATHSIG_CHILD").is_some() {
             let runtime = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()
@@ -807,7 +807,7 @@ mod tests {
                 "--nocapture",
                 "--test-threads=1",
             ])
-            .env("ZERON_PDEATHSIG_CHILD", "1")
+            .env("PITON_PDEATHSIG_CHILD", "1")
             .stdout(std::process::Stdio::piped())
             .spawn()
             .unwrap();

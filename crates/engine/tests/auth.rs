@@ -617,7 +617,7 @@ async fn temporary_token_errors_reach_http_and_websocket_consumers() {
     let auth = persisted_auth(&edge, dir.path());
     let edge_config = zeron_engine::EdgeConfig::new(edge.url(), Arc::new(auth.clone()));
 
-    let websocket = edge_config.room_url("/registry/org_1/ws").url().await;
+    let websocket = edge_config.room_url("/registry/org_1/ws").request().await;
     assert!(matches!(
         websocket,
         Err(zeron_sync::SyncError::TemporarilyUnavailable(_))

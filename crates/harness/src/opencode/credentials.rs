@@ -4,9 +4,9 @@ use serde_json::{Value, json};
 use super::{Protocol, Server};
 use crate::HarnessError;
 
-pub const CREDENTIALS_ENV: &str = "ZERON_OPENCODE_CREDENTIALS";
+pub const CREDENTIALS_ENV: &str = "PITON_OPENCODE_CREDENTIALS";
 
-pub const LABEL: &str = "Zeron Cloud";
+pub const LABEL: &str = "Piton Cloud";
 
 #[derive(Debug, Clone, PartialEq, Deserialize, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -190,7 +190,7 @@ pub(super) fn write_v1_auth(file: &std::path::Path, logins: &[Handoff]) -> Resul
     }
     let bytes = serde_json::to_vec_pretty(&Value::Object(map))
         .map_err(|e| HarnessError::Protocol(e.to_string()))?;
-    let tmp = file.with_extension("json.zeron-tmp");
+    let tmp = file.with_extension("json.piton-tmp");
     {
         let mut options = std::fs::OpenOptions::new();
         options.create(true).truncate(true).write(true);

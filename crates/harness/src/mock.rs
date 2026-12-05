@@ -300,7 +300,7 @@ impl Harness for MockHarness {
     }
     fn steer_stops_tool(&self) -> bool {
         long_tool_mode()
-            && !std::env::var("ZERON_MOCK_STEER_WAITS")
+            && !std::env::var("PITON_MOCK_STEER_WAITS")
                 .ok()
                 .is_some_and(|v| !v.is_empty() && v != "0")
     }
@@ -353,13 +353,13 @@ impl Harness for MockHarness {
         request: RunRequest,
         controls: RunControls,
     ) -> Result<BoxStream<'static, Result<AgentEvent, HarnessError>>, HarnessError> {
-        let delay_ms = std::env::var("ZERON_MOCK_DELAY_MS")
+        let delay_ms = std::env::var("PITON_MOCK_DELAY_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .unwrap_or(0);
         let delay = std::time::Duration::from_millis(delay_ms);
 
-        let question_mode = std::env::var("ZERON_MOCK_QUESTION")
+        let question_mode = std::env::var("PITON_MOCK_QUESTION")
             .ok()
             .is_some_and(|v| !v.is_empty() && v != "0");
         if question_mode {
@@ -459,7 +459,7 @@ impl Harness for MockHarness {
             return Ok(stream.boxed());
         }
 
-        if std::env::var("ZERON_MOCK_BACKGROUND")
+        if std::env::var("PITON_MOCK_BACKGROUND")
             .ok()
             .is_some_and(|v| !v.is_empty() && v != "0")
         {
@@ -533,15 +533,15 @@ impl Harness for MockHarness {
             return Ok(stream.boxed());
         }
 
-        let repeat = std::env::var("ZERON_MOCK_REPEAT")
+        let repeat = std::env::var("PITON_MOCK_REPEAT")
             .ok()
             .and_then(|v| v.parse::<usize>().ok())
             .unwrap_or(1)
             .max(1);
-        let mock_error = std::env::var("ZERON_MOCK_ERROR")
+        let mock_error = std::env::var("PITON_MOCK_ERROR")
             .ok()
             .is_some_and(|v| !v.is_empty() && v != "0");
-        let mock_table = std::env::var("ZERON_MOCK_TABLE")
+        let mock_table = std::env::var("PITON_MOCK_TABLE")
             .ok()
             .is_some_and(|v| !v.is_empty() && v != "0");
         let done_ix = self
@@ -553,7 +553,7 @@ impl Harness for MockHarness {
         let error_event = mock_error.then(|| AgentEvent::Error {
             message: "Claude usage limit reached — try again after the limit resets.".into(),
         });
-        let mock_code = std::env::var("ZERON_MOCK_CODE")
+        let mock_code = std::env::var("PITON_MOCK_CODE")
             .ok()
             .is_some_and(|v| !v.is_empty() && v != "0");
         let code_event = mock_code.then(|| AgentEvent::TextDelta {
@@ -593,7 +593,7 @@ impl Harness for MockHarness {
                 | Sync | Session-room fan-out | 18ms |\n\n"
                 .into(),
         });
-        let mock_mend = std::env::var("ZERON_MOCK_MEND")
+        let mock_mend = std::env::var("PITON_MOCK_MEND")
             .ok()
             .is_some_and(|v| !v.is_empty() && v != "0");
         let mend_event = mock_mend.then(|| AgentEvent::TextDelta {
@@ -608,7 +608,7 @@ impl Harness for MockHarness {
             )
             .into(),
         });
-        let mock_thinking = std::env::var("ZERON_MOCK_THINKING")
+        let mock_thinking = std::env::var("PITON_MOCK_THINKING")
             .ok()
             .is_some_and(|v| !v.is_empty() && v != "0");
         let thinking_events = mock_thinking
@@ -650,7 +650,7 @@ impl Harness for MockHarness {
             })
             .into_iter()
             .flatten();
-        let mock_subagent = std::env::var("ZERON_MOCK_SUBAGENT")
+        let mock_subagent = std::env::var("PITON_MOCK_SUBAGENT")
             .ok()
             .is_some_and(|v| !v.is_empty() && v != "0");
         let subagent_events = mock_subagent
@@ -839,7 +839,7 @@ impl Harness for MockHarness {
             })
             .into_iter()
             .flatten();
-        let mock_todo = std::env::var("ZERON_MOCK_TODO")
+        let mock_todo = std::env::var("PITON_MOCK_TODO")
             .ok()
             .is_some_and(|v| !v.is_empty() && v != "0");
         let todo_events = mock_todo
@@ -913,7 +913,7 @@ impl Harness for MockHarness {
             .chain(tail.iter().cloned())
             .map(Ok)
             .collect();
-        let chunk_chars = std::env::var("ZERON_MOCK_CHARS")
+        let chunk_chars = std::env::var("PITON_MOCK_CHARS")
             .ok()
             .and_then(|v| v.parse::<usize>().ok())
             .filter(|&n| n > 0);
@@ -948,7 +948,7 @@ impl Harness for MockHarness {
                 })
                 .collect(),
         };
-        let sub_delay_ms = std::env::var("ZERON_MOCK_SUBAGENT_DELAY_MS")
+        let sub_delay_ms = std::env::var("PITON_MOCK_SUBAGENT_DELAY_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok());
         if delay_ms == 0 && sub_delay_ms.is_none() {
@@ -1158,7 +1158,7 @@ fn heard(words: &str, attached: &[String]) -> String {
 
 fn long_tool_mode() -> bool {
     cfg!(unix)
-        && std::env::var("ZERON_MOCK_LONG_TOOL")
+        && std::env::var("PITON_MOCK_LONG_TOOL")
             .ok()
             .is_some_and(|v| !v.is_empty() && v != "0")
 }
@@ -1174,11 +1174,11 @@ fn long_tool_run(
         turn,
         ..
     } = controls;
-    let secs: u64 = std::env::var("ZERON_MOCK_TOOL_SECS")
+    let secs: u64 = std::env::var("PITON_MOCK_TOOL_SECS")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(120);
-    let pid_dir = std::env::var_os("ZERON_MOCK_PID_DIR").map(std::path::PathBuf::from);
+    let pid_dir = std::env::var_os("PITON_MOCK_PID_DIR").map(std::path::PathBuf::from);
     let slug: String = first
         .chars()
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })

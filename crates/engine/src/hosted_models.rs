@@ -19,7 +19,7 @@ const MAX_DESCRIPTION: usize = 200;
 pub const TTL: Duration = Duration::from_secs(6 * 60 * 60);
 const RETRY: Duration = Duration::from_secs(30 * 60);
 const TIMEOUT: Duration = Duration::from_secs(10);
-const DEFAULT_EDGE: &str = "https://edge.zeron.sh";
+const DEFAULT_EDGE: &str = "http://127.0.0.1:1";
 
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -340,15 +340,8 @@ pub struct HostedModels {
 
 impl HostedModels {
     pub fn for_engine(data_dir: &Path) -> Arc<Self> {
-        let edge = std::env::var("ZERON_EDGE_URL")
-            .ok()
-            .filter(|v| !v.trim().is_empty())
-            .unwrap_or_else(|| DEFAULT_EDGE.into());
-        let url = list_url(&edge);
-        if url.is_none() {
-            tracing::info!(%edge, "Hosted model list off: edge is not HTTPS on zeron.sh");
-        }
-        Self::new(data_dir, url, false)
+        // Hosted commercial model catalog is not part of Piton.
+        Self::new(data_dir, None, false)
     }
 
     pub fn shared(data_dir: &Path) -> Arc<Self> {
@@ -388,7 +381,7 @@ impl HostedModels {
                 .https_only(!insecure_for_tests)
                 .redirect(reqwest::redirect::Policy::none())
                 .timeout(TIMEOUT)
-                .user_agent(concat!("zeron-engine/", env!("CARGO_PKG_VERSION")))
+                .user_agent(concat!("piton-engine/", env!("CARGO_PKG_VERSION")))
                 .build()
                 .ok()
         });

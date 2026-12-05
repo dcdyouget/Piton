@@ -30,6 +30,7 @@ enum Out {
 
 #[derive(Default)]
 struct RelayState {
+    handshakes: Vec<(String, Option<String>)>,
     nudge_acks: Vec<serde_json::Value>,
     host: Option<mpsc::UnboundedSender<Out>>,
     clients: HashMap<String, mpsc::UnboundedSender<Out>>,
@@ -117,6 +118,10 @@ async fn handle_socket(stream: tokio::net::TcpStream, state: Arc<Mutex<RelayStat
         stream,
         |req: &WsRequest, res: WsResponse| {
             uri = req.uri().to_string();
+            state.lock().expect("lock").handshakes.push((
+                uri.clone(),
+                req.headers().get("authorization").and_then(|v| v.to_str().ok()).map(str::to_owned),
+            ));
             Ok(res)
         },
         Some(config),
@@ -395,6 +400,28 @@ impl TokenSource for RecoveringToken {
 }
 
 #[tokio::test]
+async fn host_and_peer_bearers_use_headers_on_real_relay_sockets() {
+    let relay = FakeRelay::start().await;
+    let token = Arc::new(StaticToken("isolated-relay-secret".into()));
+    let _host = HostRelay::spawn(
+        HostRelayConfig::new(relay.edge_url(), "dev-a", token.clone()),
+        TestService::new("host-a"),
+        noop_nudge(),
+    );
+    relay.wait_host_connected().await;
+    let links = LinkCache::new(LinkCacheConfig::new(relay.edge_url(), token));
+    links.client("dev-a").await.expect("authenticated peer connects");
+    let state = relay.state.lock().unwrap();
+    assert!(state.handshakes.iter().any(|(uri, _)| uri.contains("role=host")));
+    assert!(state.handshakes.iter().any(|(uri, _)| uri.contains("role=client")));
+    for (uri, authorization) in &state.handshakes {
+        assert!(!uri.contains("secret"));
+        assert!(!uri.contains("token="));
+        assert_eq!(authorization.as_deref(), Some("Bearer isolated-relay-secret"));
+    }
+}
+
+#[tokio::test]
 async fn token_recovery_wakes_a_signed_out_host_relay_immediately() {
     let relay = FakeRelay::start().await;
     let token = Arc::new(RecoveringToken::new(None));
@@ -575,8 +602,8 @@ async fn client_disconnect_tears_down_virtual_conn() {
     let _host = HostRelay::spawn(relay_config(&relay.edge_url(), 100), service, noop_nudge());
     relay.wait_host_connected().await;
 
-    let url = device_room_ws_url(&relay.edge_url(), "dev-a", "client", Some("conn-x"), "t");
-    let link = DeviceLink::connect(&url).await.expect("link connects");
+    let url = device_room_ws_url(&relay.edge_url(), "dev-a", "client", Some("conn-x"));
+    let link = DeviceLink::connect_with_token(&url, "test-user").await.expect("link connects");
     let client = link.client();
     let _items = client
         .subscribe("Never", serde_json::Value::Null)
@@ -662,7 +689,7 @@ async fn host_supersede_drops_old_links_and_recovers() {
     let client = links.client("dev-a").await.expect("dials");
     assert!(client.call("Echo", serde_json::json!({})).await.is_ok());
 
-    let rogue_url = device_room_ws_url(&relay.edge_url(), "dev-a", "host", None, "t");
+    let rogue_url = device_room_ws_url(&relay.edge_url(), "dev-a", "host", None);
     let (rogue_ws, _) = tokio_tungstenite::connect_async(&rogue_url)
         .await
         .expect("rogue joins");
@@ -715,12 +742,12 @@ async fn nudges_reach_the_host_callback() {
 }
 
 #[tokio::test]
-#[ignore = "needs a running edge (set ZERON_EDGE_WS)"]
+#[ignore = "needs a running edge (set PITON_EDGE_WS)"]
 async fn live_edge_relay_round_trip() {
-    let Ok(edge_url) = std::env::var("ZERON_EDGE_WS") else {
-        panic!("set ZERON_EDGE_WS to the edge base URL (e.g. http://127.0.0.1:26640)");
+    let Ok(edge_url) = std::env::var("PITON_EDGE_WS") else {
+        panic!("set PITON_EDGE_WS to the edge base URL (e.g. http://127.0.0.1:26640)");
     };
-    let token = std::env::var("ZERON_EDGE_TOKEN").unwrap_or_else(|_| "relay-live-test".into());
+    let token = std::env::var("PITON_EDGE_TOKEN").unwrap_or_else(|_| "relay-live-test".into());
     let device_id = format!("relay-live-{}", uuid::Uuid::new_v4());
 
     let service = TestService::new("live-host");
@@ -764,8 +791,8 @@ async fn zombie_relay_path_trips_the_echo_deadline() {
     let _host = HostRelay::spawn(relay_config(&relay.edge_url(), 100), service, noop_nudge());
     relay.wait_host_connected().await;
 
-    let url = device_room_ws_url(&relay.edge_url(), "dev-a", "client", Some("c-echo"), "tok");
-    let link = DeviceLink::connect(&url).await.expect("client link dials");
+    let url = device_room_ws_url(&relay.edge_url(), "dev-a", "client", Some("c-echo"));
+    let link = DeviceLink::connect_with_token(&url, "test-user").await.expect("client link dials");
     tokio::time::sleep(Duration::from_millis(400)).await;
     assert!(!link.is_closed(), "echoing link must stay open");
 
@@ -850,7 +877,7 @@ async fn raw_client(
     relay: &FakeRelay,
     conn: &str,
 ) -> tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>> {
-    let url = device_room_ws_url(&relay.edge_url(), "dev-a", "client", Some(conn), "t");
+    let url = device_room_ws_url(&relay.edge_url(), "dev-a", "client", Some(conn));
     tokio_tungstenite::connect_async(url)
         .await
         .expect("raw dial")
@@ -917,7 +944,7 @@ async fn a_client_that_cant_reassemble_keeps_its_link_when_a_reply_is_too_big() 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_big_frame_from_an_older_host_does_not_end_the_link() {
     let relay = FakeRelay::start().await;
-    let url = device_room_ws_url(&relay.edge_url(), "dev-a", "host", None, "t");
+    let url = device_room_ws_url(&relay.edge_url(), "dev-a", "host", None);
     let (mut host, _) = tokio_tungstenite::connect_async_with_config(
         url,
         Some(tokio_tungstenite::tungstenite::protocol::WebSocketConfig {
@@ -957,9 +984,8 @@ async fn a_big_frame_from_an_older_host_does_not_end_the_link() {
         "dev-a",
         "client",
         Some("new-client"),
-        "t",
     );
-    let link = DeviceLink::connect(&url).await.expect("dial");
+    let link = DeviceLink::connect_with_token(&url, "test-user").await.expect("dial");
     let reply = link
         .client()
         .call("Anything", serde_json::json!({}))

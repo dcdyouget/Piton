@@ -611,7 +611,7 @@ mod tests {
         assert!(value["battery"].is_null());
         assert!(value["loadAverage"].is_null());
         let back: DeviceStats = serde_json::from_value(serde_json::json!({
-            "os": {}, "cpu": {}, "memory": {}, "storage": { "volumes": [] }, "zeron": { "engineVersion": "0.1.0" }
+            "os": {}, "cpu": {}, "memory": {}, "storage": { "volumes": [] }, "piton": { "engineVersion": "0.1.0" }
         }))
         .unwrap();
         assert_eq!(back.zeron.engine_version, "0.1.0");
@@ -662,16 +662,16 @@ mod tests {
     fn a_folder_lands_on_the_longest_matching_mount_point() {
         let mounted = [
             volume("/", "apfs", 100, 50),
-            volume("/zeron-test-mount", "ext4", 10, 5),
+            volume("/piton-test-mount", "ext4", 10, 5),
         ];
         let places = Places {
-            data_dir: Some("/zeron-test-mount/data/zeron".into()),
+            data_dir: Some("/piton-test-mount/data/piton".into()),
             home: None,
             build: None,
         };
         let storage = storage(&mounted, &places);
         let data = storage.zeron_data.expect("a volume");
-        assert!(["/", "/zeron-test-mount"].contains(&data.mount_point.as_str()));
+        assert!(["/", "/piton-test-mount"].contains(&data.mount_point.as_str()));
         assert!(storage.home.is_none(), "no home asked about, none answered");
         let none = super::storage(&[], &places);
         assert!(none.zeron_data.is_none() && none.volumes.is_empty());

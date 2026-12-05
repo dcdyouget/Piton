@@ -17,7 +17,7 @@ fn this_version() -> String {
         if std::env::var_os(zeron_update::INSTALLED_AT_ENV).is_some() {
             return "2.0.0".into();
         }
-        std::fs::read_to_string(dir.join("zeron-version")).unwrap_or_else(|_| "1.0.0".into())
+        std::fs::read_to_string(dir.join("piton-version")).unwrap_or_else(|_| "1.0.0".into())
     }
     #[cfg(unix)]
     {
@@ -134,7 +134,7 @@ fn stay_for_the_next_update(data: &Path, options: &BootOptions) {
 
 #[test]
 fn fake_watchdog() {
-    if std::env::var_os("ZERON_UPDATE_WATCH_ID").is_none() {
+    if std::env::var_os("PITON_UPDATE_WATCH_ID").is_none() {
         return;
     }
     transaction::run_watchdog().unwrap();
@@ -159,7 +159,7 @@ fn write_bundle(bundle: &Path, version: &str, behavior: &str) {
     let dir = bundle.join("Contents/MacOS");
     std::fs::create_dir_all(&dir).unwrap();
     let exe = std::env::current_exe().unwrap();
-    std::fs::copy(&exe, dir.join("zeron")).unwrap();
+    std::fs::copy(&exe, dir.join("piton")).unwrap();
     std::fs::write(dir.join("behavior"), behavior).unwrap();
     std::fs::write(
         bundle.join("Contents/Info.plist"),
@@ -172,7 +172,7 @@ impl Rig {
     fn new(behavior: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(dir.path()).unwrap();
-        let data = root.join(".zeron");
+        let data = root.join(".piton");
         let app = data.join("app");
         let rig = Self { _dir: dir, data, app, mac: None, windows: None, platform: None };
         std::fs::create_dir_all(docs(&rig.data).parent().unwrap()).unwrap();
@@ -192,15 +192,15 @@ impl Rig {
     #[cfg(windows)]
     fn new_windows(behavior: &str) -> Self {
         let mut rig = Self::new(behavior);
-        let directory = rig.data.parent().unwrap().join("Zeron");
-        let incoming = directory.join(".zeron-update-test");
+        let directory = rig.data.parent().unwrap().join("Piton");
+        let incoming = directory.join(".piton-update-test");
         std::fs::create_dir_all(&incoming).unwrap();
         let exe = std::env::current_exe().unwrap();
-        std::fs::copy(&exe, directory.join("zeron.exe")).unwrap();
-        std::fs::copy(&exe, incoming.join("zeron.exe")).unwrap();
+        std::fs::copy(&exe, directory.join("piton.exe")).unwrap();
+        std::fs::copy(&exe, incoming.join("piton.exe")).unwrap();
         std::fs::write(directory.join("behavior"), "ok").unwrap();
         std::fs::write(incoming.join("behavior"), behavior).unwrap();
-        rig.windows = Some((directory, incoming.join("zeron.exe")));
+        rig.windows = Some((directory, incoming.join("piton.exe")));
         rig
     }
 
@@ -208,8 +208,8 @@ impl Rig {
         let mut rig = Self::new(behavior);
         let applications = rig.data.parent().unwrap().join("Applications");
         let mac = MacRig {
-            bundle: applications.join("Zeron.app"),
-            incoming: applications.join(".Zeron.app.new-test"),
+            bundle: applications.join("Piton.app"),
+            incoming: applications.join(".Piton.app.new-test"),
         };
         write_bundle(&mac.bundle, "1.0.0", "ok");
         write_bundle(&mac.incoming, "2.0.0", behavior);
@@ -238,7 +238,7 @@ impl Rig {
         let dir = self.app.join(version);
         std::fs::create_dir_all(&dir).unwrap();
         let exe = std::env::current_exe().unwrap();
-        std::fs::copy(&exe, dir.join("zeron")).unwrap();
+        std::fs::copy(&exe, dir.join("piton")).unwrap();
         std::fs::write(dir.join("behavior"), behavior).unwrap();
     }
 
@@ -267,22 +267,22 @@ impl Rig {
 
     fn start(&self, crash_at: Option<&str>) -> std::process::ExitStatus {
         let installed = match (&self.mac, &self.windows) {
-            (Some(mac), _) => mac.bundle.join("Contents/MacOS/zeron"),
-            (_, Some((directory, _))) => directory.join("zeron.exe"),
-            _ => self.app.join("current/zeron"),
+            (Some(mac), _) => mac.bundle.join("Contents/MacOS/piton"),
+            (_, Some((directory, _))) => directory.join("piton.exe"),
+            _ => self.app.join("current/piton"),
         };
         let mut command = Command::new(installed);
         command
             .args(["--exact", "fake_engine", "--test-threads=1", "--nocapture"])
             .env(DATA_ENV, &self.data)
-            .env_remove("ZERON_UPDATE_CRASH_AT")
-            .env_remove("ZERON_DEVICE_PLATFORM")
+            .env_remove("PITON_UPDATE_CRASH_AT")
+            .env_remove("PITON_DEVICE_PLATFORM")
             .stdout(std::process::Stdio::null());
         if let Some(platform) = self.platform {
-            command.env("ZERON_DEVICE_PLATFORM", platform);
+            command.env("PITON_DEVICE_PLATFORM", platform);
         }
         if let Some(step) = crash_at {
-            command.env("ZERON_UPDATE_CRASH_AT", step);
+            command.env("PITON_UPDATE_CRASH_AT", step);
         }
         let status = command.status().unwrap();
         eprintln!("start ({crash_at:?}) ended {status:?}, phase {:?}", transaction::read(&self.data).map(|t| t.phase));
@@ -305,7 +305,7 @@ impl Rig {
 
     fn current(&self) -> String {
         if let Some((directory, _)) = &self.windows {
-            return std::fs::read_to_string(directory.join("zeron-version"))
+            return std::fs::read_to_string(directory.join("piton-version"))
                 .unwrap_or_else(|_| "1.0.0".into());
         }
         if let Some(mac) = &self.mac {
@@ -347,7 +347,7 @@ impl Rig {
                 .unwrap()
                 .flatten()
                 .map(|entry| entry.file_name().to_string_lossy().into_owned())
-                .filter(|name| name != "Zeron.app")
+                .filter(|name| name != "Piton.app")
                 .collect()
         };
         let waited = Instant::now();
@@ -403,7 +403,7 @@ mod versioned {
         fn install_old(&self, versions: &[&str]) {
             for version in versions {
                 std::fs::create_dir_all(self.app.join(version)).unwrap();
-                std::fs::write(self.app.join(version).join("zeron"), version).unwrap();
+                std::fs::write(self.app.join(version).join("piton"), version).unwrap();
             }
         }
 
@@ -440,13 +440,13 @@ mod versioned {
             rig.platform = platform;
             rig.install_old(&["0.8.0", "0.9.0"]);
             for version in ["1.0.0", "2.0.0"] {
-                std::fs::write(rig.app.join(version).join("zeron-engine"), "desktop").unwrap();
+                std::fs::write(rig.app.join(version).join("piton-engine"), "desktop").unwrap();
             }
             let id = rig.request(Rig::service(), 60);
             rig.run_until_settled();
             rig.assert_updated(&id);
             rig.app_settles_to(expected);
-            assert!(rig.app.join("2.0.0/zeron-engine").exists(), "platform {platform:?}");
+            assert!(rig.app.join("2.0.0/piton-engine").exists(), "platform {platform:?}");
         }
     }
 
@@ -497,10 +497,10 @@ mod versioned {
         let record = rig.record();
         assert!(record.interrupted);
         let reason = record.reason.unwrap();
-        assert!(reason.starts_with("Zeron was stopped while it was trying the new version"), "{reason}");
+        assert!(reason.starts_with("Piton was stopped while it was trying the new version"), "{reason}");
         assert!(reason.ends_with("will try 2.0.0 again."), "{reason}");
         assert_eq!(zeron_update::boot_skip_reason(&rig.data, "2.0.0", "1.0.0"), None);
-        assert!(rig.app.join("2.0.0").join("zeron").exists());
+        assert!(rig.app.join("2.0.0").join("piton").exists());
     }
 
     #[test]
@@ -706,7 +706,7 @@ mod versioned {
         use std::os::unix::fs::PermissionsExt as _;
         let rig = Rig::new("ok");
         let id = rig.request(Rig::service(), 60);
-        let broken = rig.app.join("2.0.0/zeron");
+        let broken = rig.app.join("2.0.0/piton");
         std::fs::remove_file(&broken).unwrap();
         std::fs::write(&broken, "not a program").unwrap();
         std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o644)).unwrap();
@@ -840,11 +840,11 @@ mod mac {
     }
 
     fn start_headless(rig: &Rig) -> std::process::Child {
-        Command::new(rig.mac.as_ref().unwrap().bundle.join("Contents/MacOS/zeron"))
+        Command::new(rig.mac.as_ref().unwrap().bundle.join("Contents/MacOS/piton"))
             .args(["--exact", "fake_engine", "--test-threads=1", "--nocapture"])
             .env(DATA_ENV, &rig.data)
             .env(STAYS_ENV, "1")
-            .env_remove("ZERON_UPDATE_CRASH_AT")
+            .env_remove("PITON_UPDATE_CRASH_AT")
             .stdout(std::process::Stdio::null())
             .spawn()
             .unwrap()
@@ -852,7 +852,7 @@ mod mac {
 
     fn ask_for_the_next_update(rig: &Rig, behavior: &str) -> String {
         let mac = rig.mac.as_ref().unwrap();
-        let incoming = mac.bundle.with_file_name(".Zeron.app.new-next");
+        let incoming = mac.bundle.with_file_name(".Piton.app.new-next");
         write_bundle(&incoming, "3.0.0", behavior);
         let layout = Layout::MacBundle { bundle: mac.bundle.clone(), incoming };
         let id = transaction::request(&rig.data, layout, "2.0.0", "3.0.0", RestartMode::Relaunch)
@@ -937,8 +937,8 @@ mod mac {
     fn a_bundle_in_use_is_kept_until_nothing_runs_from_it() {
         let dir = tempfile::tempdir().unwrap();
         let root = std::fs::canonicalize(dir.path()).unwrap();
-        let bundle = root.join("Zeron.app");
-        let retired = root.join(".Zeron.app.old-123");
+        let bundle = root.join("Piton.app");
+        let retired = root.join(".Piton.app.old-123");
         std::fs::create_dir_all(&bundle).unwrap();
         std::fs::create_dir_all(retired.join("Contents/MacOS")).unwrap();
         let sleeper = retired.join("Contents/MacOS/sleeper");

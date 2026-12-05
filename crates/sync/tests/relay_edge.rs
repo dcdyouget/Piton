@@ -11,7 +11,7 @@ use zeron_sync::chat_relay::{RelayEvent, RelayHandle, RelayImport, RelayPolicy};
 const TOKEN: &str = "relay-e2e@org1";
 
 fn ws_base() -> String {
-    std::env::var("ZERON_EDGE_WS").unwrap_or_else(|_| "ws://127.0.0.1:27640".into())
+    std::env::var("PITON_EDGE_WS").unwrap_or_else(|_| "ws://127.0.0.1:27640".into())
 }
 
 fn http_base() -> String {
@@ -150,10 +150,10 @@ impl Peer {
         let policy = RelayPolicy { confirm_queue: host };
         let relay = RelayHandle::spawn(name, sink.clone(), policy);
         let http = Arc::new(Http { chat: chat.into(), device: name.into() });
-        let url = Arc::new(zeron_sync::StaticUrl(format!(
-            "{}/chat2/{chat}/ws?device={name}&token={TOKEN}",
+        let url = Arc::new(zeron_sync::StaticUrl::with_bearer(format!(
+            "{}/chat2/{chat}/ws?device={name}",
             ws_base()
-        )));
+        ), TOKEN));
         let client = ChatClient::connect_via_relay(
             url,
             sink.clone(),
@@ -173,8 +173,8 @@ impl Peer {
     async fn old(chat: &str, name: &str) -> Self {
         let sink = Arc::new(Sink { doc: LoroDoc::new(), cursor: AtomicU64::new(0) });
         let http = Arc::new(Http { chat: chat.into(), device: name.into() });
-        let client = ChatClient::connect(
-            &format!("{}/chat2/{chat}/ws?device={name}&token={TOKEN}", ws_base()),
+        let client = ChatClient::connect_via(
+            Arc::new(zeron_sync::StaticUrl::with_bearer(format!("{}/chat2/{chat}/ws?device={name}", ws_base()), TOKEN)),
             sink.clone(),
             http,
             name,

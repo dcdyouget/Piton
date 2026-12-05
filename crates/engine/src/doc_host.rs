@@ -158,29 +158,71 @@ struct EdgeRoomUrl {
 
 impl zeron_sync::UrlProvider for EdgeRoomUrl {
     fn url(&self) -> futures::future::BoxFuture<'static, Result<String, zeron_sync::SyncError>> {
-        let token = self.token.clone();
         let base = self.base.clone();
         let device = self.device_id.clone();
         let host = self.host_device.clone();
         Box::pin(async move {
-            let token = token.token().await.map_err(zeron_sync::SyncError::from)?;
-            let mut url = format!("{base}?token={token}");
+            let mut url = reqwest::Url::parse(&base)
+                .map_err(|_| zeron_sync::SyncError::Protocol("invalid room endpoint".into()))?;
             if !device.is_empty() {
-                url.push_str(&format!("&device={device}"));
+                url.query_pairs_mut().append_pair("device", &device);
             }
             if let Some(host) = host {
-                let mut parsed = reqwest::Url::parse(&url)
-                    .map_err(|e| zeron_sync::SyncError::Protocol(e.to_string()))?;
-                parsed.query_pairs_mut().append_pair("hostDevice", &host);
-                url = parsed.into();
+                url.query_pairs_mut().append_pair("hostDevice", &host);
             }
-            Ok(url)
+            Ok(url.into())
+        })
+    }
+
+    fn request(&self) -> futures::future::BoxFuture<'static, Result<zeron_sync::dial::WsRequest, zeron_sync::SyncError>> {
+        let url = self.url();
+        let token = self.token.clone();
+        Box::pin(async move {
+            let token = token.token().await.map_err(zeron_sync::SyncError::from)?;
+            zeron_sync::dial::bearer_request(&url.await?, &token)
         })
     }
 }
 
 mod relay;
 pub use relay::relay_layer_enabled;
+
+#[cfg(test)]
+mod websocket_auth_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn room_bearer_header_reaches_real_server_without_secret_url() {
+        use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            for _ in 0..2 {
+                let (socket, _) = listener.accept().await.unwrap();
+                let ws = tokio_tungstenite::accept_hdr_async(socket, |request: &Request, response: Response| {
+                    assert_eq!(request.headers()["authorization"], "Bearer isolated-room-secret");
+                    let uri = request.uri().to_string();
+                    assert!(!uri.contains("secret"));
+                    assert!(!uri.contains("token="));
+                    assert!(uri.contains("device=local"));
+                    Ok(response)
+                }).await.unwrap();
+                drop(ws);
+            }
+        });
+        let edge = EdgeConfig::with_static_token(format!("http://{address}"), "isolated-room-secret")
+            .with_device("local");
+        for path in ["/registry/org/ws", "/chat2/chat/ws"] {
+            let provider = edge.room_url_with_host(path, Some("peer".into()));
+            assert!(!provider.url().await.unwrap().contains("secret"));
+            let request = provider.request().await.unwrap();
+            assert!(!format!("{request:?}").contains("isolated-room-secret"));
+            let socket = zeron_sync::dial::connect_ws(request).await.unwrap();
+            drop(socket);
+        }
+        server.await.unwrap();
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct DocHostConfig {
@@ -1220,6 +1262,13 @@ impl DocHost {
 
     pub fn hold_work(&self) {
         self.inner.quiesced.store(true, Ordering::SeqCst);
+    }
+
+    pub(crate) fn hold_work_until_shutdown(&self) {
+        // Supersede a sleep lease: a committed profile transition must never
+        // resume old-profile work even if shutdown takes longer than expected.
+        self.inner.quiesce_generation.fetch_add(1, Ordering::SeqCst);
+        self.hold_work();
     }
 
     pub fn lift_quiesce(&self) {
@@ -6773,7 +6822,7 @@ mod source_context_tests {
         let repo = dir.path().join("repo");
         std::fs::create_dir(&repo).unwrap();
         git(&repo, &["init", "-b", "feature/captured"]);
-        git(&repo, &["config", "user.name", "Zeron Test"]);
+        git(&repo, &["config", "user.name", "Piton Test"]);
         git(&repo, &["config", "user.email", "zeron@example.com"]);
         std::fs::write(repo.join("README.md"), "capture\n").unwrap();
         git(&repo, &["add", "README.md"]);

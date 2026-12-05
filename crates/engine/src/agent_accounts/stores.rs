@@ -104,7 +104,7 @@ pub(super) fn unsupported_login(harness: HarnessId, provider: &str) -> EngineErr
                 .to_string()
         }
         _ => format!(
-            "zeron can't add a {provider} login for {} — sign in with `{}` itself.",
+            "piton can't add a {provider} login for {} — sign in with `{}` itself.",
             cli_name(harness),
             cli_name(harness)
         ),
@@ -529,7 +529,7 @@ pub(super) fn merge_json_entry_with(
         return Ok(());
     }
     Err(EngineError::Other(format!(
-        "{} kept changing while zeron was switching — try again in a moment.",
+        "{} kept changing while piton was switching — try again in a moment.",
         file.display()
     )))
 }
@@ -705,7 +705,7 @@ impl AgentAccounts {
         let file = self.keyed_file(harness);
         match harness {
             HarnessId::Pi => StoreLock::Dir(lock_path(&file)),
-            _ => StoreLock::File(file.with_file_name("auth.json.zeron-lock")),
+            _ => StoreLock::File(file.with_file_name("auth.json.piton-lock")),
         }
     }
 
@@ -895,7 +895,7 @@ impl AgentAccounts {
             .get(format!("{base}/user"))
             .header("Authorization", format!("token {github_token}"))
             .header("Accept", "application/vnd.github+json")
-            .header("User-Agent", "zeron")
+            .header("User-Agent", "piton")
             .send()
             .await
             .ok()
@@ -1143,7 +1143,7 @@ impl AgentAccounts {
                 ("XDG_DATA_HOME".into(), data.clone().into()),
                 ("XDG_CONFIG_HOME".into(), config.into()),
                 ("XDG_CACHE_HOME".into(), cache.into()),
-                ("ZERON_LOGIN_URL_FILE".into(), url_file.clone().into()),
+                ("PITON_LOGIN_URL_FILE".into(), url_file.clone().into()),
             ],
             url_filter: Some(devin_login_url),
         };

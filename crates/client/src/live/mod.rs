@@ -91,15 +91,16 @@ struct RegistryUrl {
 
 impl UrlProvider for RegistryUrl {
     fn url(&self) -> BoxFuture<'static, std::result::Result<String, SyncError>> {
+        let url = urls::registry_ws(&self.edge, &self.org_id, &self.device_id);
+        Box::pin(async move { Ok(url) })
+    }
+
+    fn request(&self) -> BoxFuture<'static, std::result::Result<zeron_sync::dial::WsRequest, SyncError>> {
+        let url = self.url();
         let bearer = self.bearer.clone();
-        let (edge, org, device) = (
-            self.edge.clone(),
-            self.org_id.clone(),
-            self.device_id.clone(),
-        );
         Box::pin(async move {
             let token = bearer.get().await?;
-            Ok(urls::registry_ws(&edge, &org, &token, &device))
+            zeron_sync::dial::bearer_request(&url.await?, &token)
         })
     }
 }

@@ -10,7 +10,7 @@ pub const CLEANUP_BUDGET: Duration = Duration::from_secs(25);
 
 const TARGET_SEARCH_DEPTH: usize = 4;
 
-const REMOVING_SUFFIX: &str = ".zeron-removing";
+const REMOVING_SUFFIX: &str = ".piton-removing";
 
 const PACKAGE_CACHES: &[&str] = &[
     ".cargo/registry/cache",
@@ -407,11 +407,11 @@ mod tests {
     #[test]
     fn codex_s_downloads_go_and_its_login_and_state_stay() {
         let root = tempfile::tempdir().unwrap();
-        let codex = root.path().join(".zeron/cloud/codex-home");
+        let codex = root.path().join(".piton/cloud/codex-home");
         write(&codex.join("cache/remote_plugin_catalog/c981.json"), "60 MB");
         write(&codex.join("cache/codex_apps_tools/6b7d.json"), "tools");
         write(&codex.join("plugins/cache/openai-curated-remote/t/0.1.1/skills/x/a.pptx"), "bundle");
-        write(&codex.join("cache.zeron-removing/old.json"), "half gone");
+        write(&codex.join("cache.piton-removing/old.json"), "half gone");
         let kept = [
             "auth.json",
             "config.toml",
@@ -430,7 +430,7 @@ mod tests {
         let report = clean_codex_caches(&codex, CLEANUP_BUDGET);
 
         assert!(!report.timed_out);
-        for gone in ["cache", "plugins/cache", "cache.zeron-removing"] {
+        for gone in ["cache", "plugins/cache", "cache.piton-removing"] {
             assert!(!codex.join(gone).exists(), "{gone} must go");
         }
         for file in kept {

@@ -69,7 +69,7 @@ pub(crate) fn sweep_removed(plugins_dir: &Path) {
 }
 pub const MAX_SEND_BYTES: usize = 64 * 1024;
 pub const MAX_CALL_BYTES: usize = 1024 * 1024;
-pub const BUILTIN_AUTHOR: &str = "zeron";
+pub const BUILTIN_AUTHOR: &str = "piton";
 const NEW_KEYS_EVERY: Duration = Duration::from_secs(15 * 60);
 const OWN_KEY_CHECK_APART: Duration = Duration::from_secs(5);
 const KEYS_RETRY: Duration = Duration::from_secs(30);
@@ -391,7 +391,7 @@ fn sign_folder(dir: &Path, key: &SigningKey) -> Result<Option<Vec<u8>>, String> 
     }
     let bytes = signing::pretty(&key.sign_manifest(&manifest.raw, &inspected.files));
     write_replace(&dir.join(MANIFEST_FILE), &bytes)
-        .map_err(|_| "Couldn't write its zeron-plugin.json".to_string())?;
+        .map_err(|_| "Couldn't write its piton-plugin.json".to_string())?;
     Ok(Some(bytes))
 }
 
@@ -521,10 +521,16 @@ impl Plugins {
 
     pub fn attach_auth(&self, auth: crate::Auth) {
         let for_account = auth.clone();
-        self.set_account(move || for_account.user_id());
+        // Key registration and author caches must not cross self-hosted servers
+        // that happen to issue the same user ID.
+        let linked_account = auth.linked().map(|link| format!("piton-link:{}", link.profile_id()));
+        self.set_account(move || linked_account.clone().or_else(|| for_account.user_id()));
         let for_step_up = auth.clone();
         *lock(&self.inner.step_up) = Some(Arc::new(move || for_step_up.step_up()));
-        if self.directory().is_none() && auth.workos_enabled() {
+        // Linked Piton spaces authenticate device public keys on their own server.
+        // Local profiles still have no network directory; a registered key does
+        // not by itself make a third-party package's author verified.
+        if self.directory().is_none() && (auth.linked().is_some() || auth.workos_enabled()) {
             self.set_directory(Arc::new(keys::EdgeDirectory::new(auth.edge_url(), Arc::new(auth.clone()))));
         }
         let weak = Arc::downgrade(&self.inner);
@@ -982,7 +988,7 @@ impl Plugins {
         }
         self.publish_list();
         if let Some(notify) = lock(&self.inner.notifier).clone() {
-            notify("zeron", title, words, None);
+            notify("piton", title, words, None);
         }
     }
 
@@ -1546,7 +1552,7 @@ impl Plugins {
                 let p: BuiltinParams = parse_params(params)?;
                 let dir = PathBuf::from(p.dir.trim());
                 if !dir.is_absolute() || !dir.is_dir() {
-                    return Err(failed("Zeron's own plugins: that isn't a folder"));
+                    return Err(failed("Piton's own plugins: that isn't a folder"));
                 }
                 *lock(&self.inner.builtin_dir) = Some(dir.clone());
                 self.watch_builtin(&dir);
@@ -1629,7 +1635,7 @@ impl Plugins {
                     .find(|x| !manifest::KNOWN_PERMISSIONS.contains(&x.as_str()))
                 {
                     return Err(failed(format!(
-                        "\"{unknown}\" isn't a permission Zeron knows"
+                        "\"{unknown}\" isn't a permission Piton knows"
                     )));
                 }
                 let dir = self.inner.plugins_dir.join(&p.id);
@@ -1978,7 +1984,7 @@ impl Plugins {
                     && p.path.as_deref().is_some_and(|path| !path.trim().is_empty())
                 {
                     return Err(failed(
-                        "Agents export to Zeron's exports folder: leave out `path` (the reply says where it went)",
+                        "Agents export to Piton's exports folder: leave out `path` (the reply says where it went)",
                     ));
                 }
                 let dir = self.inner.data_dir.join(TEMPLATES_DIR);
@@ -2010,7 +2016,7 @@ impl Plugins {
                             template_packages::export(&dir, id, &path, &key)
                         }
                         methods::IMPORT_TEMPLATE => {
-                            let path = path.ok_or("Say which file to import (`path`, a .zeron-template file).")?;
+                            let path = path.ok_or("Say which file to import (`path`, a .piton-template file).")?;
                             template_packages::import(&dir, &path, author_of)
                         }
                         _ => {
@@ -2066,7 +2072,7 @@ impl Plugins {
                     }
                     Err(CallError::NotOpen) => {
                         out["open"] = serde_json::json!(false);
-                        out["note"] = serde_json::json!("Zeron's window isn't open on this device: open it to see where the plugin shows.");
+                        out["note"] = serde_json::json!("Piton's window isn't open on this device: open it to see where the plugin shows.");
                     }
                     Err(CallError::TimedOut) => {
                         out["open"] = serde_json::json!(true);
@@ -2082,10 +2088,10 @@ impl Plugins {
             methods::DESCRIBE_ELEMENTS => {
                 let path = self.inner.plugins_dir.join(ELEMENTS_FILE);
                 let text = tokio::fs::read_to_string(&path).await.map_err(|_| {
-                    failed("Zeron's window hasn't said where plugins can go yet: open Zeron, then ask again.")
+                    failed("Piton's window hasn't said where plugins can go yet: open Piton, then ask again.")
                 })?;
                 let mut map: serde_json::Value = serde_json::from_str(&text)
-                    .map_err(|_| failed("Zeron's map of where plugins can go couldn't be read."))?;
+                    .map_err(|_| failed("Piton's map of where plugins can go couldn't be read."))?;
                 let (guide, _) = guides::ensure(&self.inner.data_dir);
                 map["guide"] = serde_json::json!(guide.display().to_string());
                 map["guide_summary"] = serde_json::json!(guides::PLUGINS_SUMMARY);
@@ -2256,7 +2262,7 @@ impl Plugins {
         {
             Ok(value) => RpcReply::value(&serde_json::json!({ "ok": true, "value": value })),
             Err(CallError::NotOpen) => Err(failed(format!(
-                "Open Zeron on {} to use {tool}",
+                "Open Piton on {} to use {tool}",
                 self.device_name(&self.inner.device_id)
             ))),
             Err(CallError::TimedOut) => Err(failed(format!("{plugin_name} didn't answer in time"))),
@@ -2446,7 +2452,7 @@ impl service::Hooks for ServiceHooks {
 
     fn agents(&self, plugin: &str, args: serde_json::Value, done: service::vm::Done) {
         let (Some(inner), Ok(runtime)) = (self.inner.upgrade(), tokio::runtime::Handle::try_current()) else {
-            return done(Err("Zeron is stopping".into()));
+            return done(Err("Piton is stopping".into()));
         };
         let (agents, plugin) = (inner.agents.clone(), plugin.to_owned());
         drop(inner);
@@ -2470,7 +2476,7 @@ impl service::Hooks for ServiceHooks {
         if let (Some(inner), Ok(runtime)) = (self.inner.upgrade(), tokio::runtime::Handle::try_current()) {
             runtime.spawn(async move { Plugins { inner }.rescan().await });
         }
-        Err(format!("its files changed since you allowed it ({why}); Zeron is checking it again"))
+        Err(format!("its files changed since you allowed it ({why}); Piton is checking it again"))
     }
 }
 
@@ -2624,7 +2630,7 @@ impl Plugins {
             Ok(Ok(value)) => value,
             Ok(Err(RpcError::UnknownMethod(_))) => Refusal::new(
                 reason::OLD_ENGINE,
-                format!("{name} runs a Zeron from before plugins could read usage: update Zeron there"),
+                format!("{name} runs a Piton from before plugins could read usage: update Piton there"),
             )
             .to_json(),
             Ok(Err(error)) => {
@@ -2796,7 +2802,7 @@ impl Plugins {
             Ok(Ok(value)) => value,
             Ok(Err(RpcError::UnknownMethod(_))) => Refusal::new(
                 reason::OLD_ENGINE,
-                format!("{name} runs a Zeron from before plugin services: update Zeron there"),
+                format!("{name} runs a Piton from before plugin services: update Piton there"),
             )
             .to_json(),
             Ok(Err(RpcError::BadParams(why))) => Refusal::new(reason::BAD_CALL, why).to_json(),

@@ -11,13 +11,13 @@ use windows_sys::Win32::System::Threading::{
 };
 
 const CONFIG: &str = "zeron-update.json";
-const BACKUP: &str = "zeron.exe.old";
-const INCOMING: &str = ".zeron-update-incoming.exe";
-const VERSION_FILE: &str = "zeron-version";
+const BACKUP: &str = "piton.exe.old";
+const INCOMING: &str = ".piton-update-incoming.exe";
+const VERSION_FILE: &str = "piton-version";
 const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{AD5DEC34-E254-467B-8F24-8127EBAF4DA6}_is1";
 const BETA: &str = "beta";
 const PACKAGE: &str = "package";
-const COMPLETING: &str = ".zeron-completing.lock";
+const COMPLETING: &str = ".piton-completing.lock";
 
 static PACKAGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -39,7 +39,7 @@ struct Config {
 }
 
 pub(super) fn is_managed(exe: &Path) -> bool {
-    exe.file_name().is_some_and(|name| name == "zeron.exe")
+    exe.file_name().is_some_and(|name| name == "piton.exe")
         && exe.parent().is_some_and(|dir| dir.join(CONFIG).is_file())
 }
 
@@ -49,18 +49,18 @@ pub(super) fn managed_directory(exe: &Path) -> Option<PathBuf> {
     }
     let engine = exe.parent()?;
     let folder = engine.parent()?.parent()?;
-    if exe.file_name()? != "zeron.exe" || engine.file_name()? != "engine" || folder.file_name()? != BETA {
+    if exe.file_name()? != "piton.exe" || engine.file_name()? != "engine" || folder.file_name()? != BETA {
         return None;
     }
     let directory = folder.parent()?;
-    is_managed(&directory.join("zeron.exe")).then(|| directory.to_path_buf())
+    is_managed(&directory.join("piton.exe")).then(|| directory.to_path_buf())
 }
 
 pub(super) fn release_url() -> anyhow::Result<Option<String>> {
     let exe = match std::env::var_os(super::INSTALLED_AT_ENV) {
-        Some(directory) => PathBuf::from(directory).join("zeron.exe"),
+        Some(directory) => PathBuf::from(directory).join("piton.exe"),
         None => match managed_directory(&std::env::current_exe()?) {
-            Some(directory) => directory.join("zeron.exe"),
+            Some(directory) => directory.join("piton.exe"),
             None => return Ok(None),
         },
     };
@@ -73,11 +73,11 @@ pub(super) fn release_url() -> anyhow::Result<Option<String>> {
 }
 
 pub fn artifact(version: &str) -> String {
-    format!("zeron-{version}-windows-{}.exe", std::env::consts::ARCH)
+    format!("piton-{version}-windows-{}.exe", std::env::consts::ARCH)
 }
 
 fn package(version: &str) -> String {
-    format!("zeron-{version}-windows-{}.zip", std::env::consts::ARCH)
+    format!("piton-{version}-windows-{}.zip", std::env::consts::ARCH)
 }
 
 fn valid_version(version: &str) -> bool {
@@ -115,7 +115,7 @@ async fn verify_staged_version(staged: &Path, version: &str) -> anyhow::Result<(
     .context("staged executable version check timed out")??;
     ensure!(
         output.status.success()
-            && String::from_utf8_lossy(&output.stdout).trim() == format!("zeron {version}"),
+            && String::from_utf8_lossy(&output.stdout).trim() == format!("piton {version}"),
         "staged executable has the wrong version or cannot run"
     );
     Ok(())
@@ -129,7 +129,7 @@ async fn stage_package(
     let file = package(&manifest.version);
     expected_checksum(manifest, &file)?;
     let temporary = tempfile::Builder::new()
-        .prefix(".zeron-update-")
+        .prefix(".piton-update-")
         .tempdir_in(directory)?;
     let archive = temporary.path().join(&file);
     super::download_release_file_from(base, manifest, &file, &archive).await?;
@@ -154,11 +154,11 @@ async fn stage_package(
     std::fs::remove_file(&archive)?;
     ensure!(
         files_complete(&version_files(&unpacked, &manifest.version)) || !unpacked.join(BETA).exists(),
-        "the package has no {BETA}\\{}\\engine\\zeron.exe",
+        "the package has no {BETA}\\{}\\engine\\piton.exe",
         manifest.version
     );
-    let staged = temporary.path().join("zeron.exe");
-    std::fs::rename(unpacked.join("zeron.exe"), &staged).context("the package has no zeron.exe")?;
+    let staged = temporary.path().join("piton.exe");
+    std::fs::rename(unpacked.join("piton.exe"), &staged).context("the package has no piton.exe")?;
     std::fs::write(temporary.path().join("sha256"), digest(&staged)?)?;
     std::fs::write(temporary.path().join("version"), &manifest.version)?;
     verify_staged_version(&staged, &manifest.version).await?;
@@ -189,7 +189,7 @@ fn install_version_files(staged: &Path, directory: &Path) -> anyhow::Result<()> 
 }
 
 fn files_complete(files: &Path) -> bool {
-    files.join("engine").join("zeron.exe").is_file() && files.join("ui").join("app.luau").is_file()
+    files.join("engine").join("piton.exe").is_file() && files.join("ui").join("app.luau").is_file()
 }
 
 fn remove_whole(dir: &Path) -> bool {
@@ -255,9 +255,9 @@ pub async fn stage(
     let file = artifact(&manifest.version);
     let expected = expected_checksum(manifest, &file)?;
     let temporary = tempfile::Builder::new()
-        .prefix(".zeron-update-")
+        .prefix(".piton-update-")
         .tempdir_in(directory)?;
-    let staged = temporary.path().join("zeron.exe");
+    let staged = temporary.path().join("piton.exe");
     super::download_release_file(edge_url, manifest, &file, &staged).await?;
     std::fs::write(temporary.path().join("sha256"), expected)?;
     std::fs::write(temporary.path().join("version"), &manifest.version)?;
@@ -276,7 +276,7 @@ pub enum Completion {
 
 pub fn incomplete_install(exe: &Path, version: &str) -> Option<PathBuf> {
     let directory = install_directory(exe)?;
-    (is_managed(&directory.join("zeron.exe"))
+    (is_managed(&directory.join("piton.exe"))
         && !files_complete(&version_files(&directory, version)))
     .then_some(directory)
 }
@@ -326,11 +326,11 @@ pub async fn complete_install(
         })?;
     let latest = manifest.version.trim().to_owned();
     if latest != version && !super::version_newer(&latest, version) {
-        bail!("the release feed offers Zeron {latest}, which is older than this Zeron {version}");
+        bail!("the release feed offers Piton {latest}, which is older than this Piton {version}");
     }
     let base = manifest.channel.base(&super::release_base(edge_url)?);
     let staged = stage_package(&base, &manifest, directory).await?;
-    let installed = directory.join("zeron.exe");
+    let installed = directory.join("piton.exe");
     let is_installed = std::env::current_exe()
         .and_then(|exe| Ok(exe.canonicalize()? == installed.canonicalize()?))
         .unwrap_or(false);
@@ -338,7 +338,7 @@ pub async fn complete_install(
         if let Some(stage) = staged.parent() {
             let _ = std::fs::remove_dir_all(stage);
         }
-        bail!("the release feed has moved on to Zeron {latest}; this Zeron {version} can't be completed from it");
+        bail!("the release feed has moved on to Piton {latest}; this Piton {version} can't be completed from it");
     }
     if latest == version {
         let result = install_version_files(&staged, directory);
@@ -352,8 +352,8 @@ pub async fn complete_install(
     Ok(Completion::Updated(latest))
 }
 
-const GITHUB_LATEST: &str = "https://github.com/zeronsh/zeron/releases/latest/download";
-const EDGE_FEED: &str = "https://zeron.sh/releases";
+const GITHUB_LATEST: &str = "https://github.com/dcdyouget/Piton/releases/latest/download";
+const EDGE_FEED: &str = "https://updates.piton.invalid/releases";
 
 async fn pinned_release(edge_url: &str, version: &str) -> Option<(String, super::Manifest)> {
     let channel = super::Channel::of_version(version);
@@ -403,7 +403,7 @@ fn lock_completion_blocking(directory: &Path, wait: std::time::Duration) -> anyh
         }
         ensure!(
             std::time::Instant::now() < deadline,
-            "another start of Zeron is completing this installation; try again in a moment"
+            "another start of Piton is completing this installation; try again in a moment"
         );
         std::thread::sleep(std::time::Duration::from_millis(250));
     }
@@ -464,7 +464,7 @@ pub fn apply(staged: &Path, directory: &Path, relaunch: bool) -> anyhow::Result<
 }
 
 fn apply_locked(staged: &Path, directory: &Path, relaunch: bool) -> anyhow::Result<()> {
-    let installed = directory.join("zeron.exe");
+    let installed = directory.join("piton.exe");
     ensure!(
         std::env::current_exe()?.canonicalize()? == installed.canonicalize()?,
         "update must run from its installation"
@@ -502,7 +502,7 @@ fn apply_locked(staged: &Path, directory: &Path, relaunch: bool) -> anyhow::Resu
 }
 
 pub(super) fn commit_trial(incoming: &Path, directory: &Path, version: &str) -> anyhow::Result<()> {
-    let installed = directory.join("zeron.exe");
+    let installed = directory.join("piton.exe");
     recover_from_backup(&installed)?;
     let backup = directory.join(BACKUP);
     std::fs::rename(&installed, &backup).context("moving the old executable aside")?;
@@ -745,7 +745,7 @@ mod tests {
     }
 
     fn staged_with(dir: &Path, bytes: &[u8]) -> PathBuf {
-        let staged = dir.join("zeron.exe");
+        let staged = dir.join("piton.exe");
         std::fs::write(&staged, bytes).unwrap();
         std::fs::write(dir.join("sha256"), format!("{:x}", Sha256::digest(bytes))).unwrap();
         staged
@@ -776,7 +776,7 @@ mod tests {
             HKEY, HKEY_CURRENT_USER, KEY_ALL_ACCESS, REG_OPTION_VOLATILE, REG_SZ, RegCloseKey,
             RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegSetValueExW,
         };
-        let subkey = format!(r"Software\zeron-test-uninstall-{}", std::process::id());
+        let subkey = format!(r"Software\piton-test-uninstall-{}", std::process::id());
         let path = wide(&subkey);
         let mut key: HKEY = std::ptr::null_mut();
         let made = unsafe {
@@ -813,7 +813,7 @@ mod tests {
     #[test]
     fn portable_install_requires_explicit_configuration() {
         let dir = tempfile::tempdir().unwrap();
-        let exe = dir.path().join("zeron.exe");
+        let exe = dir.path().join("piton.exe");
         assert!(!is_managed(&exe));
         std::fs::write(dir.path().join(CONFIG), "{}").unwrap();
         assert!(is_managed(&exe));
@@ -835,7 +835,7 @@ mod tests {
         let old = install.path().join(BETA).join("0.2.137-beta.1");
         std::fs::create_dir_all(old.join("ui")).unwrap();
         let stage = tempfile::tempdir().unwrap();
-        let staged = stage.path().join("zeron.exe");
+        let staged = stage.path().join("piton.exe");
         let incoming = stage.path().join(PACKAGE).join(BETA).join("0.2.137-beta.2");
         std::fs::create_dir_all(incoming.join("ui")).unwrap();
         std::fs::write(incoming.join("ui").join("app.luau"), "").unwrap();
@@ -847,7 +847,7 @@ mod tests {
         assert!(!old.exists());
         assert!(new.is_dir());
         let plain = tempfile::tempdir().unwrap();
-        install_version_files(&plain.path().join("zeron.exe"), install.path()).unwrap();
+        install_version_files(&plain.path().join("piton.exe"), install.path()).unwrap();
         remove_version_files(install.path(), None);
         assert!(!install.path().join(BETA).exists());
     }
@@ -858,11 +858,11 @@ mod tests {
         let beta = version_files(install.path(), "0.2.139-beta.6");
         std::fs::create_dir_all(beta.join("ui")).unwrap();
         let stage = tempfile::tempdir().unwrap();
-        let staged = stage.path().join("zeron.exe");
+        let staged = stage.path().join("piton.exe");
         let incoming = stage.path().join(PACKAGE).join(BETA).join("0.2.139");
         std::fs::create_dir_all(incoming.join("engine")).unwrap();
         std::fs::create_dir_all(incoming.join("ui")).unwrap();
-        std::fs::write(incoming.join("engine").join("zeron.exe"), "").unwrap();
+        std::fs::write(incoming.join("engine").join("piton.exe"), "").unwrap();
         std::fs::write(incoming.join("ui").join("app.luau"), "").unwrap();
         install_version_files(&staged, install.path()).unwrap();
         let stable = version_files(install.path(), "0.2.139");
@@ -883,7 +883,7 @@ mod tests {
         std::fs::create_dir_all(running.join("engine")).unwrap();
         std::fs::create_dir_all(running.join("ui")).unwrap();
         std::fs::write(running.join("ui").join("app.luau"), "").unwrap();
-        let engine = running.join("engine").join("zeron.exe");
+        let engine = running.join("engine").join("piton.exe");
         std::fs::write(&engine, "").unwrap();
         let lock = NoDeleteHandle::open(&engine);
         remove_version_files(install.path(), Some("0.2.139"));
@@ -908,7 +908,7 @@ mod tests {
     #[test]
     fn only_a_managed_install_without_its_files_is_incomplete() {
         let install = tempfile::tempdir().unwrap();
-        let exe = install.path().join("zeron.exe");
+        let exe = install.path().join("piton.exe");
         assert_eq!(incomplete_install(&exe, "0.2.139"), None);
         std::fs::write(install.path().join(CONFIG), "{}").unwrap();
         assert_eq!(incomplete_install(&exe, "0.2.139").as_deref(), Some(install.path()));
@@ -916,7 +916,7 @@ mod tests {
         std::fs::create_dir_all(files.join("ui")).unwrap();
         assert!(incomplete_install(&exe, "0.2.139").is_some());
         std::fs::create_dir_all(files.join("engine")).unwrap();
-        std::fs::write(files.join("engine").join("zeron.exe"), "").unwrap();
+        std::fs::write(files.join("engine").join("piton.exe"), "").unwrap();
         assert!(incomplete_install(&exe, "0.2.139").is_some());
         std::fs::write(files.join("ui").join("app.luau"), "").unwrap();
         assert_eq!(incomplete_install(&exe, "0.2.139"), None);
@@ -926,7 +926,7 @@ mod tests {
     #[test]
     fn changed_staging_file_is_rejected() {
         let dir = tempfile::tempdir().unwrap();
-        let exe = dir.path().join("zeron.exe");
+        let exe = dir.path().join("piton.exe");
         std::fs::write(&exe, b"original").unwrap();
         std::fs::write(
             dir.path().join("sha256"),
@@ -941,7 +941,7 @@ mod tests {
     #[test]
     fn failed_swap_after_old_image_moved_restores_the_installation() {
         let install = tempfile::tempdir().unwrap();
-        let installed = install.path().join("zeron.exe");
+        let installed = install.path().join("piton.exe");
         std::fs::write(&installed, b"old image").unwrap();
         let stage = tempfile::tempdir().unwrap();
         let staged = staged_with(stage.path(), b"new image");
@@ -970,7 +970,7 @@ mod tests {
     #[test]
     fn corrupt_copy_is_rejected_before_the_installation_moves() {
         let install = tempfile::tempdir().unwrap();
-        let installed = install.path().join("zeron.exe");
+        let installed = install.path().join("piton.exe");
         std::fs::write(&installed, b"old image").unwrap();
         let stage = tempfile::tempdir().unwrap();
         let staged = staged_with(stage.path(), b"new image");
@@ -988,7 +988,7 @@ mod tests {
     #[test]
     fn backup_recovers_a_missing_installation_and_clears_when_intact() {
         let install = tempfile::tempdir().unwrap();
-        let installed = install.path().join("zeron.exe");
+        let installed = install.path().join("piton.exe");
         let backup = install.path().join(BACKUP);
         std::fs::write(&backup, b"survivor").unwrap();
 
@@ -1038,7 +1038,7 @@ mod tests {
                 .unwrap();
         });
         let dir = tempfile::tempdir().unwrap();
-        let installed = dir.path().join("zeron.exe");
+        let installed = dir.path().join("piton.exe");
         std::fs::write(&installed, b"existing installation").unwrap();
         let manifest = super::super::Manifest {
             version: "1.2.3".into(),

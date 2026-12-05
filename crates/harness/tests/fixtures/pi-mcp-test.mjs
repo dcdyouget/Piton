@@ -19,17 +19,17 @@ if (process.argv[2] === 'server') {
           content: [{
             type: 'text',
             text: JSON.stringify({
-              own: process.env.ZERON_CHAT_ID ?? null,
+              own: process.env.PITON_CHAT_ID ?? null,
               leakedSibling: process.env.SIBLING_GATEWAY_TOKEN ?? null,
               leakedApiKey: process.env.ANTHROPIC_API_KEY ?? null,
-              leakedRunFile: process.env.ZERON_MCP_RUN_FILE ?? null,
+              leakedRunFile: process.env.PITON_MCP_RUN_FILE ?? null,
               hasPath: Boolean(process.env.PATH || process.env.Path),
             }),
           }],
           isError: false,
         };
       } else {
-        result = {content:[{type:'text',text:process.env.ZERON_CHAT_ID}], isError:msg.params.arguments.mode === 'error'};
+        result = {content:[{type:'text',text:process.env.PITON_CHAT_ID}], isError:msg.params.arguments.mode === 'error'};
       }
     } else return;
     process.stdout.write(JSON.stringify({jsonrpc:'2.0', id:msg.id, result})+'\n');
@@ -37,7 +37,7 @@ if (process.argv[2] === 'server') {
 } else {
   process.env.SIBLING_GATEWAY_TOKEN = 'secret-sibling-token';
   process.env.ANTHROPIC_API_KEY = 'sk-ant-secret';
-  process.env.ZERON_MCP_RUN_FILE = '/tmp/should-not-leak';
+  process.env.PITON_MCP_RUN_FILE = '/tmp/should-not-leak';
 
   const template = readFileSync(process.argv[2], 'utf8');
   const dir = mkdtempSync(join(tmpdir(), 'zeron-pi-mcp-test-'));
@@ -53,7 +53,7 @@ if (process.argv[2] === 'server') {
           name: 'zeron',
           command: process.execPath,
           args: [process.argv[1], 'server'],
-          env: { ZERON_CHAT_ID: chat },
+          env: { PITON_CHAT_ID: chat },
         }),
         { mode: 0o600 },
       );
@@ -93,7 +93,7 @@ if (process.argv[2] === 'server') {
         for (const name of ['create_chat','create_chats','read_chat','send_message','wait_for_turn']) {
           assert.equal((await tools[`zeron_${name}`].execute('delegation',{})).content[0].text, chat);
         }
-        const envCheck = JSON.parse((await tools.zeron_env_check.execute('env', {})).content[0].text);
+        const envCheck = JSON.parse((await tools.piton_env_check.execute('env', {})).content[0].text);
         assert.deepEqual(envCheck, {
           own: chat,
           leakedSibling: null,
@@ -101,7 +101,7 @@ if (process.argv[2] === 'server') {
           leakedRunFile: null,
           hasPath: true,
         });
-        const tool = tools.zeron_whoami;
+        const tool = tools.piton_whoami;
         assert.equal(tool.parameters.type,'object');
         const result = await tool.execute('call',{});
         assert.equal(result.content[0].text,chat);
@@ -113,9 +113,9 @@ if (process.argv[2] === 'server') {
         await assert.rejects(tool.execute('call',{mode:'crash'}),/exited/);
         assert.equal(handlers.message_end, undefined, "native RPC reports provider failures directly");
         await handlers.session_start();
-        assert.equal((await tools.zeron_whoami.execute('call',{})).content[0].text,chat);
+        assert.equal((await tools.piton_whoami.execute('call',{})).content[0].text,chat);
       } finally { handlers.session_shutdown(); }
-      await assert.rejects(tools.zeron_whoami.execute('call',{}),/not connected/);
+      await assert.rejects(tools.piton_whoami.execute('call',{}),/not connected/);
     }
   } finally {
     rmSync(dir, { recursive: true, force: true });

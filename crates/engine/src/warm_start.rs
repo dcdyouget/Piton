@@ -22,9 +22,9 @@ fn lease(inner: &Inner, typed: bool) -> Duration {
             .map(Duration::from_millis)
     };
     if typed {
-        ms("ZERON_WARM_TYPED_MS").unwrap_or(super::AGENT_IDLE_STOP)
+        ms("PITON_WARM_TYPED_MS").unwrap_or(super::AGENT_IDLE_STOP)
     } else {
-        ms("ZERON_WARM_OPEN_MS").unwrap_or(OPEN_LEASE)
+        ms("PITON_WARM_OPEN_MS").unwrap_or(OPEN_LEASE)
     }
 }
 
@@ -116,7 +116,7 @@ impl SessionsEngine {
                 "a warm start needs the chat's id".into(),
             ));
         }
-        if std::env::var("ZERON_WARM_START").is_ok_and(|v| v == "0")
+        if std::env::var("PITON_WARM_START").is_ok_and(|v| v == "0")
             || self
                 .inner
                 .shutting_down
@@ -401,7 +401,7 @@ impl SessionsEngine {
             .scratch_root
             .get()
             .cloned()
-            .unwrap_or_else(|| crate::repos::home_dir().join(".zeron").join("scratch"))
+            .unwrap_or_else(|| crate::repos::home_dir().join(if cfg!(debug_assertions) { ".piton-staging" } else { ".piton" }).join("scratch"))
     }
 
     fn watch_lease(&self, chat_id: String, generation: u64) {

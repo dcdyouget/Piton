@@ -77,11 +77,10 @@ async fn main() {
     let args: Vec<String> = std::env::args().collect();
     let (base, chat, token, device) = (&args[1], &args[2], &args[3], &args[4]);
     let ws_url = format!(
-        "{}/chat2/{}/ws?device={}&token={}",
+        "{}/chat2/{}/ws?device={}",
         base.replace("https://", "wss://"),
         chat,
-        device,
-        token
+        device
     );
 
     let sink = Arc::new(DocSink {
@@ -95,7 +94,7 @@ async fn main() {
         token: token.clone(),
     });
 
-    let client = ChatClient::connect(&ws_url, sink.clone(), fetcher, device, 0)
+    let client = ChatClient::connect_via(Arc::new(zeron_sync::StaticUrl::with_bearer(ws_url, token.clone())), sink.clone(), fetcher, device, 0)
         .await
         .expect("connect");
 

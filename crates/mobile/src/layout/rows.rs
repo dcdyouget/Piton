@@ -43,7 +43,7 @@ pub struct TranscriptInput {
     pub workspace: Option<Arc<zeron_client::workspace::WorkspaceSnapshot>>,
 }
 
-pub const OPEN_CHAT_SCHEME: &str = "zeron-chat";
+pub const OPEN_CHAT_SCHEME: &str = "piton-chat";
 
 pub(crate) fn row_key(id: &str) -> u64 {
     let mut h: u64 = 0xcbf2_9ce4_8422_2325;

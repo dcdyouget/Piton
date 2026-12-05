@@ -566,25 +566,25 @@ async fn a_run_s_zeron_tools_come_from_the_engine_on_a_token_that_dies_with_it()
     {
         assert!(
             rig.ledger.mcp.lock().unwrap()[0].is_none(),
-            "CLI-first runs must not inject Zeron's 58-tool MCP server"
+            "CLI-first runs must not inject Piton's 58-tool MCP server"
         );
         let instructions = rig.ledger.instructions.lock().unwrap()[0]
             .clone()
             .expect("CLI-first runs carry compact CLI instructions");
-        assert!(instructions.contains("zeron tool list"), "{instructions}");
-        assert!(instructions.contains("zeron mcp"), "{instructions}");
+        assert!(instructions.contains("piton tool list"), "{instructions}");
+        assert!(instructions.contains("piton mcp"), "{instructions}");
 
         let run_file_path = rig.ledger.envs.lock().unwrap()[0]
             .get(zeron_proto::McpServer::RUN_FILE_ENV)
             .cloned()
-            .expect("ZERON_RUN_FILE stamped on run env");
+            .expect("PITON_RUN_FILE stamped on run env");
         let run_file: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&run_file_path).unwrap()).unwrap();
-        let url = run_file["url"].as_str().expect("url in ZERON_RUN_FILE").to_owned();
-        let token = run_file["token"].as_str().expect("token in ZERON_RUN_FILE").to_owned();
+        let url = run_file["url"].as_str().expect("url in PITON_RUN_FILE").to_owned();
+        let token = run_file["token"].as_str().expect("token in PITON_RUN_FILE").to_owned();
         let socket = run_file["socket"]
             .as_str()
-            .expect("socket in Unix ZERON_RUN_FILE")
+            .expect("socket in Unix PITON_RUN_FILE")
             .to_owned();
         assert!(url.starts_with("http://127.0.0.1:"), "{url}");
 
@@ -628,14 +628,14 @@ async fn a_run_s_zeron_tools_come_from_the_engine_on_a_token_that_dies_with_it()
         assert_eq!(refused, 1, "an ended run's token still worked");
         assert!(
             !std::path::Path::new(&run_file_path).exists(),
-            "ZERON_RUN_FILE must be removed when the run ends"
+            "PITON_RUN_FILE must be removed when the run ends"
         );
 
         rig.send("again").await;
         let next_file_path = rig.ledger.envs.lock().unwrap()[1]
             .get(zeron_proto::McpServer::RUN_FILE_ENV)
             .cloned()
-            .expect("next run gets ZERON_RUN_FILE");
+            .expect("next run gets PITON_RUN_FILE");
         let next_file: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&next_file_path).unwrap()).unwrap();
         let next_token = next_file["token"].as_str().unwrap().to_owned();

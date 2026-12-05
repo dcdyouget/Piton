@@ -111,8 +111,8 @@ fn run(
 #[tokio::test]
 #[ignore = "uses real model quota; select harness and inexpensive model explicitly"]
 async fn agent_process_survives_sends_and_cancel() {
-    let name = std::env::var("ZERON_TEST_HARNESS").expect("select harness");
-    let model = std::env::var("ZERON_TEST_MODEL").ok();
+    let name = std::env::var("PITON_TEST_HARNESS").expect("select harness");
+    let model = std::env::var("PITON_TEST_MODEL").ok();
     let harness: Arc<dyn Harness> = match name.as_str() {
         "claude" => Arc::new(ClaudeHarness::new()),
         "codex" => Arc::new(CodexHarness::new()),
@@ -335,7 +335,7 @@ async fn agent_process_survives_sends_and_cancel() {
     assert_eq!(processes(&core), 1, "the steer restarted the agent");
     println!("{name}: steer into a long command stayed Working until its real end");
 
-    if let Ok(other) = std::env::var("ZERON_TEST_OTHER_MODEL") {
+    if let Ok(other) = std::env::var("PITON_TEST_OTHER_MODEL") {
         let before = completed_turns(&core);
         core.doc_host
             .queue_command(
@@ -384,8 +384,8 @@ async fn agent_process_survives_sends_and_cancel() {
 #[tokio::test]
 #[ignore = "uses real model quota; select harness and inexpensive model explicitly"]
 async fn resume_after_killed_background_work_is_not_done_early() {
-    let name = std::env::var("ZERON_TEST_HARNESS").unwrap_or_else(|_| "claude".into());
-    let model = std::env::var("ZERON_TEST_MODEL").ok();
+    let name = std::env::var("PITON_TEST_HARNESS").unwrap_or_else(|_| "claude".into());
+    let model = std::env::var("PITON_TEST_MODEL").ok();
     let id = match name.as_str() {
         "claude" => zeron_proto::HarnessId::ClaudeCode,
         "codex" => zeron_proto::HarnessId::Codex,
@@ -535,8 +535,8 @@ async fn resume_after_killed_background_work_is_not_done_early() {
 #[tokio::test]
 #[ignore = "uses real model quota; select harness and inexpensive model explicitly"]
 async fn stop_tears_down_all_agent_work() {
-    let name = std::env::var("ZERON_TEST_HARNESS").unwrap_or_else(|_| "claude".into());
-    let model = std::env::var("ZERON_TEST_MODEL").ok();
+    let name = std::env::var("PITON_TEST_HARNESS").unwrap_or_else(|_| "claude".into());
+    let model = std::env::var("PITON_TEST_MODEL").ok();
     let (id, harness): (zeron_proto::HarnessId, Arc<dyn Harness>) = match name.as_str() {
         "claude" => (
             zeron_proto::HarnessId::ClaudeCode,
@@ -679,9 +679,9 @@ async fn stop_tears_down_all_agent_work() {
 #[ignore = "uses real model quota; select an inexpensive model explicitly"]
 async fn idle_reaper_spares_a_background_shell_until_it_wakes_the_agent() {
     unsafe {
-        std::env::set_var("ZERON_SESSION_IDLE_MS", "15000");
+        std::env::set_var("PITON_SESSION_IDLE_MS", "15000");
     }
-    let model = std::env::var("ZERON_TEST_MODEL").ok();
+    let model = std::env::var("PITON_TEST_MODEL").ok();
     let id = zeron_proto::HarnessId::ClaudeCode;
     let dir = tempfile::tempdir().unwrap();
     let cwd = dir.path().to_str().unwrap().to_owned();

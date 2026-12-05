@@ -965,9 +965,9 @@ fn forward_request_with_deadline(
 
     if !answered {
         let why = match result {
-            Ok(401) => "the Zeron engine no longer knows this agent's run (it restarted?)".to_owned(),
-            Ok(status) => format!("the Zeron engine answered HTTP {status}"),
-            Err(err) => format!("the Zeron engine can't be reached: {err}"),
+            Ok(401) => "the Piton engine no longer knows this agent's run (it restarted?)".to_owned(),
+            Ok(status) => format!("the Piton engine answered HTTP {status}"),
+            Err(err) => format!("the Piton engine can't be reached: {err}"),
         };
         write_line(out, &failure(id, why));
     }
@@ -977,12 +977,12 @@ fn forward_request_with_deadline(
 fn listen_for_changes(endpoint: Endpoint, out: Out) {
     let body = json!({
         "jsonrpc": "2.0",
-        "id": "zeron-proxy-listen",
+        "id": "piton-proxy-listen",
         "method": "subscriptions/listen",
         "params": {
             "_meta": {
                 "io.modelcontextprotocol/protocolVersion": LISTEN_VERSION,
-                "io.modelcontextprotocol/clientInfo": { "name": "zeron-mcp-proxy", "version": env!("CARGO_PKG_VERSION") },
+                "io.modelcontextprotocol/clientInfo": { "name": "piton-mcp-proxy", "version": env!("CARGO_PKG_VERSION") },
                 "io.modelcontextprotocol/clientCapabilities": {},
             },
             "notifications": { "toolsListChanged": true },

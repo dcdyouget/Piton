@@ -112,10 +112,10 @@ async fn plugins_new_plugin_scaffolds_signs_and_is_on() {
     let reserved = call(
         &f.plugins,
         methods::NEW_PLUGIN,
-        serde_json::json!({ "id": "zeron", "name": "Z" }),
+        serde_json::json!({ "id": "piton", "name": "Z" }),
     )
     .await;
-    assert_eq!(reserved.unwrap_err(), "Zeron already uses that name");
+    assert_eq!(reserved.unwrap_err(), "Piton already uses that name");
     assert!(
         call(
             &f.plugins,
@@ -524,7 +524,7 @@ async fn plugins_list_is_sorted_and_reports_broken() {
     };
     assert_eq!(by_id("bad")["status"], "broken");
     assert!(by_id("bad")["error"].as_str().unwrap().contains("native"));
-    assert_eq!(by_id("app")["error"], "Zeron already uses that name");
+    assert_eq!(by_id("app")["error"], "Piton already uses that name");
     #[cfg(unix)]
     assert_eq!(by_id("linky")["error"], files::LINK_ERROR);
     assert!(
@@ -684,7 +684,7 @@ async fn plugins_tools_through_the_broker_over_rpc() {
         )
         .await
         .unwrap_err();
-    assert!(closed.to_string().starts_with("Open Zeron on "), "{closed}");
+    assert!(closed.to_string().starts_with("Open Piton on "), "{closed}");
     assert!(closed.to_string().ends_with(" to use count_words"));
     let unknown = client
         .call(
@@ -999,8 +999,8 @@ async fn plugins_zeron_s_own_are_allowed_what_they_ask_turn_off_and_never_go() {
         .unwrap();
     let list = call(&f.plugins, methods::LIST_PLUGINS, serde_json::json!({})).await.unwrap();
     let all = list["plugins"].as_array().unwrap();
-    let theirs = all.iter().find(|p| p["id"] == "github" && p["builtin"] == true).expect("Zeron's");
-    assert_eq!(theirs["author"]["kind"], "zeron");
+    let theirs = all.iter().find(|p| p["id"] == "github" && p["builtin"] == true).expect("Piton's");
+    assert_eq!(theirs["author"]["kind"], "piton");
     assert_eq!(theirs["status"], "on");
     assert_eq!(theirs["allowed"], serde_json::json!(["github", "ui.add"]));
     assert!(theirs["snapshot"].is_string(), "on means a snapshot to load: {theirs}");
@@ -1062,7 +1062,7 @@ async fn plugins_install_from_a_package_waits_for_consent_unless_yours() {
     let f = fixture();
     let fake = Arc::new(FakeDirectory::default());
     let ada = someone(&f, &fake, "ada");
-    let path = package_file(&f, "focus.zeron-plugin", &signed_package(&ada, "focus", "1.0.0", &["ui.add"], "return 1"));
+    let path = package_file(&f, "focus.piton-plugin", &signed_package(&ada, "focus", "1.0.0", &["ui.add"], "return 1"));
     let installed = call(&f.plugins, methods::INSTALL_PLUGIN, serde_json::json!({ "path": path })).await.unwrap();
     assert_eq!(installed["update"], false);
     assert_eq!(installed["waiting"], true, "{installed}");
@@ -1078,7 +1078,7 @@ async fn plugins_install_from_a_package_waits_for_consent_unless_yours() {
     assert_eq!(item(&f.plugins, "focus").await["status"], "on");
 
     let own = signing::load_or_create_key(&f.data).unwrap();
-    let path = package_file(&f, "mine.zeron-plugin", &signed_package(&own, "mine", "1.0.0", &["ui.add", "links.open"], "return 1"));
+    let path = package_file(&f, "mine.piton-plugin", &signed_package(&own, "mine", "1.0.0", &["ui.add", "links.open"], "return 1"));
     let mine = call(&f.plugins, methods::INSTALL_PLUGIN, serde_json::json!({ "path": path })).await.unwrap();
     assert_eq!((mine["plugin"]["status"].as_str(), mine["waiting"].as_bool()), (Some("on"), Some(false)), "{mine}");
     assert_eq!(mine["plugin"]["allowed"], serde_json::json!(["links.open", "ui.add"]));
@@ -1087,11 +1087,11 @@ async fn plugins_install_from_a_package_waits_for_consent_unless_yours() {
     let mut value: serde_json::Value =
         serde_json::from_slice(&signed_package(&ada, "evil", "1.0.0", &[], "return 1")).unwrap();
     value["files"]["init.luau"] = serde_json::json!(base64::Engine::encode(&base64::engine::general_purpose::STANDARD, b"return 2"));
-    let path = package_file(&f, "evil.zeron-plugin", &serde_json::to_vec(&value).unwrap());
+    let path = package_file(&f, "evil.piton-plugin", &serde_json::to_vec(&value).unwrap());
     let refused = call(&f.plugins, methods::INSTALL_PLUGIN, serde_json::json!({ "path": path })).await.unwrap_err();
     assert_eq!(refused, install::WORDS.tampered);
     assert!(!f.plugins.plugins_dir().join("evil").exists());
-    let path = package_file(&f, "x.zeron-plugin", b"{}");
+    let path = package_file(&f, "x.piton-plugin", b"{}");
     assert_eq!(call(&f.plugins, methods::INSTALL_PLUGIN, serde_json::json!({ "path": path })).await.unwrap_err(), install::WORDS.not_a_package);
 }
 
@@ -1100,7 +1100,7 @@ async fn plugins_updates_keep_consent_ask_for_new_permissions_and_refuse_tamperi
     let f = fixture();
     let fake = Arc::new(FakeDirectory::default());
     let ada = someone(&f, &fake, "ada");
-    let path = package_file(&f, "focus.zeron-plugin", &signed_package(&ada, "focus", "1.0.0", &["ui.add"], "return 1"));
+    let path = package_file(&f, "focus.piton-plugin", &signed_package(&ada, "focus", "1.0.0", &["ui.add"], "return 1"));
     let installed = call(&f.plugins, methods::INSTALL_PLUGIN, serde_json::json!({ "path": path })).await.unwrap();
     call(&f.plugins, methods::DECIDE_PLUGIN, serde_json::json!({ "id": "focus", "allow": true, "hash": installed["plugin"]["hash"] }))
         .await
@@ -1154,7 +1154,7 @@ async fn plugins_updates_keep_consent_ask_for_new_permissions_and_refuse_tamperi
 async fn plugins_an_unknown_authors_update_keeps_consent_by_key() {
     let f = fixture();
     let (zed, _) = SigningKey::generate().unwrap();
-    let path = package_file(&f, "z.zeron-plugin", &signed_package(&zed, "zed", "1", &["ui.add"], "return 1"));
+    let path = package_file(&f, "z.piton-plugin", &signed_package(&zed, "zed", "1", &["ui.add"], "return 1"));
     let installed = call(&f.plugins, methods::INSTALL_PLUGIN, serde_json::json!({ "path": path })).await.unwrap();
     assert_eq!(installed["plugin"]["author"]["kind"], "unknown");
     call(&f.plugins, methods::DECIDE_PLUGIN, serde_json::json!({ "id": "zed", "allow": true, "hash": installed["plugin"]["hash"] }))
@@ -1244,7 +1244,7 @@ async fn plugins_install_from_git_and_update_from_its_branch() {
     let moved = install::Source::load(&f.plugins.plugins_dir().join("focus")).unwrap();
     assert_ne!(moved.commit, source.commit, "the source follows the commit installed");
     let err = call(&f.plugins, methods::INSTALL_PLUGIN, serde_json::json!({ "url": url, "folder": "nothing" })).await.unwrap_err();
-    assert!(err.contains("no zeron-plugin.json"), "{err}");
+    assert!(err.contains("no piton-plugin.json"), "{err}");
 }
 
 #[tokio::test]
@@ -1252,7 +1252,7 @@ async fn plugins_uninstall_removes_its_folder_decision_storage_and_update() {
     let f = fixture();
     let fake = Arc::new(FakeDirectory::default());
     let ada = someone(&f, &fake, "ada");
-    let path = package_file(&f, "focus.zeron-plugin", &signed_package(&ada, "focus", "1.0.0", &["ui.add"], "return 1"));
+    let path = package_file(&f, "focus.piton-plugin", &signed_package(&ada, "focus", "1.0.0", &["ui.add"], "return 1"));
     let installed = call(&f.plugins, methods::INSTALL_PLUGIN, serde_json::json!({ "path": path })).await.unwrap();
     call(&f.plugins, methods::DECIDE_PLUGIN, serde_json::json!({ "id": "focus", "allow": true, "hash": installed["plugin"]["hash"] }))
         .await
@@ -1284,7 +1284,7 @@ async fn plugins_export_packs_a_plugin_that_installs_elsewhere() {
     let out = f.data.join("out");
     let exported = call(&f.plugins, methods::EXPORT_PLUGIN, serde_json::json!({ "id": "hello", "to": out })).await.unwrap();
     let path = PathBuf::from(exported["path"].as_str().unwrap());
-    assert_eq!(path, out.join("hello-0.1.0.zeron-plugin"));
+    assert_eq!(path, out.join("hello-0.1.0.piton-plugin"));
     let package = install::parse(std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(package.key, signing::load_key(&f.data).unwrap().public());
     let g = fixture();
@@ -1324,7 +1324,7 @@ async fn plugins_an_authors_new_key_updates_and_asks_again() {
     let f = fixture();
     let fake = Arc::new(FakeDirectory::default());
     let laptop = someone(&f, &fake, "ada");
-    let path = package_file(&f, "focus.zeron-plugin", &signed_package(&laptop, "focus", "1.0.0", &["ui.add"], "return 1"));
+    let path = package_file(&f, "focus.piton-plugin", &signed_package(&laptop, "focus", "1.0.0", &["ui.add"], "return 1"));
     let installed = call(&f.plugins, methods::INSTALL_PLUGIN, serde_json::json!({ "path": path })).await.unwrap();
     call(&f.plugins, methods::DECIDE_PLUGIN, serde_json::json!({ "id": "focus", "allow": true, "hash": installed["plugin"]["hash"] }))
         .await
@@ -1351,7 +1351,7 @@ async fn plugins_an_authors_new_key_updates_and_asks_again() {
         Lookup::Found { username: Some("ada".into()), mine: false, revoked: true, verified: Some(false) },
     );
     let phone = someone(&f, &fake, "ada");
-    let path = package_file(&f, "focus-2.zeron-plugin", &signed_package(&phone, "focus", "1.2.0", &["ui.add"], "return 3"));
+    let path = package_file(&f, "focus-2.piton-plugin", &signed_package(&phone, "focus", "1.2.0", &["ui.add"], "return 3"));
     let again = call(&f.plugins, methods::INSTALL_PLUGIN, serde_json::json!({ "path": path })).await.unwrap();
     assert_eq!((again["plugin"]["version"].as_str(), again["waiting"].as_bool()), (Some("1.2.0"), Some(true)), "{again}");
 
@@ -1364,7 +1364,7 @@ async fn plugins_an_authors_new_key_updates_and_asks_again() {
     let unchecked = someone(&f, &fake, "ada");
     for (key, offline) in [(&eve, false), (&stolen, false), (&unchecked, true)] {
         fake.unreachable.store(offline, std::sync::atomic::Ordering::SeqCst);
-        let path = package_file(&f, "focus-x.zeron-plugin", &signed_package(key, "focus", "9.0.0", &["ui.add"], "return 9"));
+        let path = package_file(&f, "focus-x.piton-plugin", &signed_package(key, "focus", "9.0.0", &["ui.add"], "return 9"));
         let refused = call(&f.plugins, methods::INSTALL_PLUGIN, serde_json::json!({ "path": path })).await.unwrap_err();
         assert!(refused.contains("signed by someone else"), "{refused}");
     }
@@ -1406,7 +1406,7 @@ async fn plugins_storage_and_removed_folders_go_with_the_plugin() {
     let storage = f.plugins.plugins_dir().join(".storage");
     std::fs::create_dir_all(&storage).unwrap();
     std::fs::write(storage.join("focus.json"), "{\"secret\":1}").unwrap();
-    let path = package_file(&f, "focus.zeron-plugin", &signed_package(&ada, "focus", "1.0.0", &["ui.add"], "return 1"));
+    let path = package_file(&f, "focus.piton-plugin", &signed_package(&ada, "focus", "1.0.0", &["ui.add"], "return 1"));
     call(&f.plugins, methods::INSTALL_PLUGIN, serde_json::json!({ "path": path })).await.unwrap();
     assert!(!storage.join("focus.json").exists(), "a new plugin under the id inherits nothing");
 
@@ -1428,4 +1428,110 @@ async fn plugins_storage_and_removed_folders_go_with_the_plugin() {
     std::fs::write(removed.join("old-1").join("lib").join("x.luau"), "return 1").unwrap();
     sweep_removed(f.plugins.plugins_dir());
     assert_eq!(std::fs::read_dir(&removed).unwrap().count(), 0);
+}
+
+
+#[tokio::test]
+async fn piton_local_and_linked_plugins_preserve_signatures_and_peer_authorization() {
+    for linked in [false, true] {
+        let f = fixture();
+        if linked {
+            // Only stable, non-secret identity is needed for this startup test.
+            std::fs::write(f.data.join("link.json"), serde_json::to_vec(&serde_json::json!({
+                "endpoint": "https://must-not-be-contacted.invalid",
+                "protocolVersion": 1,
+                "serverId": "server",
+                "spaceId": "space",
+                "identity": { "orgId": "space", "userId": "member" }
+            })).unwrap()).unwrap();
+        }
+        let auth = crate::Auth::new_piton(
+            crate::AuthConfig::new("https://must-not-be-contacted.invalid", &f.data), None,
+        );
+        assert_eq!(auth.linked().is_some(), linked);
+        assert!(!auth.workos_enabled());
+        // Stand in for the authenticated space directory after checking startup
+        // selects one only for linked profiles. Never contact a real server.
+        let own = signing::load_or_create_key(&f.data).unwrap();
+        let directory = Arc::new(FakeDirectory::default());
+        let registered = |mine| Lookup::Found {
+            username: None, mine, revoked: false, verified: Some(false),
+        };
+        directory.keys.lock().unwrap().insert(own.public(), registered(true));
+        f.plugins.attach_auth(auth);
+        assert_eq!(f.plugins.directory().is_some(), linked);
+        if linked {
+            f.plugins.set_directory(directory.clone());
+            f.plugins.register_key().await;
+            assert!(directory.registered.lock().unwrap().contains(&own.public()));
+        }
+
+        let made = call(&f.plugins, methods::NEW_PLUGIN, serde_json::json!({
+            "id": "local-piton", "name": "Local Piton"
+        })).await.unwrap();
+        assert_eq!(made["status"], "on");
+        assert_eq!(made["author"]["kind"], "you");
+        let own = signing::load_key(&f.data).unwrap();
+        let folder = f.plugins.plugins_dir().join("local-piton");
+        assert_eq!(scan::inspect(&folder, true).sig, SigCheck::Valid(own.public()));
+        std::fs::write(folder.join("init.luau"), "-- tampered after signing").unwrap();
+        assert_eq!(scan::inspect(&folder, true).sig, SigCheck::FilesDiffer);
+
+        let (foreign, _) = SigningKey::generate().unwrap();
+        directory.keys.lock().unwrap().insert(foreign.public(), registered(true));
+        // A space member's public key is usable for callerProof, not a claim of
+        // a verified public author or permission to execute their package.
+        assert!(matches!(f.plugins.resolve_now(&foreign.public()).await, Author::Unknown { .. }));
+        write_plugin(f.plugins.plugins_dir(), "foreign", serde_json::json!({}), Some(&foreign));
+        let foreign_item = item(&f.plugins, "foreign").await;
+        assert_eq!(foreign_item["author"]["kind"], "unknown");
+        assert_ne!(foreign_item["status"], "on");
+        let review_params = serde_json::json!({"id": "foreign", "hash": foreign_item["hash"]});
+        assert!(zeron_rpc::with_caller(
+            zeron_rpc::Caller::Peer { device: None },
+            f.plugins.dispatch(methods::REVIEW_PLUGIN, review_params.clone()),
+        ).await.is_err());
+        let approved_peer = zeron_rpc::with_caller(
+            zeron_rpc::Caller::Peer { device: Some("verified-device".into()) },
+            f.plugins.dispatch(methods::REVIEW_PLUGIN, review_params),
+        ).await.unwrap();
+        let RpcReply::Value(ticket) = approved_peer else { panic!("expected review ticket") };
+        assert!(ticket["review"].as_str().is_some_and(|ticket| !ticket.is_empty()));
+        // Minting a review never enables the plugin; the bound consent is still required.
+        assert_ne!(item(&f.plugins, "foreign").await["status"], "on");
+
+        let builtin = f.data.join(TEMPLATES_DIR).join(templates::ZERON_DIR);
+        std::fs::create_dir_all(&builtin).unwrap();
+        std::fs::write(builtin.join("app.luau"), "return {}").unwrap();
+        call(&f.plugins, methods::CREATE_TEMPLATE, serde_json::json!({
+            "id": "local-template", "name": "Local Template"
+        })).await.unwrap();
+        let package = f.data.join("local-template.piton-template");
+        template_packages::export(&f.data.join(TEMPLATES_DIR), "local-template", &package, &own).unwrap();
+        assert!(package.is_file());
+    }
+}
+
+#[test]
+fn piton_plugin_key_registration_is_scoped_to_the_link_server() {
+    let f = fixture();
+    let mut accounts = Vec::new();
+    for endpoint in ["https://first.invalid", "https://second.invalid"] {
+        std::fs::write(f.data.join("link.json"), serde_json::to_vec(&serde_json::json!({
+            "endpoint": endpoint,
+            "protocolVersion": 1,
+            "serverId": "same-server-label",
+            "spaceId": "same-space-label",
+            "identity": { "orgId": "same-space-label", "userId": "same-member-label" }
+        })).unwrap()).unwrap();
+        let auth = crate::Auth::new_piton(crate::AuthConfig::new(endpoint, &f.data), None);
+        f.plugins.attach_auth(auth);
+        accounts.push(f.plugins.account().unwrap());
+    }
+    assert_ne!(accounts[0], accounts[1]);
+    let registration = keys::Registration {
+        registered_for: Some(accounts[0].clone()),
+        key: Some("public-key".into()),
+    };
+    assert!(!registration.covers("public-key", &accounts[1]));
 }

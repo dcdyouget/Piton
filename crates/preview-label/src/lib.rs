@@ -165,7 +165,7 @@ mod tests {
         assert_eq!(label(&["npm", "run", "dev"]), "npm run dev");
         assert_eq!(label(&["cargo", "test", "-p", "x"]), "cargo test");
         assert_eq!(label(&["/w/target/debug/deps/zeron_engine-0123456789abcdef", "--x"]), "cargo test zeron_engine");
-        assert_eq!(label(&["/usr/bin/zeron-engine", "serve", "--token", "abc"]), "zeron-engine");
+        assert_eq!(label(&["/usr/bin/piton-engine", "serve", "--token", "abc"]), "piton-engine");
         assert_eq!(label(&[]), "");
         assert_eq!(label(&["node", "-p", "3000", "server.js"]), "node");
         assert_eq!(label(&["node", "--port", "3000", "server.js"]), "node server.js");

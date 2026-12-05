@@ -25,7 +25,7 @@ fn fixture_path() -> PathBuf {
 #[tokio::test]
 async fn silent_agent_errors_via_the_prompt_stall_watchdog() {
     unsafe {
-        std::env::set_var("ZERON_ACP_PROMPT_STALL_MS", "700");
+        std::env::set_var("PITON_ACP_PROMPT_STALL_MS", "700");
     }
     let (_steer_tx, steer_rx) = mpsc::channel(8);
     let token = CancellationToken::new();

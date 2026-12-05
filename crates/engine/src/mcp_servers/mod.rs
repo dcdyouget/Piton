@@ -7,7 +7,7 @@ mod requests;
 pub mod vault_client;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -19,9 +19,9 @@ use zeron_proto::{
     CancelMcpAuthRequest, DeleteMcpServerRequest, DisconnectMcpAuthRequest, McpAuthKind, McpHttp,
     McpPreset, McpServer, McpServerStatus, McpServerView, McpServersSnapshot, McpStorage,
     McpTransport, PollMcpAuthRequest, SetMcpServerEnabledRequest, StartMcpAuthRequest,
-    UpsertMcpServerRequest, WorkspaceScope,
+    UpsertMcpServerRequest,
 };
-use zeron_rpc::{RpcError, RpcReply, TokenSource, methods, parse_params};
+use zeron_rpc::{RpcError, RpcReply, methods, parse_params};
 
 use crate::auth::Auth;
 use crate::doc_host::EdgeConfig;
@@ -31,12 +31,12 @@ use self::gateway::McpGateway;
 use self::local_store::{LocalMcpServer, LocalOAuthState, LocalStore};
 use self::oauth::{OAuthCompletedTokens, OAuthFlowManager, StartFlowOptions};
 use self::vault_client::{
-    LaptopDeviceKey, VaultClient, VaultConnectionMaterial, VaultConnectionView,
-    VaultDeviceSigner, VaultPutConnectionRequest, VaultUpdateConnectionRequest, strip_mcp_prefix,
+    VaultClient, VaultConnectionMaterial, VaultConnectionView,
+    VaultPutConnectionRequest, VaultUpdateConnectionRequest, strip_mcp_prefix,
 };
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(30);
-const RESERVED_SERVER_ID: &str = "zeron";
+const RESERVED_SERVER_ID: &str = "piton";
 const MAX_SERVER_ID_LEN: usize = 64;
 const MAX_ACCOUNT_LABEL_LEN: usize = 40;
 const MAX_AGENT_NAME_LEN: usize = 32;
@@ -122,12 +122,6 @@ const RUN_REFRESH_AGE: Duration = Duration::from_secs(30);
 const RUN_REFRESH_WAIT: Duration = Duration::from_secs(3);
 
 pub struct McpServers {
-    scope: WorkspaceScope,
-    org_id: String,
-    user_id: String,
-    device_id: String,
-    data_dir: PathBuf,
-    edge_url: Option<String>,
     local_store: LocalStore,
     presets: Vec<McpPreset>,
     oauth_flows: OAuthFlowManager,
@@ -150,42 +144,19 @@ impl McpServers {
     pub fn new(
         profile: &EngineProfile,
         data_dir: &Path,
-        device_id: impl Into<String>,
-        edge: Option<&EdgeConfig>,
+        _device_id: impl Into<String>,
+        _edge: Option<&EdgeConfig>,
     ) -> Arc<Self> {
-        let device_id = device_id.into();
         let http = build_http_client();
         let local_store = LocalStore::open(local_store::store_path_for(profile, data_dir));
         let presets = presets::default_presets();
 
-        let vault_client = if profile.scope() != WorkspaceScope::Local
-            && !crate::runner::is_cloud_platform()
-            && let Some(edge) = edge
-        {
-            let signer = VaultDeviceSigner::Laptop(Arc::new(LaptopDeviceKey::new(
-                data_dir,
-                device_id.clone(),
-            )));
-            Some(Arc::new(VaultClient::new(
-                edge.url.clone(),
-                profile.org_id(),
-                profile.user_id(),
-                edge.token.clone(),
-                signer,
-                http.clone(),
-            )))
-        } else {
-            None
-        };
+        // Linked profiles keep MCP credentials on this device. Never enroll a
+        // commercial Vault key or upload MCP connection material.
+        let vault_client = None;
 
         let (snapshot_tx, _) = watch::channel(McpServersSnapshot::default());
         let manager = Arc::new(Self {
-            scope: profile.scope(),
-            org_id: profile.org_id().to_owned(),
-            user_id: profile.user_id().to_owned(),
-            device_id,
-            data_dir: data_dir.to_path_buf(),
-            edge_url: edge.map(|e| e.url.clone()),
             local_store,
             presets,
             oauth_flows: OAuthFlowManager::new(),
@@ -214,10 +185,11 @@ impl McpServers {
         manager
     }
 
+    #[cfg(test)]
     pub fn with_vault_client(
         profile: &EngineProfile,
         data_dir: &Path,
-        device_id: impl Into<String>,
+        _device_id: impl Into<String>,
         vault_client: Option<Arc<VaultClient>>,
     ) -> Arc<Self> {
         let http = build_http_client();
@@ -225,12 +197,6 @@ impl McpServers {
         let presets = presets::default_presets();
         let (snapshot_tx, _) = watch::channel(McpServersSnapshot::default());
         let manager = Arc::new(Self {
-            scope: profile.scope(),
-            org_id: profile.org_id().to_owned(),
-            user_id: profile.user_id().to_owned(),
-            device_id: device_id.into(),
-            data_dir: data_dir.to_path_buf(),
-            edge_url: None,
             local_store,
             presets,
             oauth_flows: OAuthFlowManager::new(),
@@ -257,58 +223,8 @@ impl McpServers {
         manager
     }
 
-    pub fn attach_auth(self: &Arc<Self>, auth: Auth) {
-        if self.scope == WorkspaceScope::Local {
-            return;
-        }
-        let edge_url = self
-            .edge_url
-            .clone()
-            .unwrap_or_else(|| auth.edge_url().to_owned());
-        if edge_url.trim().is_empty() {
-            return;
-        }
-
-        let token_source: Arc<dyn TokenSource> = Arc::new(auth.clone());
-        let mut should_refresh = false;
-        {
-            let mut state = lock(&self.vault);
-            if let Some(identity) = auth.runner_identity() {
-                let client = VaultClient::new(
-                    edge_url,
-                    identity.org_id().to_owned(),
-                    identity.user_id().to_owned(),
-                    token_source,
-                    VaultDeviceSigner::Runner(identity),
-                    self.http.clone(),
-                );
-                state.client = Some(Arc::new(client));
-                state.disabled = false;
-                should_refresh = true;
-            } else if state.client.is_none() && !crate::runner::is_cloud_platform() {
-                let signer = VaultDeviceSigner::Laptop(Arc::new(LaptopDeviceKey::new(
-                    &self.data_dir,
-                    self.device_id.clone(),
-                )));
-                let client = VaultClient::new(
-                    edge_url,
-                    self.org_id.clone(),
-                    self.user_id.clone(),
-                    token_source,
-                    signer,
-                    self.http.clone(),
-                );
-                state.client = Some(Arc::new(client));
-                state.disabled = false;
-                should_refresh = true;
-            } else if state.client.is_some() {
-                should_refresh = true;
-            }
-        }
-        self.publish_snapshot();
-        if should_refresh {
-            self.spawn_background_refresh();
-        }
+    pub fn attach_auth(self: &Arc<Self>, _auth: Auth) {
+        // Linking a workspace must not activate commercial credential sharing.
     }
 
     pub fn gateway(self: &Arc<Self>) -> Arc<dyn zeron_mcp::http::ExternalMcpProxy> {
@@ -1841,7 +1757,7 @@ fn shown_to(caller: &zeron_rpc::Caller, mut snapshot: McpServersSnapshot) -> Mcp
 fn build_http_client() -> reqwest::Client {
     reqwest::Client::builder()
         .timeout(HTTP_TIMEOUT)
-        .user_agent(concat!("zeron/", env!("CARGO_PKG_VERSION")))
+        .user_agent(concat!("piton/", env!("CARGO_PKG_VERSION")))
         .build()
         .unwrap_or_else(|_| reqwest::Client::new())
 }
@@ -2079,6 +1995,7 @@ fn slugify_id(input: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::vault_client::{LaptopDeviceKey, VaultDeviceSigner};
     use bytes::Bytes;
     use futures::StreamExt;
     use http_body_util::BodyExt;
@@ -2093,6 +2010,47 @@ mod tests {
         let profile = EngineProfile::local(dir.path()).unwrap();
         let mgr = McpServers::new(&profile, dir.path(), "dev-local", None);
         (dir, mgr)
+    }
+
+    #[tokio::test]
+    async fn piton_linked_mcp_keeps_secrets_local_without_vault() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = EngineProfile::synced(dir.path(), "space", "user");
+        let edge = EdgeConfig {
+            url: "https://must-not-be-contacted.invalid".into(),
+            device_id: "device".into(),
+            token: Arc::new(zeron_rpc::StaticToken("link-secret".into())),
+        };
+        let mgr = McpServers::new(&profile, dir.path(), "device", Some(&edge));
+        assert!(mgr.vault_client_raw().is_none());
+        let reply = mgr
+            .handle_rpc(
+                methods::UPSERT_MCP_SERVER,
+                serde_json::json!({
+                    "name": "Local HTTP",
+                    "transport": "http",
+                    "url": "https://example.invalid/mcp",
+                    "authKind": "bearer",
+                    "bearerToken": "private-mcp-secret"
+                }),
+            )
+            .await
+            .unwrap();
+        let RpcReply::Value(value) = reply else {
+            panic!("expected value")
+        };
+        let snapshot: McpServersSnapshot = serde_json::from_value(value).unwrap();
+        assert_eq!(snapshot.storage, McpStorage::Local);
+        assert!(!snapshot.vault_available);
+        assert!(
+            !serde_json::to_string(&snapshot)
+                .unwrap()
+                .contains("private-mcp-secret")
+        );
+        assert!(!dir.path().join("vault-device-key").exists());
+        let reopened = McpServers::new(&profile, dir.path(), "device", Some(&edge));
+        assert_eq!(reopened.snapshot().servers.len(), 1);
+        assert!(reopened.vault_client_raw().is_none());
     }
 
     #[test]
@@ -2188,8 +2146,8 @@ mod tests {
             .handle_rpc(
                 methods::UPSERT_MCP_SERVER,
                 serde_json::json!({
-                    "id": "zeron",
-                    "name": "Zeron",
+                    "id": "piton",
+                    "name": "Piton",
                     "transport": "http",
                     "url": "https://example.com/mcp",
                     "authKind": "none"
@@ -2888,7 +2846,7 @@ mod tests {
     #[test]
     fn agent_names_are_never_zeron_alike_or_long() {
         let mut servers = [
-            view("zeron-1", "Zeron", None, None),
+            view("zeron-1", "Piton", None, None),
             view("a", "Sentry", Some("sentry"), Some("Work")),
             view("b", "Sentry", Some("sentry"), Some("work")),
             view("c", "Sentry", Some("sentry"), Some("an account name far longer than any tool name allows")),

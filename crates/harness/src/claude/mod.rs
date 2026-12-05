@@ -38,9 +38,9 @@ use wire::{
 
 const WAIT_ON_BACKGROUND_NOTE: &str = "\
 When you start background work you will come back to once it finishes (a test run, a build, a \
-long check) and you end your turn before it finishes, call the Zeron tool wait_on_background \
+long check) and you end your turn before it finishes, call the Piton tool wait_on_background \
 with its task id first, so the person sees this chat waiting rather than finished. Never for work \
-you leave running on purpose (a dev server, a watcher). Zeron tools may be deferred: load it \
+you leave running on purpose (a dev server, a watcher). Piton tools may be deferred: load it \
 with tool search first.";
 
 fn resolve_claude_executable() -> Option<PathBuf> {
@@ -645,7 +645,7 @@ impl ClaudeHarness {
             child.shutdown(self.kill_grace).await;
             return Err(HarnessError::Protocol("claude child has no stdio".into()));
         };
-        const PROBE_ID: &str = "zeron-command-probe";
+        const PROBE_ID: &str = "piton-command-probe";
         let discovery = async {
             let request = serde_json::json!({
                 "type": "control_request",
@@ -2325,8 +2325,8 @@ mod tests {
                 .map(|i| args[i + 1].clone())
         };
         let server = |env: &[(&str, &str)]| McpServer {
-            name: "zeron".into(),
-            command: "zeron-engine".into(),
+            name: "piton".into(),
+            command: "piton-engine".into(),
             args: vec!["mcp".into()],
             env: env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect(),
             http: None,
@@ -2355,7 +2355,7 @@ mod tests {
             resume: None,
             env: Default::default(),
             extra_mcp: Vec::new(),
-            system_instructions: Some("use zeron tool".into()),
+            system_instructions: Some("use piton tool".into()),
             disable_native_subagents: true,
         };
         let cmd = ClaudeHarness::build_command(std::path::Path::new("claude"), &cli_req, false);
@@ -2365,7 +2365,7 @@ mod tests {
             .map(|a| a.to_string_lossy().into_owned())
             .collect();
         let prompt_idx = args.iter().position(|a| a == "--append-system-prompt").unwrap();
-        assert_eq!(args[prompt_idx + 1], "use zeron tool");
+        assert_eq!(args[prompt_idx + 1], "use piton tool");
         assert!(args.iter().any(|a| a == "--disallowedTools=Agent,Task,Workflow"));
         if !managed_mcp_config() {
             let cfg_idx = args.iter().position(|a| a == "--mcp-config").unwrap();
@@ -2648,8 +2648,8 @@ mod mcp_injection_tests {
 
     fn engine_served() -> zeron_proto::McpServer {
         zeron_proto::McpServer {
-            name: "zeron".into(),
-            command: "/opt/zeron/zeron-engine".into(),
+            name: "piton".into(),
+            command: "/opt/piton/piton-engine".into(),
             args: vec!["mcp-proxy".into()],
             env: [
                 (McpServer::CHAT_ID_ENV.to_owned(), "chat-1".to_owned()),
@@ -2671,13 +2671,13 @@ mod mcp_injection_tests {
         let (config, secret) = mcp_servers_config(Some(&engine_served()), &[]).unwrap();
         assert!(secret);
         let parsed: Value = serde_json::from_str(&config).unwrap();
-        assert_eq!(parsed["mcpServers"]["zeron"]["type"], "http");
-        assert_eq!(parsed["mcpServers"]["zeron"]["url"], "http://127.0.0.1:4321/mcp");
+        assert_eq!(parsed["mcpServers"]["piton"]["type"], "http");
+        assert_eq!(parsed["mcpServers"]["piton"]["url"], "http://127.0.0.1:4321/mcp");
         assert_eq!(
-            parsed["mcpServers"]["zeron"]["headers"]["Authorization"],
+            parsed["mcpServers"]["piton"]["headers"]["Authorization"],
             "Bearer secret-token"
         );
-        assert!(parsed["mcpServers"]["zeron"].get("command").is_none());
+        assert!(parsed["mcpServers"]["piton"].get("command").is_none());
 
         let mut request = access_tests_request();
         request.mcp = Some(engine_served());
@@ -2778,30 +2778,30 @@ mod mcp_injection_tests {
     #[test]
     fn mcp_config_arg_spells_the_server_the_way_the_cli_reads_it() {
         let mcp = zeron_proto::McpServer {
-            name: "zeron".into(),
-            command: "/opt/zeron/zeron".into(),
+            name: "piton".into(),
+            command: "/opt/piton/piton".into(),
             args: vec!["mcp".into()],
-            env: [("ZERON_CHAT_ID".to_owned(), "chat-1".to_owned())]
+            env: [("PITON_CHAT_ID".to_owned(), "chat-1".to_owned())]
                 .into_iter()
                 .collect(),
             http: None,
         };
         let parsed: Value = serde_json::from_str(&mcp_config_arg(&mcp)).unwrap();
-        assert_eq!(parsed["mcpServers"]["zeron"]["command"], "/opt/zeron/zeron");
+        assert_eq!(parsed["mcpServers"]["piton"]["command"], "/opt/piton/piton");
         assert_eq!(
-            parsed["mcpServers"]["zeron"]["args"],
+            parsed["mcpServers"]["piton"]["args"],
             serde_json::json!(["mcp"])
         );
         assert_eq!(
-            parsed["mcpServers"]["zeron"]["env"]["ZERON_CHAT_ID"],
+            parsed["mcpServers"]["piton"]["env"]["PITON_CHAT_ID"],
             "chat-1"
         );
     }
     #[test]
     fn mcp_servers_config_arg_adds_plugin_servers_beside_zeron() {
         let zeron = zeron_proto::McpServer {
-            name: "zeron".into(),
-            command: "/opt/zeron/zeron".into(),
+            name: "piton".into(),
+            command: "/opt/piton/piton".into(),
             args: vec!["mcp".into()],
             env: Default::default(),
             http: None,
@@ -2818,7 +2818,7 @@ mod mcp_injection_tests {
             &mcp_servers_config_arg(Some(&zeron), std::slice::from_ref(&extra)).unwrap(),
         )
         .unwrap();
-        assert_eq!(both["mcpServers"]["zeron"]["command"], "/opt/zeron/zeron");
+        assert_eq!(both["mcpServers"]["piton"]["command"], "/opt/piton/piton");
         let plugin = &both["mcpServers"]["plugin-focus"];
         assert_eq!(
             plugin["command"],
@@ -2828,7 +2828,7 @@ mod mcp_injection_tests {
         assert_eq!(plugin["env"]["FOCUS"], "1");
         let only: Value =
             serde_json::from_str(&mcp_servers_config_arg(None, &[extra]).unwrap()).unwrap();
-        assert!(only["mcpServers"].get("zeron").is_none());
+        assert!(only["mcpServers"].get("piton").is_none());
         assert!(only["mcpServers"].get("plugin-focus").is_some());
     }
 }

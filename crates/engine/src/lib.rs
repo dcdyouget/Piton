@@ -20,7 +20,7 @@ pub fn build_id() -> &'static str {
             .ok()
             .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_secs());
-        format!("{}.{built}", env!("ZERON_GIT_COMMIT"))
+        format!("{}.{built}", env!("PITON_GIT_COMMIT"))
     })
 }
 pub mod auth;
@@ -200,8 +200,8 @@ impl EngineCore {
         default_harness: HarnessId,
         edge: Option<EdgeConfig>,
     ) -> Result<Self, EngineError> {
-        let org_id = env_or("ZERON_ORG_ID", DEFAULT_ORG_ID);
-        let user_id = env_or("ZERON_USER_ID", DEFAULT_USER_ID);
+        let org_id = env_or("PITON_ORG_ID", DEFAULT_ORG_ID);
+        let user_id = env_or("PITON_USER_ID", DEFAULT_USER_ID);
         let profile = EngineProfile::development(data_dir, &org_id, &user_id);
         Self::assemble_with_profile(profile, registry, default_harness, edge)
     }
@@ -381,9 +381,11 @@ impl EngineCore {
             profile.uploads_root(),
             legacy_uploads_root.as_deref(),
         );
+        let import_marker_root = if profile.is_linked() { profile.store_root() } else { data_dir };
         if profile.scope() != WorkspaceScope::Local
-            && let Some(root) =
-                local_import::marker_grants_read_root(data_dir, profile.org_id(), profile.user_id())
+            && let Some(root) = local_import::marker_grants_read_root_at(
+                data_dir, import_marker_root, profile.org_id(), profile.user_id(),
+            )
         {
             uploads.add_read_only_root(&root);
         }
@@ -405,7 +407,7 @@ impl EngineCore {
                 profile.store_root().join("journals"),
                 workspace.clone(),
                 uploads.clone(),
-            )
+            ).with_marker_root(import_marker_root)
         });
         let agent_accounts =
             AgentAccounts::with_callback_routes(agent_accounts_config, previews.callback_routes());
@@ -515,11 +517,12 @@ impl EngineCore {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         slot.get_or_insert_with(|| {
-            let dev_user = std::env::var("ZERON_EDGE_TOKEN")
-                .ok()
+            let dev_user = cfg!(debug_assertions)
+                .then(|| std::env::var("PITON_EDGE_TOKEN").ok())
+                .flatten()
                 .filter(|s| !s.trim().is_empty())
-                .unwrap_or_else(|| "dev-user".into());
-            let mut config = AuthConfig::new("http://localhost:27640", std::env::temp_dir());
+                .unwrap_or_default();
+            let mut config = AuthConfig::new("http://127.0.0.1:1", std::env::temp_dir());
             config.dev_user_id = dev_user;
             Auth::new(config)
         })
@@ -586,6 +589,9 @@ impl EngineCore {
         }
         let doc_host = self.doc_host.clone();
         let on_nudge: zeron_rpc::NudgeHandler = Arc::new(move |chat_id: String| {
+            let Ok(_admission) = crate::managed::admit_rpc() else {
+                return false;
+            };
             wake_trace::mark(wake_trace::Stage::Nudge);
             match doc_host.enqueue_wakeup(&chat_id) {
                 Ok(()) => true,
@@ -829,37 +835,16 @@ impl Engine {
     }
 
     pub async fn build_auth(config: &EngineConfig) -> Auth {
-        match runner::RunnerIdentity::load(&config.data_dir) {
-            Ok(Some(identity)) => {
-                let auth_config = AuthConfig::new(identity.edge_url(), config.data_dir.clone());
-                return Auth::new_runner(auth_config, Arc::new(identity));
-            }
-            Ok(None) => {}
-            Err(err) => tracing::error!(error = %err, "runner identity unusable; ignoring it"),
-        }
-        let mut auth_config = AuthConfig::new(config.edge_url.clone(), config.data_dir.clone());
-        auth_config.workos_client_id = config.workos_client_id.clone();
-        if let Ok(base) = std::env::var("ZERON_WORKOS_API_BASE")
-            && !base.trim().is_empty()
-        {
-            auth_config.workos_api_base = base;
-        }
-        auth_config.callback_port = Some(
-            std::env::var("ZERON_CALLBACK_PORT")
-                .ok()
-                .and_then(|p| p.parse().ok())
-                .unwrap_or(27641),
-        );
-        if let Some(token) = &config.edge_token {
-            auth_config.dev_user_id = token.clone();
-        }
-        Auth::new(auth_config)
+        Auth::new_piton(
+            AuthConfig::new(config.edge_url.clone(), config.data_dir.clone()),
+            config.edge_token.as_deref(),
+        )
     }
 
     pub fn initial_workspace_scope(auth: &Auth) -> WorkspaceScope {
-        if auth.is_runner() {
+        if auth.is_runner() || auth.linked().is_some() {
             WorkspaceScope::Synced
-        } else if !auth.workos_enabled() {
+        } else if !auth.workos_enabled() && auth.has_explicit_dev_token() {
             WorkspaceScope::Development
         } else if auth.loaded_workos_session() && !auth.keeps_chats_local() {
             WorkspaceScope::Synced
@@ -873,6 +858,10 @@ impl Engine {
         auth: &Auth,
         scope: WorkspaceScope,
     ) -> Result<Option<EngineProfile>, EngineError> {
+        if let Some(error) = auth.startup_error() { return Err(EngineError::Other(error.into())); }
+        if let Some(link) = auth.linked() {
+            return Ok(Some(EngineProfile::linked(&config.data_dir, link)));
+        }
         match scope {
             WorkspaceScope::Local => EngineProfile::local(&config.data_dir).map(Some),
             WorkspaceScope::Development => {
@@ -884,10 +873,10 @@ impl Engine {
                     .filter(|org| !org.is_empty());
                 let org_id = dev_token_org
                     .or(config.org_id.clone())
-                    .unwrap_or_else(|| env_or("ZERON_ORG_ID", DEFAULT_ORG_ID));
+                    .unwrap_or_else(|| env_or("PITON_ORG_ID", DEFAULT_ORG_ID));
                 let user_id = auth
                     .user_id()
-                    .unwrap_or_else(|| env_or("ZERON_USER_ID", DEFAULT_USER_ID));
+                    .unwrap_or_else(|| env_or("PITON_USER_ID", DEFAULT_USER_ID));
                 Ok(Some(EngineProfile::development(
                     &config.data_dir,
                     &org_id,
@@ -976,7 +965,7 @@ impl Engine {
         }
         let device_id = load_or_create_device_id(profile.device_root())?;
         let edge = edge_enabled.then(|| {
-            EdgeConfig::new(config.edge_url.clone(), Arc::new(auth.clone())).with_device(device_id)
+            EdgeConfig::new(auth.edge_url().to_owned(), Arc::new(auth.clone())).with_device(device_id)
         });
 
         let preview_org = profile.org_id().to_string();
@@ -1113,7 +1102,7 @@ impl Engine {
             });
         }
         let preview_signaling = edge_enabled.then(|| zeron_preview::signaling::Config {
-            edge_url: config.edge_url.clone(),
+            edge_url: auth.edge_url().to_owned(),
             org_id: preview_org,
             tokens: Arc::new(auth.clone()),
         });
@@ -1190,28 +1179,12 @@ impl Engine {
     }
 
     pub async fn run(self) -> anyhow::Result<()> {
-        let mut config = self.config;
+        let config = self.config;
         tracing::info!(data_dir = %config.data_dir.display(), "engine starting");
         sessions::expect_ipc_port(true);
 
         std::fs::create_dir_all(&config.data_dir)?;
         update_trial::boot(&config.data_dir)?;
-        if let Some(identity) = runner::bootstrap(&config.data_dir, &config.edge_url).await? {
-            wake_trace::enable(&config.data_dir);
-            if identity.edge_url() != config.edge_url.trim_end_matches('/') {
-                tracing::info!(edge = %identity.edge_url(), "runner: using the edge this device enrolled with");
-                config.edge_url = identity.edge_url().to_string();
-            }
-            tracing::info!(device = %identity.device_id(), org = %identity.org_id(),
-                platform = %runner::device_platform(), "runner: Cloud device mode");
-            let session = runner::CloudSession::resolve(&config.data_dir);
-            if let Some(session) = &session {
-                tracing::info!(chat = %session.chat_id, account = %session.account,
-                    "runner: Cloud session machine");
-            }
-            runner::set_session(session);
-            wake_update::arm();
-        }
         let auth = Self::build_auth(&config).await;
         let mut auth_state = auth.watch_state();
         let workspace_scope = Self::initial_workspace_scope(&auth);
@@ -1497,7 +1470,7 @@ async fn run_org_onboarding(auth: Auth) {
 fn local_device_name(device_id: &str) -> String {
     select_local_device_name(
         [
-            std::env::var("ZERON_DEVICE_NAME").ok(),
+            std::env::var("PITON_DEVICE_NAME").ok(),
             native_friendly_device_name(),
             std::env::var("HOSTNAME").ok(),
             gethostname::gethostname().into_string().ok(),

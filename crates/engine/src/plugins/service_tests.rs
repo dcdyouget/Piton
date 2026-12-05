@@ -230,7 +230,7 @@ async fn the_checkout_status_example_answers_from_git() {
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../apps/zgx/plugins-dev/checkout-status");
     let dir = f.plugins.plugins_dir().join("checkout-status");
     std::fs::create_dir_all(&dir).unwrap();
-    for file in ["zeron-plugin.json", "init.luau", "service.luau"] {
+    for file in ["piton-plugin.json", "init.luau", "service.luau"] {
         std::fs::copy(example.join(file), dir.join(file)).unwrap();
     }
     std::fs::write(dir.join("zeron.luau"), scaffold::SDK).unwrap();

@@ -91,7 +91,7 @@ fn strip_part(chat_id: &str, part: &mut MessagePart) -> Option<SidecarPayload> {
             sanitize_tool_call(call)
         } else if matches!(call, zeron_proto::ToolCall::Exec { .. }) {
             zeron_proto::ToolCall::Exec {
-                command: "zeron [redacted]".into(),
+                command: "piton [redacted]".into(),
             }
         } else {
             sanitize_tool_call(call)
@@ -301,7 +301,7 @@ mod tests {
                 parts: vec![MessagePart::Tool {
                     id: "t1".into(),
                     call: ToolCall::Exec {
-                        command: r#"command zeron tool call send_message '{"chat":"c1","text":"SECRET_MSG"}'"#.into(),
+                        command: r#"command piton tool call send_message '{"chat":"c1","text":"SECRET_MSG"}'"#.into(),
                     },
                     is_error: false,
                     resolved: true,
@@ -333,7 +333,7 @@ mod tests {
         let rebuilt = rebuild_thin_doc(&source).unwrap();
         assert!(
             rebuilt.sidecar.is_empty(),
-            "private Zeron CLI output must not be emitted to sidecar"
+            "private Piton CLI output must not be emitted to sidecar"
         );
         let entries = rebuilt.doc.read_entries().unwrap();
         let MessagePart::Tool {
@@ -431,7 +431,7 @@ mod tests {
         assert_eq!(
             call,
             &ToolCall::Exec {
-                command: "zeron [redacted]".into(),
+                command: "piton [redacted]".into(),
             }
         );
         assert!(output.is_none());

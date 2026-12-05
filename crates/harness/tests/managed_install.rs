@@ -9,7 +9,7 @@ use zeron_proto::{AgentEvent, RunRequest};
 async fn managed_install_reaches_session_started() {
     let adapters = tempfile::tempdir().unwrap();
     unsafe {
-        std::env::set_var("ZERON_ADAPTERS_DIR", adapters.path());
+        std::env::set_var("PITON_ADAPTERS_DIR", adapters.path());
         std::env::remove_var("GROK_EXECUTABLE");
     }
 
@@ -85,5 +85,5 @@ async fn managed_install_reaches_session_started() {
         .next()
         .expect("a pinned version dir")
         .path();
-    assert!(version_dir.join(".zeron-install-ok").exists());
+    assert!(version_dir.join(".piton-install-ok").exists());
 }

@@ -378,7 +378,7 @@ mod tests {
             Some(PackageOwner::Project)
         );
         assert_eq!(owner("/home/u/.local/bin/claude"), None);
-        assert_eq!(owner("/usr/local/bin/zeron-test-no-such-cli"), None);
+        assert_eq!(owner("/usr/local/bin/piton-test-no-such-cli"), None);
     }
 
     #[cfg(unix)]

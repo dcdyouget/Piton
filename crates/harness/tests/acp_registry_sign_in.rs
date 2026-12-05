@@ -29,7 +29,7 @@ fn agents() -> &'static Path {
             });
             std::fs::write(dir.join("agent.json"), record.to_string()).unwrap();
         }
-        unsafe { std::env::set_var("ZERON_AGENTS_DIR", root.path()) };
+        unsafe { std::env::set_var("PITON_AGENTS_DIR", root.path()) };
         root
     })
     .path()
@@ -58,7 +58,7 @@ async fn sign_in(mode: &str, on_page: impl FnOnce(String, PathBuf) + Send + 'sta
         browser: Some(browser),
         method: None,
         env: vec![
-            ("ZERON_LOGIN_URL_FILE".into(), url_file.clone().into()),
+            ("PITON_LOGIN_URL_FILE".into(), url_file.clone().into()),
             ("HOME".into(), scratch.clone().into()),
         ],
         url_filter: None,

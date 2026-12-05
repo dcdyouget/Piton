@@ -451,7 +451,7 @@ async fn clearing_the_words_of_a_row_with_files_keeps_it() {
     rig.core.sessions.shutdown().await;
 }
 
-const THEIRS: &str = r"C:\Users\ADMIN\AppData\Local\Zeron\uploads\2fbd2b3b-image.png";
+const THEIRS: &str = r"C:\Users\ADMIN\AppData\Local\Piton\uploads\2fbd2b3b-image.png";
 
 async fn committed_here(rig: &Rig) -> String {
     let client = zeron_rpc::memory_client(rig.core.rpc_service());

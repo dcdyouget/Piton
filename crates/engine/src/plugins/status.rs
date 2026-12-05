@@ -64,6 +64,7 @@ impl State {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Author {
     You,
+    #[serde(rename = "piton")]
     Zeron,
     Verified {
         #[serde(skip_serializing_if = "Option::is_none")]

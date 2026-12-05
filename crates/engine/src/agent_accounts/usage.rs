@@ -10,7 +10,7 @@ const DEVIN_STATUS_RPC: &str = "exa.seat_management_pb.SeatManagementService/Get
 const DEVIN_DEFAULT_API_SERVER: &str = "https://server.codeium.com";
 const DEVIN_CLI_VERSION: &str = "3000.11.3";
 pub(super) const ANTIGRAVITY_API: &str = "https://daily-cloudcode-pa.googleapis.com";
-const ANTIGRAVITY_USER_AGENT: &str = "antigravity/acp/zeron";
+const ANTIGRAVITY_USER_AGENT: &str = "antigravity/acp/piton";
 fn antigravity_client() -> serde_json::Value {
     serde_json::json!({ "ideType": "ANTIGRAVITY", "pluginType": "GEMINI" })
 }
@@ -170,7 +170,7 @@ impl AgentAccounts {
                         "extensionVersion": DEVIN_CLI_VERSION,
                         "locale": "en_US",
                         "os": std::env::consts::OS,
-                        "sessionId": "zeron-accounts",
+                        "sessionId": "piton-accounts",
                         "requestId": "1",
                     }
                 })),
@@ -426,7 +426,7 @@ impl AgentAccounts {
                 ))
                 .header("Authorization", format!("token {token}"))
                 .header("Accept", "application/json")
-                .header("User-Agent", "zeron"),
+                .header("User-Agent", "piton"),
         )
         .await?;
         copilot_usage_snapshot(&body).ok_or_else(|| schema_error("copilot", &body))

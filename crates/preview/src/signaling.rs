@@ -105,7 +105,10 @@ pub async fn run_signing_in(
     signing_in: SigningIn,
 ) {
     let (_awake, resting) = watch::channel(false);
-    run_signing_in_unless_resting(config, catalog, peers, outgoing, stop, wake, signing_in, resting).await
+    run_signing_in_unless_resting(
+        config, catalog, peers, outgoing, stop, wake, signing_in, resting,
+    )
+    .await
 }
 
 async fn resting_is(resting: &mut watch::Receiver<bool>, state: bool) -> bool {
@@ -218,11 +221,11 @@ async fn connect(
     )
     .await??;
     let (mut write, mut read) = socket.split();
-    let mut changes = catalog.subscribe();
-    let mut advertised = catalog.local_services();
+    // Keep peer negotiation for terminals and Provider callbacks; never advertise
+    // project HTTP services, including any catalog restored from disk.
     write
         .send(Message::Text(
-            serde_json::json!({"type":"catalog", "services":advertised}).to_string(),
+            serde_json::json!({"type":"catalog", "services":[]}).to_string(),
         ))
         .await?;
     let mut ping = beat_interval(Duration::from_secs(10));
@@ -242,10 +245,6 @@ async fn connect(
             _ = async { tokio::time::sleep_until(probe.unwrap_or_else(tokio::time::Instant::now)).await }, if probe.is_some() => {
                 anyhow::bail!("preview coordinator didn't answer after a wake");
             }
-            _ = changes.changed() => {
-                let next = catalog.local_services();
-                if next != advertised { write.send(Message::Text(serde_json::json!({"type":"catalog", "services":next}).to_string())).await?; advertised = next; }
-            }
             Some(message) = outgoing.recv() => {
                 write.send(Message::Text(serde_json::json!({"type":"signal", "to":message.to, "signal":message.signal}).to_string())).await?;
             }
@@ -259,7 +258,7 @@ async fn connect(
                     Message::Text(text) => {
                         anyhow::ensure!(text.len() <= 1024*1024, "oversized preview coordinator message");
                         match serde_json::from_str::<Incoming>(&text)? {
-                            Incoming::Catalog { device, services } => catalog.set_remote(&device, services)?,
+                            Incoming::Catalog { .. } => {},
                             Incoming::Gone { device } => { catalog.remove_remote(&device); peers.gone(&device).await; }
                             Incoming::Signal { from, signal } => {
                                 anyhow::ensure!(negotiations.len() < 16, "too many concurrent preview negotiations");
@@ -302,7 +301,9 @@ mod tests {
         assert!(credentials_refused(&refusal(403)));
         assert!(!credentials_refused(&refusal(429)), "the device limit");
         assert!(!credentials_refused(&refusal(503)));
-        assert!(!credentials_refused(&anyhow::anyhow!("preview coordinator closed")));
+        assert!(!credentials_refused(&anyhow::anyhow!(
+            "preview coordinator closed"
+        )));
     }
 
     #[test]

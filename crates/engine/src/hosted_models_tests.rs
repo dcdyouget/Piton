@@ -332,7 +332,7 @@ fn only_https_on_zeron_sh_may_serve_the_list() {
         ("https://evilzeron.sh", None),
         ("https://user@edge.zeron.sh", None),
         (
-            "https://zeron-edge-staging.sylasincorporated.workers.dev",
+            "https://piton-edge-staging.sylasincorporated.workers.dev",
             None,
         ),
         ("http://127.0.0.1:27640", None),

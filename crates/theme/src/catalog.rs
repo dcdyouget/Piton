@@ -245,7 +245,7 @@ impl Palette {
                 ansi,
             },
             source: ThemeSource {
-                format: "zeron-palette".into(),
+                format: "piton-palette".into(),
                 url: "zeron:palette".into(),
                 revision: "1".into(),
                 license: "Yours".into(),
@@ -439,7 +439,7 @@ pub fn template_themes(templates: &Path) -> Vec<TemplateTheme> {
             continue;
         }
         let dir = entry.path();
-        let manifest: Json = read_small(&dir.join("zeron-template.json")).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let manifest: Json = read_small(&dir.join("piton-template.json")).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         if !manifest.is_object() {
             continue;
         }
@@ -456,7 +456,7 @@ pub fn running_template(templates: &Path) -> Option<String> {
     let id = id.trim();
     let ok = !id.is_empty()
         && id.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-        && templates.join(id).join("zeron-template.json").is_file();
+        && templates.join(id).join("piton-template.json").is_file();
     ok.then(|| id.to_string())
 }
 
@@ -640,8 +640,8 @@ fn worn(described: &Json, data_dir: &Path) -> BTreeMap<&'static str, (String, St
         let suggested = running.as_ref().and_then(|e| entries.iter().find(|x| x["id"] == e.as_str())).and_then(|e| {
             e["variants"].as_array()?.iter().filter_map(Json::as_str).find(|v| kind_of(v).as_deref() == Some(scheme)).map(str::to_string)
         });
-        let variant = chosen.or(suggested).unwrap_or_else(|| format!("zeron-{scheme}"));
-        let theme = entry_of(&variant).and_then(|e| e["id"].as_str()).unwrap_or("zeron").to_string();
+        let variant = chosen.or(suggested).unwrap_or_else(|| format!("piton-{scheme}"));
+        let theme = entry_of(&variant).and_then(|e| e["id"].as_str()).unwrap_or("piton").to_string();
         out.insert(scheme, (theme, variant));
     }
     out
@@ -947,7 +947,7 @@ pub fn update(data_dir: &Path, id: &str, name: Option<&str>, light: Option<&Json
         bail!("A theme keeps a palette for light, dark or both: this would leave it with none.");
     }
     let alone = entry.family.variants.len() == 1;
-    let made_here = |v: &ThemeVariant| v.source.format == "zeron-palette";
+    let made_here = |v: &ThemeVariant| v.source.format == "piton-palette";
     for v in &mut entry.family.variants {
         let scheme = if v.appearance.is_dark() { "dark" } else { "light" };
         if alone || made_here(v) || v.name.is_empty() {
@@ -1129,7 +1129,7 @@ mod tests {
         let listed = list(dir);
         let ink = listed["themes"].as_array().unwrap().iter().find(|t| t["id"] == "custom-ink").unwrap();
         assert_eq!(ink["variants"], json!({ "light": "custom-ink-light", "dark": "custom-ink-dark" }));
-        assert_eq!(listed["wearing"]["dark"], json!({ "theme": "zeron", "variant": "zeron-dark" }));
+        assert_eq!(listed["wearing"]["dark"], json!({ "theme": "piton", "variant": "piton-dark" }));
         let used = use_theme(dir, "custom-ink", "dark").unwrap();
         assert_eq!(used["chosen"], json!({ "dark": "custom-ink-dark" }));
         let mut changed = got["dark"].clone();
@@ -1158,7 +1158,7 @@ mod tests {
         assert!(delete(dir, "dracula").unwrap_err().to_string().contains("built in"));
         let t = dir.join("templates/ledger");
         std::fs::create_dir_all(&t).unwrap();
-        std::fs::write(t.join("zeron-template.json"), r#"{"name":"Ledger"}"#).unwrap();
+        std::fs::write(t.join("piton-template.json"), r#"{"name":"Ledger"}"#).unwrap();
         std::fs::write(t.join("theme.luau"), "return { name = \"Ledger Ink\", dark = { background = \"#2e3440\" } }").unwrap();
         std::fs::write(dir.join("templates/.active"), "ledger").unwrap();
         assert!(delete(dir, "template-ledger").unwrap_err().to_string().contains("template's own"));
@@ -1237,7 +1237,7 @@ mod tests {
     #[test]
     fn every_built_in_family_is_listed_light_and_dark_together_and_one_variant_alone() {
         let all = builtin();
-        assert_eq!(all[0].id, "zeron");
+        assert_eq!(all[0].id, "piton");
         let ayu = find_builtin("ayu").unwrap();
         assert_eq!(ayu.variants.iter().map(|v| v.id.as_str()).collect::<Vec<_>>(), ["ayu-light", "ayu-dark"]);
         assert_eq!(find_builtin("ayu-mirage").unwrap().variants.len(), 1);

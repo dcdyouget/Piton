@@ -1,6 +1,7 @@
 [workspace]
 resolver = "2"
 members = [
+    "crates/link",
     "crates/voice",
     "crates/voice-media",
     "crates/voice-session",

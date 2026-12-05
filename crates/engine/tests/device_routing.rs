@@ -295,7 +295,7 @@ fn change_request_lookup(root: &std::path::Path) -> Arc<StaticChangeRequestLooku
             provider: "github".into(),
             number: 90,
             title: "Stream checkout pull request".into(),
-            url: "https://github.com/acme/zeron/pull/90".into(),
+            url: "https://github.com/acme/piton/pull/90".into(),
             state: ChangeRequestState::Open,
             base_ref: "main".into(),
             head_ref: "feature/status".into(),
@@ -311,8 +311,8 @@ async fn simulated_ios_change_request(
     cwd: &std::path::Path,
 ) -> serde_json::Value {
     let ws_url = relay_url.replacen("http://", "ws://", 1);
-    let url = format!("{ws_url}/device/device-b/ws?role=client&connId={conn_id}&token=ios-token");
-    let (mut socket, _) = tokio_tungstenite::connect_async(&url)
+    let url = format!("{ws_url}/device/device-b/ws?role=client&connId={conn_id}");
+    let (mut socket, _) = tokio_tungstenite::connect_async(zeron_sync::dial::bearer_request(&url, "ios-token").unwrap())
         .await
         .expect("iOS relay client connects");
     let request = serde_json::json!({
@@ -998,7 +998,7 @@ async fn target_device_id_routes_over_the_relay() {
     git(&project_root, &["init", "-b", "main"]).await;
     std::fs::write(project_root.join("README.md"), "host B\n").expect("seed repo on B");
     std::fs::write(
-        project_root.join("zeron.json"),
+        project_root.join("piton.json"),
         r#"{"actions":[{"name":"Lint","command":"pnpm lint","icon":"lint"}]}"#,
     )
     .expect("project file");
@@ -1035,7 +1035,7 @@ async fn target_device_id_routes_over_the_relay() {
                 "targetDeviceId": "device-b",
                 "action": {
                     "name": "Lint",
-                    "command": "printf 'remote-action\\n' > action-marker; if [ -n \"$ZERON_WORKTREE_PATH\" ]; then printf 'ROOT=%s\\nWT=%s\\nCWD=%s\\n' \"$ZERON_PROJECT_ROOT\" \"$ZERON_WORKTREE_PATH\" \"$PWD\" > setup-marker; fi; printf 'remote-action\\n'",
+                    "command": "printf 'remote-action\\n' > action-marker; if [ -n \"$PITON_WORKTREE_PATH\" ]; then printf 'ROOT=%s\\nWT=%s\\nCWD=%s\\n' \"$PITON_PROJECT_ROOT\" \"$PITON_WORKTREE_PATH\" \"$PWD\" > setup-marker; fi; printf 'remote-action\\n'",
                     "icon": "lint",
                     "runOnWorktreeCreate": true,
                 },
@@ -1953,7 +1953,7 @@ async fn files_with_no_words_queued_on_another_device_reach_the_host() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_run_from_another_device_names_the_hosts_copy_of_its_upload() {
     const CHAT: &str = "chat-foreign-path";
-    const THEIRS: &str = r"C:\Users\ADMIN\AppData\Local\Zeron\uploads\2fbd2b3b-image.png";
+    const THEIRS: &str = r"C:\Users\ADMIN\AppData\Local\Piton\uploads\2fbd2b3b-image.png";
     let (relay_url, _relay) = fake_device_room().await;
     let dirs = tempfile::tempdir().expect("tempdir");
     let core_b = assemble(&dirs.path().join("b"), "device-b");
@@ -2677,12 +2677,12 @@ async fn device_stats_come_from_the_named_device_through_its_relay() {
     let client = zeron_rpc::memory_client(a.rpc_service());
 
     let local = client.call(methods::DEVICE_STATS, serde_json::json!({})).await.unwrap();
-    assert_eq!(local["zeron"]["engineVersion"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(local["piton"]["engineVersion"], env!("CARGO_PKG_VERSION"));
     let own = client
         .call(methods::DEVICE_STATS, serde_json::json!({ "targetDeviceId": "asking-device" }))
         .await
         .unwrap();
-    assert_eq!(own["zeron"], local["zeron"]);
+    assert_eq!(own["piton"], local["piton"]);
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
     let remote = loop {
@@ -2697,7 +2697,7 @@ async fn device_stats_come_from_the_named_device_through_its_relay() {
             }
         }
     };
-    assert_eq!(remote["zeron"]["engineVersion"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(remote["piton"]["engineVersion"], env!("CARGO_PKG_VERSION"));
     assert!(remote["storage"]["volumes"].is_array(), "{remote}");
     assert!(remote["storage"]["zeronData"]["totalBytes"].as_u64().is_some_and(|t| t > 0), "{remote}");
     assert!(!remote.to_string().contains(&*dirs.path().to_string_lossy()), "{remote}");
@@ -2751,7 +2751,7 @@ async fn device_stats_of_an_older_zeron_say_it_is_too_old() {
         .await
         .unwrap_err()
         .to_string();
-    assert_eq!(error, "old-device-name's Zeron (0.2.100) is too old to report stats. Update Zeron there.");
+    assert_eq!(error, "old-device-name's Piton (0.2.100) is too old to report stats. Update Piton there.");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

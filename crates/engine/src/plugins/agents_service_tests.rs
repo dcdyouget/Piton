@@ -254,7 +254,7 @@ async fn agents_the_account_rotate_example_switches_once_a_running_chat_finishes
     let dir = f.plugins.plugins_dir().join("account-rotate");
     std::fs::create_dir_all(&dir).unwrap();
     let example = "../../apps/zgx/plugins-dev/account-rotate";
-    for file in ["zeron-plugin.json", "init.luau", "service.luau"] {
+    for file in ["piton-plugin.json", "init.luau", "service.luau"] {
         std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join(example).join(file), dir.join(file)).unwrap();
     }
     std::fs::write(dir.join("zeron.luau"), scaffold::SDK).unwrap();
@@ -303,7 +303,7 @@ async fn agents_the_account_pin_example_spreads_new_chats_across_saved_accounts(
     let dir = f.plugins.plugins_dir().join("account-pin");
     std::fs::create_dir_all(&dir).unwrap();
     let example = "../../apps/zgx/plugins-dev/account-pin";
-    for file in ["zeron-plugin.json", "init.luau", "service.luau"] {
+    for file in ["piton-plugin.json", "init.luau", "service.luau"] {
         std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join(example).join(file), dir.join(file)).unwrap();
     }
     std::fs::write(dir.join("zeron.luau"), scaffold::SDK).unwrap();
@@ -451,7 +451,7 @@ async fn messages_the_keep_going_example_continues_a_turn_that_asks() {
     let dir = f.plugins.plugins_dir().join("keep-going");
     std::fs::create_dir_all(&dir).unwrap();
     let example = "../../apps/zgx/plugins-dev/keep-going";
-    for file in ["zeron-plugin.json", "init.luau", "service.luau"] {
+    for file in ["piton-plugin.json", "init.luau", "service.luau"] {
         std::fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join(example).join(file), dir.join(file)).unwrap();
     }
     std::fs::write(dir.join("zeron.luau"), scaffold::SDK).unwrap();

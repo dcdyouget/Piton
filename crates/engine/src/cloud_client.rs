@@ -1,8 +1,8 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use zeron_proto::{
     BillingLink, BillingStatus, CloudReach, CloudSession, CloudSessions, CloudStatus, CloudUsage,
     GithubConnectProgress, GithubDeviceFlow, GithubRepo, HarnessId, VaultAccount,
@@ -24,7 +24,7 @@ use crate::http_error::describe_http_error;
 const HTTP_TIMEOUT: Duration = Duration::from_secs(20);
 
 pub(crate) const UNAVAILABLE: &str =
-    "Cloud needs a signed-in Zeron account with sync on. Sign in from Settings → Account.";
+    "Commercial Cloud, billing and Vault are unavailable in Piton.";
 
 fn http() -> reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
@@ -97,9 +97,12 @@ impl CloudClient {
         org_id: impl Into<String>,
         token: Arc<dyn TokenSource>,
     ) -> Self {
-        Self::with_http(edge_url, org_id, token, http())
+        // Production callers must never construct a commercial Cloud/Vault target.
+        let _ = (edge_url, org_id, token);
+        Self::unavailable()
     }
 
+    #[cfg(test)]
     fn with_http(
         edge_url: impl Into<String>,
         org_id: impl Into<String>,
@@ -419,7 +422,13 @@ impl CloudClient {
             usage: std::collections::HashMap<String, ReportedUsage>,
         }
         self.target()?
-            .call::<Reply>(reqwest::Method::GET, &["cloud", "plan-usage"], &[], None, "Read Cloud's usage")
+            .call::<Reply>(
+                reqwest::Method::GET,
+                &["cloud", "plan-usage"],
+                &[],
+                None,
+                "Read Cloud's usage",
+            )
             .await
             .map(|reply| reply.usage)
             .map_err(Failure::into_error)
@@ -1006,7 +1015,10 @@ pub(crate) async fn dispatch(
 ) -> Result<RpcReply, RpcError> {
     if matches!(
         method,
-        methods::VAULT_PUT_API_KEY | methods::VAULT_DISCONNECT | methods::VAULT_CONNECT_CODEX | methods::VAULT_CONNECT_CLAUDE
+        methods::VAULT_PUT_API_KEY
+            | methods::VAULT_DISCONNECT
+            | methods::VAULT_CONNECT_CODEX
+            | methods::VAULT_CONNECT_CLAUDE
     ) {
         crate::cloud_accounts::forget_active_accounts();
     }
@@ -1107,9 +1119,14 @@ pub(crate) async fn dispatch(
         methods::VAULT_PUT_API_KEY => {
             let p: PutKeyParams = params(raw)?;
             let devices = if p.authorized_devices.is_empty() {
-                let device = cloud.status().await.map_err(failed)?.device_id.ok_or_else(|| {
-                    RpcError::Failed("Turn Cloud on in Settings → Cloud first.".into())
-                })?;
+                let device = cloud
+                    .status()
+                    .await
+                    .map_err(failed)?
+                    .device_id
+                    .ok_or_else(|| {
+                        RpcError::Failed("Turn Cloud on in Settings → Cloud first.".into())
+                    })?;
                 vec![device]
             } else {
                 p.authorized_devices
@@ -1305,7 +1322,7 @@ impl Target {
         let bytes = self.call_raw(method, segments, query, body, what).await?;
         serde_json::from_slice::<T>(&bytes).map_err(|e| {
             Failure::Error(EngineError::Other(format!(
-                "{what}: unexpected reply from Zeron's servers ({e})"
+                "{what}: unexpected reply from Piton's servers ({e})"
             )))
         })
     }
@@ -1336,7 +1353,7 @@ impl Target {
         }
         let response = request.send().await.map_err(|e| {
             EngineError::Other(format!(
-                "Couldn't reach Zeron's servers: {}",
+                "Couldn't reach Piton's servers: {}",
                 describe_http_error(e)
             ))
         })?;
@@ -1357,7 +1374,6 @@ impl Target {
         Ok(bytes.to_vec())
     }
 }
-
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct CloudModelLists {
@@ -1385,7 +1401,11 @@ pub struct AccountCatalog {
 }
 
 impl CloudModelLists {
-    pub fn for_harness(&self, harness: &str, accounts: Option<&str>) -> Option<&[serde_json::Value]> {
+    pub fn for_harness(
+        &self,
+        harness: &str,
+        accounts: Option<&str>,
+    ) -> Option<&[serde_json::Value]> {
         let matched = accounts.and_then(|accounts| {
             self.catalogs
                 .get(harness)?
@@ -1428,7 +1448,7 @@ fn is_day(day: &str) -> bool {
 fn token_error(error: TokenError) -> Failure {
     Failure::Error(EngineError::Other(match error {
         TokenError::SignedOut => UNAVAILABLE.to_string(),
-        other => format!("Couldn't refresh your Zeron session: {other}"),
+        other => format!("Couldn't refresh your Piton session: {other}"),
     }))
 }
 
@@ -1458,14 +1478,14 @@ fn edge_error(status: u16, body: &[u8], what: &str) -> EngineError {
         (Some("not_authorized"), _) => "That device isn't allowed to use this credential.".into(),
         (Some("upstream"), _) => "The provider didn't answer — try again in a moment.".into(),
         (_, 400) => format!("{what}: the request was rejected."),
-        (_, 401) => "Your Zeron session expired — sign in again.".into(),
+        (_, 401) => "Your Piton session expired — sign in again.".into(),
         (_, 403) => "This account can't manage Cloud for this workspace.".into(),
         (_, 404) => format!("{what}: not found."),
         (_, 409) => "Cloud is busy with another change — try again in a moment.".into(),
         (_, 429) => "Too many requests — try again in a moment.".into(),
-        (_, 501 | 503) => "Cloud isn't available on this Zeron server yet.".into(),
+        (_, 501 | 503) => "Cloud isn't available on this Piton server yet.".into(),
         (_, status) if status >= 500 => {
-            format!("{what} failed on Zeron's servers ({status}) — try again.")
+            format!("{what} failed on Piton's servers ({status}) — try again.")
         }
         (_, status) => format!("{what} failed ({status})."),
     });
@@ -1479,6 +1499,25 @@ fn edge_error(status: u16, body: &[u8], what: &str) -> EngineError {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn piton_production_cloud_client_never_enables_commercial_access() {
+        let client = CloudClient::new(
+            "https://must-not-be-contacted.invalid",
+            "space",
+            Arc::new(zeron_rpc::StaticToken("link-secret".into())),
+        );
+        assert!(!client.is_available());
+        assert!(!client.status().await.unwrap().available);
+        assert!(!client.vault_status().await.unwrap().available);
+        assert!(
+            client
+                .put_api_key(VaultProvider::AnthropicKey, "secret", vec![])
+                .await
+                .is_err()
+        );
+    }
+
     use std::sync::Mutex;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use zeron_proto::{CloudState, GithubConnectState, VaultConnectionStatus};
@@ -1584,10 +1623,11 @@ mod tests {
         }
 
         fn client(&self, org: &str) -> CloudClient {
-            CloudClient::new(
+            CloudClient::with_http(
                 self.url.clone(),
                 org,
                 Arc::new(zeron_rpc::StaticToken("user-bearer".into())),
+                http(),
             )
         }
 
@@ -1661,7 +1701,9 @@ mod tests {
                 serde_json::json!({"chatId": "chat-1", "deviceId": "cloud-s1",
                     "spaceId": "sp-1", "state": "deleting", "createdAt": 3}),
             ),
-            ("DELETE", "/cloud/org_1") => (200, serde_json::json!({"state": "off", "available": true})),
+            ("DELETE", "/cloud/org_1") => {
+                (200, serde_json::json!({"state": "off", "available": true}))
+            }
             ("GET", "/cloud/org_1/usage?from=2026-09-29&to=2026-09-30") => (
                 200,
                 serde_json::json!({
@@ -1743,14 +1785,33 @@ mod tests {
         }))
         .unwrap();
         let ids = |models: Option<&[serde_json::Value]>| {
-            models.map(|m| m.iter().map(|v| v["id"].as_str().unwrap().to_owned()).collect::<Vec<_>>())
+            models.map(|m| {
+                m.iter()
+                    .map(|v| v["id"].as_str().unwrap().to_owned())
+                    .collect::<Vec<_>>()
+            })
         };
-        assert_eq!(ids(lists.for_harness("grok", Some("grok@paid"))), Some(vec!["grok-4.7-build-fast".into()]));
-        assert_eq!(ids(lists.for_harness("grok", Some("grok@other"))), Some(vec!["grok-4.7".into()]), "unknown accounts: the newest");
-        assert_eq!(ids(lists.for_harness("grok", None)), Some(vec!["grok-4.7".into()]));
+        assert_eq!(
+            ids(lists.for_harness("grok", Some("grok@paid"))),
+            Some(vec!["grok-4.7-build-fast".into()])
+        );
+        assert_eq!(
+            ids(lists.for_harness("grok", Some("grok@other"))),
+            Some(vec!["grok-4.7".into()]),
+            "unknown accounts: the newest"
+        );
+        assert_eq!(
+            ids(lists.for_harness("grok", None)),
+            Some(vec!["grok-4.7".into()])
+        );
         assert_eq!(lists.for_harness("pi", Some("codex@c1")), None);
-        let older: CloudModelLists = serde_json::from_value(serde_json::json!({ "models": { "pi": [{ "id": "a" }] } })).unwrap();
-        assert_eq!(ids(older.for_harness("pi", Some("codex@c1"))), Some(vec!["a".into()]));
+        let older: CloudModelLists =
+            serde_json::from_value(serde_json::json!({ "models": { "pi": [{ "id": "a" }] } }))
+                .unwrap();
+        assert_eq!(
+            ids(older.for_harness("pi", Some("codex@c1"))),
+            Some(vec!["a".into()])
+        );
     }
 
     #[test]
@@ -1830,7 +1891,9 @@ mod tests {
             edge.requests()
         );
         let _ = client.wake_session("chat-1", Some("xlarge"), None).await;
-        let _ = client.wake_session("chat-1", Some("large"), Some(false)).await;
+        let _ = client
+            .wake_session("chat-1", Some("large"), Some(false))
+            .await;
         let _ = client.retry_session("chat-1", Some("large")).await;
         let _ = client.set_machine("small").await;
         let sent: Vec<(String, serde_json::Value)> = edge
@@ -1841,8 +1904,15 @@ mod tests {
             .map(|r| (r.target.clone(), r.body.clone()))
             .collect();
         assert_eq!(sent[3].1, serde_json::json!({ "machine": "xlarge" }));
-        assert_eq!(sent[2].1, serde_json::json!({ "machine": "large", "wake": false }));
-        assert!(sent[1].0.ends_with("/sessions/chat-1/retry"), "{}", sent[1].0);
+        assert_eq!(
+            sent[2].1,
+            serde_json::json!({ "machine": "large", "wake": false })
+        );
+        assert!(
+            sent[1].0.ends_with("/sessions/chat-1/retry"),
+            "{}",
+            sent[1].0
+        );
         assert_eq!(sent[1].1, serde_json::json!({ "machine": "large" }));
         assert!(sent[0].0.ends_with("/machine"), "{}", sent[0].0);
         assert_eq!(sent[0].1, serde_json::json!({ "machine": "small" }));

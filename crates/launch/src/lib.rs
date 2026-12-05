@@ -1,3 +1,6 @@
+mod safety;
+pub use safety::{validate_data_dir, validate_ipc_port};
+
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -5,14 +8,14 @@ use std::process::{Child, Command, Stdio};
 pub const ENGINE_SUBCOMMAND: &str = "engine";
 
 #[cfg(target_os = "macos")]
-pub const ENGINE_EXECUTABLES: &[&str] = &["Zeron Engine", "zeron-engine"];
+pub const ENGINE_EXECUTABLES: &[&str] = &["Piton Engine", "piton-engine"];
 #[cfg(windows)]
-pub const ENGINE_EXECUTABLES: &[&str] = &["zeron-engine.exe"];
+pub const ENGINE_EXECUTABLES: &[&str] = &["piton-engine.exe"];
 #[cfg(not(any(target_os = "macos", windows)))]
-pub const ENGINE_EXECUTABLES: &[&str] = &["zeron-engine"];
+pub const ENGINE_EXECUTABLES: &[&str] = &["piton-engine"];
 
-pub const MANAGED_ENV: &str = "ZERON_MANAGED_ENGINE";
-pub const APP_ENV: &str = "ZERON_APP";
+pub const MANAGED_ENV: &str = "PITON_MANAGED_ENGINE";
+pub const APP_ENV: &str = "PITON_APP";
 
 static FULL_APP_ENGINE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
 
@@ -70,23 +73,25 @@ pub struct LaunchConfig {
 }
 
 pub fn launch(config: &LaunchConfig, app_exe: &Path) -> std::io::Result<Child> {
+    validate_ipc_port(config.ipc_port)?;
+    validate_data_dir(&config.data_dir, std::env::var_os("HOME").as_deref().map(Path::new))?;
     let mut command = engine_command(app_exe);
     command
         .env(MANAGED_ENV, "1")
         .env(APP_ENV, app_path(app_exe))
-        .env("ZERON_DATA_DIR", &config.data_dir)
-        .env("ZERON_IPC_PORT", config.ipc_port.to_string())
-        .env("ZERON_EDGE_URL", &config.edge_url)
+        .env("PITON_DATA_DIR", &config.data_dir)
+        .env("PITON_IPC_PORT", config.ipc_port.to_string())
+        .env("PITON_EDGE_URL", &config.edge_url)
         .env(
-            "ZERON_WORKOS_CLIENT_ID",
+            "PITON_WORKOS_CLIENT_ID",
             config.workos_client_id.as_deref().unwrap_or(""),
         );
     match &config.edge_token {
-        Some(token) => command.env("ZERON_EDGE_TOKEN", token),
-        None => command.env_remove("ZERON_EDGE_TOKEN"),
+        Some(token) => command.env("PITON_EDGE_TOKEN", token),
+        None => command.env_remove("PITON_EDGE_TOKEN"),
     };
     if let Some(org) = &config.org_id {
-        command.env("ZERON_ORG_ID", org);
+        command.env("PITON_ORG_ID", org);
     }
     spawn_detached(&mut command)
 }
@@ -173,7 +178,7 @@ pub fn exec_helper(app_exe: &Path, args: impl IntoIterator<Item = OsString>) -> 
             Err(error) => return error,
         };
         #[cfg(windows)]
-        if std::env::var_os("ZERON_INSTALLED_AT").is_some() {
+        if std::env::var_os("PITON_INSTALLED_AT").is_some() {
             ends_with_this_process(&child);
         }
         match child.wait() {
@@ -219,7 +224,7 @@ mod tests {
     #[test]
     fn engine_command_prefers_the_engine_beside_the_app() {
         let dir = tempfile::tempdir().unwrap();
-        let app = dir.path().join("zeron");
+        let app = dir.path().join("piton");
         std::fs::write(&app, "").unwrap();
         let command = engine_command(&app);
         assert_eq!(command.get_program(), app.as_os_str());
@@ -237,14 +242,25 @@ mod tests {
     }
 
     #[test]
+    fn an_upstream_engine_beside_piton_is_not_discovered() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = dir.path().join("piton");
+        for name in ["Zeron Engine", "zeron-engine", "zeron-engine.exe"] {
+            std::fs::write(dir.path().join(name), "").unwrap();
+        }
+        assert!(engine_executable(&app).is_none());
+        assert_eq!(engine_command(&app).get_program(), app.as_os_str());
+    }
+
+    #[test]
     fn app_path_is_the_bundle_on_macos_layouts() {
         assert_eq!(
-            app_path(Path::new("/Applications/Zeron.app/Contents/MacOS/zeron")),
-            PathBuf::from("/Applications/Zeron.app")
+            app_path(Path::new("/Applications/Piton.app/Contents/MacOS/piton")),
+            PathBuf::from("/Applications/Piton.app")
         );
         assert_eq!(
-            app_path(Path::new("/home/me/.zeron/app/current/zeron")),
-            PathBuf::from("/home/me/.zeron/app/current/zeron")
+            app_path(Path::new("/home/me/.piton/app/current/piton")),
+            PathBuf::from("/home/me/.piton/app/current/piton")
         );
     }
 
@@ -264,7 +280,7 @@ mod tests {
     #[test]
     fn a_missing_helper_is_an_error_not_a_hang() {
         let dir = tempfile::tempdir().unwrap();
-        let app = dir.path().join("zeron");
+        let app = dir.path().join("piton");
         let error = exec_helper(&app, [OsString::from("headless")]);
         assert_eq!(error.kind(), std::io::ErrorKind::NotFound);
     }

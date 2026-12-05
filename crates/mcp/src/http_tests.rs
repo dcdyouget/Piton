@@ -226,7 +226,7 @@ async fn modern_requests_are_stateless_and_header_checked() {
     assert_eq!(listed["result"]["resultType"], "complete");
     assert_eq!(listed["result"]["cacheScope"], "private");
     assert!(listed["result"]["ttlMs"].is_u64());
-    assert_eq!(listed["result"]["_meta"][META_SERVER_INFO]["name"], "zeron");
+    assert_eq!(listed["result"]["_meta"][META_SERVER_INFO]["name"], "piton");
 
     let call = modern(3, "tools/call", json!({ "name": "wait_on_background", "arguments": { "task_ids": ["t"] } }));
     for (headers, why) in [
@@ -754,7 +754,7 @@ async fn external_proxy_routes_enforces_auth_and_passes_headers_and_sse() {
     assert_eq!(status, 403, "external capability rejected on /mcp");
     assert!(
         grant_linear.run_file().is_err(),
-        "external capability must never be written to ZERON_RUN_FILE"
+        "external capability must never be written to PITON_RUN_FILE"
     );
 
     let (status, head, _) = exchange_path(port, "POST", "/mcp/server/linear", &[], "{}").await;

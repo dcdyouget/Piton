@@ -78,10 +78,10 @@ pub fn inspect(dir: &Path, under_plugins: bool) -> Inspected {
             return fail(inspected, super::files::LINK_ERROR.into());
         }
         Ok(meta) if meta.is_file() => {}
-        _ => return fail(inspected, "It has no zeron-plugin.json".into()),
+        _ => return fail(inspected, "It has no piton-plugin.json".into()),
     }
     let Ok(bytes) = std::fs::read(&manifest_path) else {
-        return fail(inspected, "Its zeron-plugin.json can't be read".into());
+        return fail(inspected, "Its piton-plugin.json can't be read".into());
     };
     inspected.manifest_bytes = bytes;
     let manifest = match Manifest::parse(&inspected.manifest_bytes) {
@@ -334,8 +334,8 @@ mod tests {
         let mismatch = inspect(&write_plugin(root.path(), "other", manifest("focus")), true);
         assert!(mismatch.error.unwrap().contains("doesn't match"));
 
-        let reserved = inspect(&write_plugin(root.path(), "zeron", manifest("zeron")), true);
-        assert_eq!(reserved.error.as_deref(), Some("Zeron already uses that name"));
+        let reserved = inspect(&write_plugin(root.path(), "piton", manifest("piton")), true);
+        assert_eq!(reserved.error.as_deref(), Some("Piton already uses that name"));
 
         let mut no_entry = manifest("noentry");
         no_entry["entry"] = serde_json::json!("main.luau");
@@ -351,7 +351,7 @@ mod tests {
             .iter()
             .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
             .collect();
-        assert_eq!(names, vec!["empty", "focus", "noentry", "other", "zeron"]);
+        assert_eq!(names, vec!["empty", "focus", "noentry", "other", "piton"]);
     }
 
     #[test]

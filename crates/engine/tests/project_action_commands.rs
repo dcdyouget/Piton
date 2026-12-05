@@ -16,7 +16,7 @@ async fn manual_and_setup_actions_preserve_long_multiline_commands() {
     let terminals = Terminals::new();
     for setup in [false, true] {
         let prefix = "printf '%s' '";
-        let suffix = "' > payload\nprintf '%s' \"$ZERON_PROJECT_ROOT\" > project-root\nprintf '%s' \"$ZERON_WORKTREE_PATH\" > worktree-path\nprintf '%s' 'quotes: \" $() ` ; é' > literal\n";
+        let suffix = "' > payload\nprintf '%s' \"$PITON_PROJECT_ROOT\" > project-root\nprintf '%s' \"$PITON_WORKTREE_PATH\" > worktree-path\nprintf '%s' 'quotes: \" $() ` ; é' > literal\n";
         let payload =
             "a".repeat(MAX_PROJECT_ACTION_COMMAND_BYTES - prefix.len() - suffix.trim_end().len());
         let command = format!("{prefix}{payload}{suffix}");
@@ -86,7 +86,7 @@ async fn actions_mark_what_they_start_with_their_terminal() {
             None,
             ProjectActionDraft {
                 name: "Dev server".into(),
-                command: "printf '%s' \"$ZERON_ORIGIN\" > origin".into(),
+                command: "printf '%s' \"$PITON_ORIGIN\" > origin".into(),
                 icon: ProjectActionIcon::Test,
                 run_on_worktree_create: false,
             },

@@ -29,7 +29,7 @@ fn probe(path: &std::path::Path, override_path: Option<&std::path::Path>, expect
     ] {
         command.env_remove(key);
     }
-    command.env("ZERON_NO_LOGIN_SHELL", "1");
+    command.env("PITON_NO_LOGIN_SHELL", "1");
     command
         .env("PATH", path)
         .env("CLAUDE_AVAILABILITY_EXPECTED", expected.to_string());

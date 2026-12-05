@@ -1061,7 +1061,7 @@ mod tests {
             redact_output("digest 3f786850e387550fdab836ed7e6dc881de23001b"),
             "digest [redacted]"
         );
-        let path = "/tmp/zeron/data/agent-accounts/.login-0123456789abcdef/auth.json";
+        let path = "/tmp/piton/data/agent-accounts/.login-0123456789abcdef/auth.json";
         assert_eq!(redact_output(path), path);
     }
 

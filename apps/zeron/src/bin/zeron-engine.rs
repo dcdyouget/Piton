@@ -3,6 +3,7 @@
 use zeron_cli::{Engines, Launch};
 
 fn main() -> anyhow::Result<()> {
+    zeron_cli::validate_environment()?;
     if let Some(result) = zeron_mcp::cli::try_fast_path() {
         return result;
     }
@@ -10,7 +11,7 @@ fn main() -> anyhow::Result<()> {
         Some("--noop-browser") => Ok(()),
         Some("mcp-proxy") => zeron_mcp::proxy::run(),
         Some("--version" | "-V") => {
-            println!("zeron-engine {}", zeron_update::current_version());
+            println!("piton-engine {}", zeron_update::current_version());
             Ok(())
         }
         Some("--build-id") => {
@@ -22,10 +23,10 @@ fn main() -> anyhow::Result<()> {
             Launch::Done(result) => result,
             Launch::Engine(command) => zeron_app::run_engine_command(command),
             Launch::Window { .. } => {
-                anyhow::bail!("zeron-engine has no window: open the Zeron app")
+                anyhow::bail!("piton-engine has no window: open the Piton app")
             }
             #[cfg(target_os = "linux")]
-            Launch::Appshot => anyhow::bail!("zeron-engine has no window: open the Zeron app"),
+            Launch::Appshot => anyhow::bail!("piton-engine has no window: open the Piton app"),
         },
     }
 }

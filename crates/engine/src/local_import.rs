@@ -50,7 +50,10 @@ pub struct LocalImportStatus {
     tag = "kind"
 )]
 pub enum ImportEvent {
-    Start { chats: usize, spaces: usize },
+    Start {
+        chats: usize,
+        spaces: usize,
+    },
     Chat {
         index: usize,
         total: usize,
@@ -75,6 +78,7 @@ pub struct LocalImporter {
 
 struct ImporterInner {
     data_dir: PathBuf,
+    marker_root: PathBuf,
     device_id: String,
     org_id: String,
     user_id: String,
@@ -99,6 +103,7 @@ impl LocalImporter {
         Self {
             inner: Arc::new(ImporterInner {
                 data_dir: data_dir.to_path_buf(),
+                marker_root: data_dir.to_path_buf(),
                 device_id: device_id.to_string(),
                 org_id: org_id.to_string(),
                 user_id: user_id.to_string(),
@@ -110,6 +115,15 @@ impl LocalImporter {
         }
     }
 
+    /// Keep explicit-import grants inside the complete linked profile boundary.
+    /// The source remains the original local profile; this does not trigger an import.
+    pub fn with_marker_root(mut self, root: &Path) -> Self {
+        Arc::get_mut(&mut self.inner)
+            .expect("configure importer before sharing")
+            .marker_root = root.to_path_buf();
+        self
+    }
+
     fn source_root(&self) -> PathBuf {
         self.inner.data_dir.join("profiles").join("local")
     }
@@ -119,7 +133,7 @@ impl LocalImporter {
     }
 
     fn marker_path(&self) -> PathBuf {
-        self.inner.data_dir.join(MARKER_FILE)
+        self.inner.marker_root.join(MARKER_FILE)
     }
 
     fn load_marker_locked(&self) -> Marker {
@@ -188,8 +202,7 @@ impl LocalImporter {
             return Ok(None);
         }
         let store = DocsStore::open(&root)?;
-        let Some(registry) =
-            crate::workspace_host::load_registry(&store, &self.inner.device_id)?
+        let Some(registry) = crate::workspace_host::load_registry(&store, &self.inner.device_id)?
         else {
             return Ok(None);
         };
@@ -485,6 +498,31 @@ mod tests {
         assert_eq!(chat["chatId"], "c1", "fields must be camelCase: {chat}");
     }
 
+    #[test]
+    fn linked_import_grants_cannot_cross_servers_with_same_org_and_user() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("profiles/local/uploads");
+        std::fs::create_dir_all(&source).unwrap();
+        let server_a = root.path().join("profiles/linked/server-a");
+        let server_b = root.path().join("profiles/linked/server-b");
+        std::fs::create_dir_all(&server_a).unwrap();
+        std::fs::create_dir_all(&server_b).unwrap();
+        let marker = r#"{"imports":[{"orgId":"space","userId":"user","importedAtMs":1,"importedChats":1,"importedSpaces":1}]}"#;
+        // A legacy grant is not authority for either server.
+        std::fs::write(root.path().join(super::MARKER_FILE), marker).unwrap();
+        assert!(
+            super::marker_grants_read_root_at(root.path(), &server_a, "space", "user").is_none()
+        );
+        std::fs::write(server_a.join(super::MARKER_FILE), marker).unwrap();
+        assert_eq!(
+            super::marker_grants_read_root_at(root.path(), &server_a, "space", "user"),
+            Some(source)
+        );
+        assert!(
+            super::marker_grants_read_root_at(root.path(), &server_b, "space", "user").is_none()
+        );
+    }
+
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     #[test]
     fn rename_noreplace_never_clobbers_existing_destination() {
@@ -508,7 +546,16 @@ mod tests {
 }
 
 pub fn marker_grants_read_root(data_dir: &Path, org_id: &str, user_id: &str) -> Option<PathBuf> {
-    let marker: Marker = std::fs::read_to_string(data_dir.join(MARKER_FILE))
+    marker_grants_read_root_at(data_dir, data_dir, org_id, user_id)
+}
+
+pub fn marker_grants_read_root_at(
+    data_dir: &Path,
+    marker_root: &Path,
+    org_id: &str,
+    user_id: &str,
+) -> Option<PathBuf> {
+    let marker: Marker = std::fs::read_to_string(marker_root.join(MARKER_FILE))
         .ok()
         .and_then(|raw| serde_json::from_str(&raw).ok())?;
     let hit = marker

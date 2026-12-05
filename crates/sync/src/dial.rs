@@ -12,15 +12,32 @@ use tokio_tungstenite::tungstenite::error::{Error as WsError, UrlError};
 const STAGGER: Duration = Duration::from_millis(250);
 
 pub type WsStream = crate::socket::Connection<MaybeTlsStream<crate::socket::ProgressIo<TcpStream>>>;
+pub type WsRequest = tokio_tungstenite::tungstenite::handshake::client::Request;
 
-pub async fn connect_ws(url: &str) -> Result<WsStream, WsError> {
-    connect_ws_with_headers(url).await.map(|(ws, _)| ws)
+pub fn request(url: &str) -> Result<WsRequest, crate::SyncError> {
+    url.into_client_request()
+        .map_err(|_| crate::SyncError::Protocol("invalid WebSocket endpoint".into()))
+}
+
+pub fn bearer_request(url: &str, token: &str) -> Result<WsRequest, crate::SyncError> {
+    use tokio_tungstenite::tungstenite::http::{HeaderValue, header::AUTHORIZATION};
+    let mut request = request(url)?;
+    let mut authorization = HeaderValue::from_str(&format!("Bearer {token}"))
+        .map_err(|_| crate::SyncError::Auth("invalid authorization header".into()))?;
+    authorization.set_sensitive(true);
+    request.headers_mut().insert(AUTHORIZATION, authorization);
+    Ok(request)
+}
+
+pub async fn connect_ws(request: impl IntoClientRequest) -> Result<WsStream, WsError> {
+    connect_ws_with_headers(request).await.map(|(ws, _)| ws)
 }
 
 pub async fn connect_ws_with_headers(
-    url: &str,
+    request: impl IntoClientRequest,
 ) -> Result<(WsStream, tokio_tungstenite::tungstenite::http::HeaderMap), WsError> {
-    tokio::time::timeout(Duration::from_secs(20), connect_ws_inner(url))
+    let request = request.into_client_request()?;
+    tokio::time::timeout(Duration::from_secs(20), connect_ws_inner(request))
         .await
         .map_err(|_| {
             WsError::Io(io::Error::new(
@@ -40,9 +57,8 @@ fn ws_config() -> tokio_tungstenite::tungstenite::protocol::WebSocketConfig {
 }
 
 async fn connect_ws_inner(
-    url: &str,
+    request: WsRequest,
 ) -> Result<(WsStream, tokio_tungstenite::tungstenite::http::HeaderMap), WsError> {
-    let request = url.into_client_request()?;
     let uri = request.uri();
     let host = uri
         .host()
@@ -134,6 +150,59 @@ fn interleave_families(addrs: Vec<SocketAddr>) -> VecDeque<SocketAddr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn bearer_is_sent_only_in_header_to_real_websocket_server() {
+        use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let paths = [
+            "/registry/org/ws?device=one",
+            "/chat2/chat/ws?device=one&hostDevice=two",
+            "/device/one/ws?role=host",
+            "/device/two/ws?role=client&connId=peer",
+        ];
+        let server = tokio::spawn(async move {
+            for path in paths {
+                let (socket, _) = listener.accept().await.unwrap();
+                let ws = tokio_tungstenite::accept_hdr_async(
+                    socket,
+                    move |request: &Request, response: Response| {
+                        assert_eq!(request.uri().to_string(), path);
+                        assert!(!request.uri().to_string().contains("secret"));
+                        assert!(!request.uri().to_string().contains("token="));
+                        assert_eq!(
+                            request.headers()["authorization"],
+                            "Bearer isolated-ws-secret"
+                        );
+                        Ok(response)
+                    },
+                )
+                .await
+                .unwrap();
+                drop(ws);
+            }
+        });
+        for path in paths {
+            let request =
+                bearer_request(&format!("ws://{address}{path}"), "isolated-ws-secret").unwrap();
+            assert!(!format!("{request:?}").contains("isolated-ws-secret"));
+            let socket = connect_ws(request).await.unwrap();
+            drop(socket);
+        }
+        server.await.unwrap();
+    }
+
+    #[test]
+    fn invalid_bearer_error_never_contains_the_credential() {
+        let error = bearer_request(
+            "ws://localhost/registry/org/ws",
+            "secret\r\nInjected: value",
+        )
+        .unwrap_err();
+        assert!(!error.to_string().contains("secret"));
+        assert!(!format!("{error:?}").contains("secret"));
+    }
 
     fn addr(s: &str) -> SocketAddr {
         s.parse().unwrap()

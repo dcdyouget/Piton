@@ -75,7 +75,7 @@ fn front_page_mirrors_the_desktop_sidebar() {
     assert_eq!(veil.indicator, ChatIndicator::Working);
     assert!(veil.working_since_ms.is_some());
     assert!(veil.pinned);
-    assert_eq!(veil.project.as_ref().unwrap().name, "zeron");
+    assert_eq!(veil.project.as_ref().unwrap().name, "piton");
     assert_eq!(veil.device_name.as_deref(), Some("MacBook Pro"));
     assert!(veil.device_online);
     assert_eq!(veil.model_label.as_deref(), Some("Fable 5"));
@@ -99,12 +99,12 @@ fn front_page_mirrors_the_desktop_sidebar() {
     assert_eq!(ids(&prs.merged), ["chat-picker"]);
     assert_eq!(ids(&prs.closed), ["chat-tabs"]);
 
-    let zeron = ws.project("space-zeron").unwrap();
+    let zeron = ws.project("space-piton").unwrap();
     assert_eq!(zeron.indicator, ChatIndicator::AwaitingInput);
     assert!(zeron.unseen_count >= 2);
-    let clone = ws.project("space-zeron-vps").unwrap();
+    let clone = ws.project("space-piton-vps").unwrap();
     assert_eq!(clone.group_key, zeron.group_key);
-    assert_eq!(clone.group_name, "zeron");
+    assert_eq!(clone.group_name, "piton");
     assert_eq!(clone.color_index, zeron.color_index);
     let cjk = ws.session("chat-cjk").unwrap();
     assert_eq!(cjk.project.as_ref().unwrap().color_index, zeron.color_index);
@@ -607,7 +607,7 @@ fn provider_switch_needs_a_host_that_switches() {
     let before = client.session_config("chat-blog").unwrap();
     let (result, _) = switched("chat-blog");
     let error = result.expect_err("an older host refuses").to_string();
-    assert!(error.contains("newer Zeron"), "{error}");
+    assert!(error.contains("newer Piton"), "{error}");
     assert_eq!(client.session_config("chat-blog").unwrap(), before);
     let mut model = before.clone();
     model.model = Some("another-model".into());

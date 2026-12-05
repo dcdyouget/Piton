@@ -4,7 +4,7 @@ fn main() {
             .join("../../dist/macos/Info-unbundled.plist");
         println!("cargo:rerun-if-changed={}", plist.display());
         println!(
-            "cargo:rustc-link-arg-bin=zeron=-Wl,-sectcreate,__TEXT,__info_plist,{}",
+            "cargo:rustc-link-arg-bin=piton=-Wl,-sectcreate,__TEXT,__info_plist,{}",
             plist.display()
         );
     }
@@ -13,7 +13,7 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         embed_resource::compile_for(
             "../../dist/windows/zeron.rc",
-            &["zeron"],
+            &["piton"],
             embed_resource::NONE,
         )
         .manifest_required()

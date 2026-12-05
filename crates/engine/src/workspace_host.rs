@@ -1757,8 +1757,8 @@ impl WsDerivedRegistryTransport {
         provider: &Arc<dyn zeron_sync::UrlProvider>,
         leaf: &str,
     ) -> Result<(reqwest::Url, Option<String>), zeron_sync::SyncError> {
-        let ws = provider.url().await?;
-        let mut u = reqwest::Url::parse(&ws)
+        let request = provider.request().await?;
+        let mut u = reqwest::Url::parse(&request.uri().to_string())
             .map_err(|e| zeron_sync::SyncError::Protocol(format!("bad ws url: {e}")))?;
         let scheme = if u.scheme() == "wss" { "https" } else { "http" };
         let _ = u.set_scheme(scheme);
@@ -1770,19 +1770,10 @@ impl WsDerivedRegistryTransport {
         };
         let new_path = format!("{base}/{leaf}");
         u.set_path(&new_path);
-        let token = u
-            .query_pairs()
-            .find(|(k, _)| k == "token")
-            .map(|(_, v)| v.into_owned());
-        let kept: Vec<(String, String)> = u
-            .query_pairs()
-            .filter(|(k, _)| k != "token")
-            .map(|(k, v)| (k.into_owned(), v.into_owned()))
-            .collect();
-        u.query_pairs_mut().clear();
-        for (k, v) in kept {
-            u.query_pairs_mut().append_pair(&k, &v);
-        }
+        let token = request.headers().get("authorization")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .map(str::to_owned);
         Ok((u, token))
     }
 }
@@ -1887,9 +1878,8 @@ mod tests {
 
         let dns = Arc::new(FailingDns::default());
         let transport = WsDerivedRegistryTransport {
-            url: Arc::new(zeron_sync::StaticUrl(
-                "wss://edge.invalid/registry/org/ws?token=token-secret".into(),
-            )),
+            url: crate::EdgeConfig::new("https://edge.invalid", Arc::new(zeron_rpc::StaticToken("token-secret".into())))
+                .room_url("/registry/org/ws"),
             client: dns.client(),
         };
         let pull = transport.fetch(0).await.unwrap_err();

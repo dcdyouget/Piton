@@ -4,9 +4,9 @@ use std::path::{Component, Path, PathBuf};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-pub const ZERON: &str = "zeron";
-pub const ZERON_DIR: &str = ".zeron";
-pub const MANIFEST: &str = "zeron-template.json";
+pub const ZERON: &str = "piton";
+pub const ZERON_DIR: &str = ".piton";
+pub const MANIFEST: &str = "piton-template.json";
 pub const HASHES: &str = ".hashes.json";
 pub const CATALOG: &str = ".catalog.json";
 pub const ACTIVE: &str = ".active";
@@ -17,7 +17,7 @@ pub const PREVIEW: &str = "preview.png";
 pub const REMOVED: &str = ".removed";
 const LUAURC: &str = ".luaurc";
 
-const NOT_SET_UP: &str = "Zeron hasn't set up its templates yet. Open Zeron once, then try again.";
+const NOT_SET_UP: &str = "Piton hasn't set up its templates yet. Open Piton once, then try again.";
 
 pub const MAP: &str = "\
 app.luau is the root: it builds the window from the rest.
@@ -27,9 +27,9 @@ screens/files is the files pane.
 ds/ is the design system: tokens.luau, themes/*.json, and the components.
 assets/ holds icons and art.
 Elements are named by id and class (id = \"…\", class = \"…\"): plugins place their nodes by those (describe_elements lists them), so keep the names to keep plugins working.
-screens/plugins and account/ always load Zeron's own, whatever the template has.
-Each saved edit shows live while Zeron is open and this template is in use.
-A file with an error falls back to Zeron's own for that file; template_status gives the error.";
+screens/plugins and account/ always load Piton's own, whatever the template has.
+Each saved edit shows live while Piton is open and this template is in use.
+A file with an error falls back to Piton's own for that file; template_status gives the error.";
 
 #[derive(Debug, Default, Deserialize)]
 struct Manifest {
@@ -378,7 +378,7 @@ pub fn create(dir: &Path, id: &str, name: &str, from: Option<&str>, guide: &Path
         ));
     }
     if id == ZERON {
-        return Err("zeron is the default template's id. Pick another one.".into());
+        return Err("piton is the default template's id. Pick another one.".into());
     }
     let target = dir.join(id);
     if std::fs::symlink_metadata(&target).is_ok() {
@@ -494,7 +494,7 @@ pub fn delete(dir: &Path, id: &str) -> Result<Value, String> {
     let manifest: Manifest = read_json(&folder.join(MANIFEST));
     if official(id, &folder, &manifest) {
         let name = manifest.name.unwrap_or_else(|| id.to_owned());
-        return Err(format!("{name} comes with Zeron and can't be deleted."));
+        return Err(format!("{name} comes with Piton and can't be deleted."));
     }
     let was_active = active(dir) == id;
     let removed = dir.join(REMOVED);
@@ -530,7 +530,7 @@ mod tests {
 
     fn dir(name: &str) -> PathBuf {
         let dir =
-            std::env::temp_dir().join(format!("zeron-templates-{name}-{}", std::process::id()));
+            std::env::temp_dir().join(format!("piton-templates-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -552,7 +552,7 @@ mod tests {
         write(&z.join("ds/.DS_Store"), "junk");
         write(
             &z.join(MANIFEST),
-            r#"{"id":"zeron","name":"Zeron","description":"Zeron's own.","author":"Zeron","version":"1","zeron_version":"0.9.0"}"#,
+            r#"{"id":"piton","name":"Piton","description":"Piton's own.","author":"Piton","version":"1","zeron_version":"0.9.0"}"#,
         );
         write(
             &z.join(HASHES),
@@ -585,13 +585,13 @@ mod tests {
         create(&d, "aaa", "Zulu", None, Path::new("docs/templates.md")).unwrap();
         write(&d.join("aaa").join(PREVIEW), "png");
         let list = list(&d).unwrap();
-        assert_eq!(ids(&list), ["zeron", "zz-top", "aaa"]);
-        assert_eq!(list["active"], "zeron");
+        assert_eq!(ids(&list), ["piton", "zz-top", "aaa"]);
+        assert_eq!(list["active"], "piton");
         assert_eq!(list["dir"], d.display().to_string());
         let zeron = &list["templates"][0];
         assert_eq!(zeron["builtin"], true);
         assert_eq!(zeron["active"], true);
-        assert_eq!(zeron["name"], "Zeron");
+        assert_eq!(zeron["name"], "Piton");
         assert_eq!(zeron["status"], "ok");
         assert_eq!(zeron["dir"], d.join(ZERON_DIR).display().to_string());
         let aaa = &list["templates"][2];
@@ -607,7 +607,7 @@ mod tests {
         assert!(
             super::list(&dir("list-empty"))
                 .unwrap_err()
-                .contains("Open Zeron once")
+                .contains("Open Piton once")
         );
     }
 
@@ -723,7 +723,7 @@ mod tests {
         ] {
             assert!(create(&d, bad, "Bad", None, Path::new("docs/templates.md")).is_err(), "{bad:?}");
         }
-        assert!(create(&d, "zeron", "Zeron", None, Path::new("docs/templates.md")).is_err());
+        assert!(create(&d, "piton", "Piton", None, Path::new("docs/templates.md")).is_err());
         assert!(valid_id("ab") && valid_id(&"x".repeat(40)) && valid_id("0-day"));
         create(&d, "mine", "Mine", None, Path::new("docs/templates.md")).unwrap();
         assert!(
@@ -754,12 +754,12 @@ mod tests {
 
         let bare = dir("use-bare");
         assert_eq!(
-            use_template(&bare, "zeron", None).unwrap(),
-            json!({ "active": "zeron", "preview": false })
+            use_template(&bare, "piton", None).unwrap(),
+            json!({ "active": "piton", "preview": false })
         );
-        assert_eq!(std::fs::read_to_string(bare.join(ACTIVE)).unwrap(), "zeron");
+        assert_eq!(std::fs::read_to_string(bare.join(ACTIVE)).unwrap(), "piton");
         std::fs::write(bare.join(ACTIVE), "  \n").unwrap();
-        assert_eq!(active(&bare), "zeron");
+        assert_eq!(active(&bare), "piton");
     }
 
     #[test]
@@ -811,7 +811,7 @@ mod tests {
             status(&d, "dead").unwrap()["root_error"],
             "app.luau:1: syntax error"
         );
-        let zeron = status(&d, "zeron").unwrap();
+        let zeron = status(&d, "piton").unwrap();
         assert_eq!(
             (zeron["files"].as_u64(), zeron["inherits"].as_u64()),
             (Some(5), Some(0))
@@ -844,7 +844,7 @@ mod tests {
             status(&d, "fresh").unwrap()["out_of_date"],
             json!(["ds/tokens.luau", "screens/shell/sidebar.luau"])
         );
-        assert_eq!(of("zeron")["status"], "ok");
+        assert_eq!(of("piton")["status"], "ok");
         assert!(version_out_of_date("0.8.0", "0.9.0"));
         assert!(!version_out_of_date("", "0.9.0") && !version_out_of_date("0.0.0", "0.9.0"));
     }
@@ -856,12 +856,12 @@ mod tests {
         create(&d, "other", "Other", None, Path::new("docs/templates.md")).unwrap();
         use_template(&d, "mine", None).unwrap();
         assert!(
-            delete(&d, "zeron")
+            delete(&d, "piton")
                 .unwrap_err()
                 .contains("can't be deleted")
         );
         assert!(delete(&d, "nope").is_err());
-        assert!(delete(&d, "../.zeron").is_err());
+        assert!(delete(&d, "../.piton").is_err());
 
         assert_eq!(
             delete(&d, "other").unwrap(),
@@ -869,9 +869,9 @@ mod tests {
         );
         assert_eq!(
             delete(&d, "mine").unwrap(),
-            json!({ "deleted": "mine", "active": "zeron" })
+            json!({ "deleted": "mine", "active": "piton" })
         );
-        assert_eq!(std::fs::read_to_string(d.join(ACTIVE)).unwrap(), "zeron");
+        assert_eq!(std::fs::read_to_string(d.join(ACTIVE)).unwrap(), "piton");
         assert!(!d.join("mine").exists());
         let removed: Vec<String> = std::fs::read_dir(d.join(REMOVED))
             .unwrap()
@@ -886,7 +886,7 @@ mod tests {
                 .join("app.luau")
                 .is_file()
         );
-        assert_eq!(ids(&list(&d).unwrap()), ["zeron"]);
+        assert_eq!(ids(&list(&d).unwrap()), ["piton"]);
         assert!(d.join(ZERON_DIR).join("app.luau").is_file());
     }
 
@@ -896,12 +896,12 @@ mod tests {
         let marked = |id: &str| {
             write(
                 &d.join(id).join(MANIFEST),
-                &format!(r#"{{"id":"{id}","name":"Zeron v2","author":"Zeron","builtin_template":"zeron-v2"}}"#),
+                &format!(r#"{{"id":"{id}","name":"Piton v2","author":"Piton","builtin_template":"piton-v2"}}"#),
             );
             write(&d.join(id).join("screens/shell/page.luau"), "-- v2");
         };
-        marked("zeron-v2");
-        marked("zeron-v2-2");
+        marked("piton-v2");
+        marked("piton-v2-2");
         marked("my-v2");
         marked("posing");
         write(&d.join("posing").join(".imported.json"), r#"{"key":"k","author":{"kind":"unknown"}}"#);
@@ -909,12 +909,12 @@ mod tests {
         let builtin = |id: &str| {
             list["templates"].as_array().unwrap().iter().find(|t| t["id"] == id).unwrap()["builtin"].clone()
         };
-        assert_eq!(builtin("zeron-v2"), true);
-        assert_eq!(builtin("zeron-v2-2"), true);
+        assert_eq!(builtin("piton-v2"), true);
+        assert_eq!(builtin("piton-v2-2"), true);
         assert_eq!(builtin("my-v2"), false);
         assert_eq!(builtin("posing"), false);
-        assert!(delete(&d, "zeron-v2").unwrap_err().contains("Zeron v2 comes with Zeron and can't be deleted"));
-        assert!(d.join("zeron-v2").is_dir());
+        assert!(delete(&d, "piton-v2").unwrap_err().contains("Piton v2 comes with Piton and can't be deleted"));
+        assert!(d.join("piton-v2").is_dir());
         assert!(delete(&d, "my-v2").is_ok());
         assert!(delete(&d, "posing").is_ok());
     }

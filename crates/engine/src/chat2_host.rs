@@ -603,7 +603,7 @@ mod frontier_tests {
     }
     #[test]
     fn encoded_empty_frontier_is_not_contained() {
-        let dir = std::env::temp_dir().join(format!("zeron-frontier2-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("piton-frontier2-{}", std::process::id()));
         let store = Arc::new(DocsStore::open(&dir).expect("store opens"));
         let doc = Arc::new(SessionDoc::from_doc(loro::LoroDoc::new()));
         let sink = EngineChatSink::new(&doc, store, "frontier-test-2");
@@ -617,7 +617,7 @@ mod frontier_tests {
 
     #[test]
     fn empty_frontier_is_not_contained() {
-        let dir = std::env::temp_dir().join(format!("zeron-frontier-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("piton-frontier-test-{}", std::process::id()));
         let store = Arc::new(DocsStore::open(&dir).expect("store opens"));
         let doc = Arc::new(SessionDoc::from_doc(loro::LoroDoc::new()));
         let sink = EngineChatSink::new(&doc, store, "frontier-test");

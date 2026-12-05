@@ -25,7 +25,13 @@ impl Store {
         let home = crate::executable::home_or_current_dir();
         let agent = agent_dir(agent);
         Self {
-            root: root.unwrap_or_else(|| agent.join("zeron-sessions")),
+            root: root.unwrap_or_else(|| {
+                let data = std::env::var_os("PITON_DATA_DIR")
+                    .filter(|dir| !dir.is_empty())
+                    .map(PathBuf::from)
+                    .unwrap_or_else(|| home.join(if cfg!(debug_assertions) { ".piton-staging" } else { ".piton" }));
+                data.join("pi-sessions")
+            }),
             agent,
             legacy: home.join(".pi/pi-acp/session-map.json"),
         }

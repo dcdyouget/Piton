@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::EngineError;
 
 pub const TRAILER: &str =
-    "Co-authored-by: zeronsh[bot] <346184242+zeronsh[bot]@users.noreply.github.com>";
+    "Co-authored-by: Piton <noreply@piton.invalid>";
 
 const HOOKS: &[&str] = &[
     "applypatch-msg",
@@ -85,7 +85,7 @@ impl CommitCredit {
     pub fn set(&self, enabled: bool) -> Result<CommitCreditStatus, EngineError> {
         if self.cloud {
             return Err(EngineError::Other(
-                "Cloud machines always credit Zeron in their commits.".into(),
+                "Cloud machines always credit Piton in their commits.".into(),
             ));
         }
         let next = Stored { enabled };
@@ -143,8 +143,8 @@ fn add_git_config(env: &mut BTreeMap<String, String>, key: &str, value: &str) {
 fn wrapper_script() -> String {
     format!(
         r#"#!/bin/sh
-# Zeron: run this repository's own hook, then credit Zeron in the commit.
-# Written by the Zeron engine (commit_credit.rs); safe to delete.
+# Piton: run this repository's own hook, then credit Piton in the commit.
+# Written by the Piton engine (commit_credit.rs); safe to delete.
 name=$(basename "$0")
 here=$(cd "$(dirname "$0")" && pwd -P)
 common=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
@@ -287,7 +287,7 @@ mod tests {
             .status
             .success()
         );
-        assert!(!message(repo.path()).contains("zeronsh"));
+        assert!(!message(repo.path()).contains(TRAILER));
     }
 
     #[test]

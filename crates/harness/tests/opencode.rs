@@ -1394,13 +1394,13 @@ async fn live_turn(
 }
 
 #[tokio::test]
-#[ignore = "drives a real opencode; set ZERON_OPENCODE_LIVE_EXE"]
+#[ignore = "drives a real opencode; set PITON_OPENCODE_LIVE_EXE"]
 async fn live_turns_against_a_real_opencode() {
-    let Some(exe) = std::env::var_os("ZERON_OPENCODE_LIVE_EXE") else {
-        eprintln!("ZERON_OPENCODE_LIVE_EXE unset; skipping");
+    let Some(exe) = std::env::var_os("PITON_OPENCODE_LIVE_EXE") else {
+        eprintln!("PITON_OPENCODE_LIVE_EXE unset; skipping");
         return;
     };
-    let model = std::env::var("ZERON_OPENCODE_LIVE_MODEL")
+    let model = std::env::var("PITON_OPENCODE_LIVE_MODEL")
         .unwrap_or_else(|_| "opencode/big-pickle".to_owned());
     let root = tempfile::tempdir().unwrap();
     let project = root.path().join("project dir");
@@ -1496,13 +1496,13 @@ async fn live_turns_against_a_real_opencode() {
 }
 
 #[tokio::test]
-#[ignore = "drives a real opencode; set ZERON_OPENCODE_LIVE_EXE"]
+#[ignore = "drives a real opencode; set PITON_OPENCODE_LIVE_EXE"]
 async fn live_access_modes_against_a_real_opencode() {
-    let Some(exe) = std::env::var_os("ZERON_OPENCODE_LIVE_EXE") else {
-        eprintln!("ZERON_OPENCODE_LIVE_EXE unset; skipping");
+    let Some(exe) = std::env::var_os("PITON_OPENCODE_LIVE_EXE") else {
+        eprintln!("PITON_OPENCODE_LIVE_EXE unset; skipping");
         return;
     };
-    let model = std::env::var("ZERON_OPENCODE_LIVE_MODEL")
+    let model = std::env::var("PITON_OPENCODE_LIVE_MODEL")
         .unwrap_or_else(|_| "opencode/big-pickle".to_owned());
     for access in [AccessMode::Supervised, AccessMode::AutoAcceptEdits] {
         let root = tempfile::tempdir().unwrap();

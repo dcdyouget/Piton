@@ -24,10 +24,43 @@ pub enum SyncError {
 }
 
 pub trait UrlProvider: Send + Sync + 'static {
+    /// The endpoint and routing parameters only; credentials belong in request headers.
     fn url(&self) -> BoxFuture<'static, Result<String, SyncError>>;
+
+    /// Resolve fresh credentials for this connection attempt when authentication is needed.
+    fn request(&self) -> BoxFuture<'static, Result<crate::dial::WsRequest, SyncError>> {
+        let url = self.url();
+        Box::pin(async move { crate::dial::request(&url.await?) })
+    }
 }
 
 pub struct StaticUrl(pub String);
+
+impl StaticUrl {
+    pub fn with_bearer(url: impl Into<String>, token: impl Into<String>) -> StaticBearerUrl {
+        StaticBearerUrl {
+            url: url.into(),
+            token: token.into(),
+        }
+    }
+}
+
+pub struct StaticBearerUrl {
+    url: String,
+    token: String,
+}
+
+impl UrlProvider for StaticBearerUrl {
+    fn url(&self) -> BoxFuture<'static, Result<String, SyncError>> {
+        let url = self.url.clone();
+        Box::pin(async move { Ok(url) })
+    }
+
+    fn request(&self) -> BoxFuture<'static, Result<crate::dial::WsRequest, SyncError>> {
+        let (url, token) = (self.url.clone(), self.token.clone());
+        Box::pin(async move { crate::dial::bearer_request(&url, &token) })
+    }
+}
 
 impl UrlProvider for StaticUrl {
     fn url(&self) -> BoxFuture<'static, Result<String, SyncError>> {

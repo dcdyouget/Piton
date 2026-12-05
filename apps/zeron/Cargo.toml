@@ -10,14 +10,15 @@ name = "zeron_app"
 path = "src/lib.rs"
 
 [[bin]]
-name = "zeron"
+name = "piton"
 path = "src/main.rs"
 
 [[bin]]
-name = "zeron-engine"
+name = "piton-engine"
 path = "src/bin/zeron-engine.rs"
 
 [dependencies]
+piton-link = { path = "../../crates/link" }
 zeron-engine.workspace = true
 zeron-rpc.workspace = true
 zeron-proto.workspace = true

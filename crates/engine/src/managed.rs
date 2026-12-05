@@ -9,11 +9,123 @@ use zeron_rpc::{RpcError, RpcReply, RpcService, methods};
 use crate::{Engine, EngineConfig, InstanceLock, WorkspaceScope, deferred, desktop_notify};
 
 pub use zeron_launch::{
-    APP_ENV, ENGINE_EXECUTABLES, ENGINE_SUBCOMMAND, MANAGED_ENV, app_path, engine_command,
-    reap, spawn_detached,
+    APP_ENV, ENGINE_EXECUTABLES, ENGINE_SUBCOMMAND, MANAGED_ENV, app_path, engine_command, reap,
+    spawn_detached,
 };
 
 const HANDOFF: Duration = Duration::from_secs(60);
+
+// All entry points (IPC, peer RPC and agent MCP) share this dispatch gate. A
+// subscription releases its permit as soon as its RpcReply is constructed; its
+// stream does not keep the engine busy forever.
+static RPC_ADMISSION: std::sync::LazyLock<Arc<RpcAdmission>> =
+    std::sync::LazyLock::new(|| Arc::new(RpcAdmission::default()));
+
+#[derive(Default)]
+struct RpcAdmission {
+    state: std::sync::Mutex<AdmissionState>,
+}
+
+#[derive(Default)]
+struct AdmissionState {
+    in_flight: usize,
+    stopping: bool,
+}
+
+pub(crate) struct RpcPermit(Arc<RpcAdmission>);
+
+impl Drop for RpcPermit {
+    fn drop(&mut self) {
+        self.0.state.lock().unwrap().in_flight -= 1;
+    }
+}
+
+pub(crate) fn admit_rpc() -> Result<RpcPermit, RpcError> {
+    RPC_ADMISSION.enter()
+}
+
+fn link_busy(reason: &str) -> RpcError {
+    RpcError::Failed(format!("link_busy: {reason}"))
+}
+
+impl RpcAdmission {
+    fn enter(self: &Arc<Self>) -> Result<RpcPermit, RpcError> {
+        let mut state = self.state.lock().unwrap();
+        if state.stopping {
+            return Err(RpcError::Failed("engine_stopping".into()));
+        }
+        state.in_flight += 1;
+        Ok(RpcPermit(self.clone()))
+    }
+
+    fn begin_stop(self: &Arc<Self>) -> Result<IdleStop, RpcError> {
+        let mut state = self.state.lock().unwrap();
+        if state.stopping {
+            return Err(RpcError::Failed("engine_stopping".into()));
+        }
+        if state.in_flight != 0 {
+            return Err(link_busy(
+                "an RPC request is still in progress; retry when idle",
+            ));
+        }
+        state.stopping = true;
+        Ok(IdleStop {
+            gate: self.clone(),
+            docs: None,
+            committed: false,
+        })
+    }
+}
+
+// Cancellation and every rejected check restore admission and document work.
+// A successful stop leaves both closed until the process exits.
+struct IdleStop {
+    gate: Arc<RpcAdmission>,
+    docs: Option<crate::doc_host::DocHost>,
+    committed: bool,
+}
+
+impl Drop for IdleStop {
+    fn drop(&mut self) {
+        if !self.committed {
+            if let Some(docs) = &self.docs {
+                docs.lift_quiesce();
+            }
+            self.gate.state.lock().unwrap().stopping = false;
+        }
+    }
+}
+
+fn require_idle(active: bool, pending: bool, terminals: bool) -> Result<(), RpcError> {
+    if active || pending {
+        return Err(link_busy("chats still have active or pending work"));
+    }
+    if terminals {
+        return Err(link_busy(
+            "close open terminals before changing the device link",
+        ));
+    }
+    Ok(())
+}
+
+fn require_core_idle(core: &crate::EngineCore) -> Result<(), RpcError> {
+    require_idle(
+        core.sessions.any_active(),
+        !core.sessions.chats_with_work().is_empty() || core.doc_host.has_waiting_commands(),
+        core.terminals.any_open(),
+    )?;
+    // RunCommand(background=true) may have no chat and returns before its
+    // process exits, so neither sessions nor the RPC dispatch gate covers it.
+    if core.commands.running() > 0 {
+        return Err(link_busy("commands are still running"));
+    }
+    if core.agent_accounts.has_pending_login() {
+        return Err(link_busy(
+            "finish or cancel the provider sign-in before changing the device link",
+        ));
+    }
+    Ok(())
+}
 
 pub fn launch(config: &EngineConfig, app_exe: &Path) -> std::io::Result<Child> {
     zeron_launch::launch(
@@ -35,9 +147,41 @@ struct ManagedRpc {
     data_dir: PathBuf,
     runtime: Arc<tokio::sync::Mutex<Option<crate::EngineRuntime>>>,
     quit: crate::keep_running::QuitWhenIdle,
+    admission: Arc<RpcAdmission>,
 }
 
 impl ManagedRpc {
+    async fn stop_only_if_idle(&self) -> Result<RpcReply, RpcError> {
+        let mut stop = self.admission.begin_stop()?;
+        let runtime = self.runtime.lock().await;
+        let runtime = runtime
+            .as_ref()
+            .ok_or_else(|| link_busy("engine is starting; retry when ready"))?;
+        let core = runtime.core();
+        require_core_idle(core)?;
+        stop.docs = Some(core.doc_host.clone());
+        // Also fence work admitted through document sync/recovery, which does
+        // not pass through RPC. This waits for an existing dispatch to settle.
+        core.doc_host
+            .quiesce_for_sleep()
+            .await
+            .map_err(|why| link_busy(&why))?;
+        require_core_idle(core)?;
+        core.doc_host.hold_work_until_shutdown();
+        runtime.disconnect_edge();
+        stop.committed = true;
+        self.schedule_stop();
+        RpcReply::value(&serde_json::json!({ "ok": true }))
+    }
+
+    fn schedule_stop(&self) {
+        let stop_tx = self.stop_tx.clone();
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let _ = stop_tx.send(());
+        });
+    }
+
     async fn sessions(&self) -> Option<crate::sessions::SessionsEngine> {
         self.runtime
             .lock()
@@ -59,6 +203,22 @@ impl ManagedRpc {
 impl RpcService for ManagedRpc {
     async fn handle(&self, method: &str, params: serde_json::Value) -> Result<RpcReply, RpcError> {
         use crate::keep_running as keep;
+        if method == methods::STOP_ENGINE {
+            if !zeron_rpc::caller().is_local() {
+                return Err(RpcError::Failed("local_caller_required".into()));
+            }
+            let only_if_idle = match params.get("onlyIfIdle") {
+                None => false,
+                Some(serde_json::Value::Bool(value)) => *value,
+                Some(_) => return Err(RpcError::BadParams("onlyIfIdle must be a boolean".into())),
+            };
+            if only_if_idle {
+                return self.stop_only_if_idle().await;
+            }
+            self.schedule_stop();
+            return RpcReply::value(&serde_json::json!({ "ok": true }));
+        }
+        let _admission = self.admission.enter()?;
         if zeron_rpc::caller().is_local()
             && !matches!(method, methods::APP_QUITTING | methods::QUIT_CHECK)
             && self.quit.disarm()
@@ -66,14 +226,6 @@ impl RpcService for ManagedRpc {
             tracing::info!(method, "the app is back: the engine keeps running");
         }
         match method {
-            methods::STOP_ENGINE => {
-                let stop_tx = self.stop_tx.clone();
-                tokio::spawn(async move {
-                    tokio::time::sleep(Duration::from_millis(500)).await;
-                    let _ = stop_tx.send(());
-                });
-                RpcReply::value(&serde_json::json!({ "ok": true }))
-            }
             methods::GET_BACKGROUND_SETTINGS => RpcReply::value(&keep::load(&self.data_dir)),
             methods::SET_BACKGROUND_SETTINGS => {
                 let settings: keep::BackgroundSettings = serde_json::from_value(params)
@@ -99,22 +251,28 @@ impl RpcService for ManagedRpc {
                     .unwrap_or(false);
                 let mut stopped = 0;
                 if stop_work
-                    && let (Some(sessions), Some(doc_host)) = (self.sessions().await, self.doc_host().await)
+                    && let (Some(sessions), Some(doc_host)) =
+                        (self.sessions().await, self.doc_host().await)
                 {
                     for chat in sessions.chats_with_work() {
-                        match doc_host.queue_command(
-                            &chat,
-                            zeron_doc::SessionCommandPayload::Interrupt {},
-                        ) {
+                        match doc_host
+                            .queue_command(&chat, zeron_doc::SessionCommandPayload::Interrupt {})
+                        {
                             Ok(_) => stopped += 1,
-                            Err(err) => tracing::warn!(chat, error = %err, "couldn't stop a chat as the app quit"),
+                            Err(err) => {
+                                tracing::warn!(chat, error = %err, "couldn't stop a chat as the app quit")
+                            }
                         }
                     }
                 }
                 if let Some(sessions) = self.sessions().await {
                     tokio::spawn(async move { sessions.warm_stop_all().await });
                 }
-                tracing::info!(stop_work, stopped, "the app quit: stopping once nothing is pending");
+                tracing::info!(
+                    stop_work,
+                    stopped,
+                    "the app quit: stopping once nothing is pending"
+                );
                 self.quit.arm();
                 RpcReply::value(&serde_json::json!({ "ok": true, "stopped": stopped }))
             }
@@ -137,9 +295,7 @@ async fn stop_after_quit(
         tokio::time::sleep(Duration::from_secs(1)).await;
     };
     crate::keep_running::wait_until_idle_after_quit(quit, move || {
-        sessions
-            .as_ref()
-            .map_or(0, crate::keep_running::pending)
+        sessions.as_ref().map_or(0, crate::keep_running::pending)
     })
     .await;
 }
@@ -163,7 +319,7 @@ fn installed_executable(exe: &Path, install: &zeron_update::InstallKind) -> Path
             bundle.join("Contents").join("MacOS").join(name)
         }
         #[cfg(windows)]
-        zeron_update::InstallKind::WindowsPortable { directory } => directory.join("zeron.exe"),
+        zeron_update::InstallKind::WindowsPortable { directory } => directory.join("piton.exe"),
         _ => exe.to_path_buf(),
     }
 }
@@ -180,18 +336,18 @@ pub(crate) fn mcp_executable() -> Option<PathBuf> {
         return Some(exe);
     }
     let installed = installed_executable(&exe, &zeron_update::detect_install());
-    tracing::info!(stale = %exe.display(), installed = %installed.display(), "this engine's image moved; agents launch the installed Zeron MCP");
+    tracing::info!(stale = %exe.display(), installed = %installed.display(), "this engine's image moved; agents launch the installed Piton MCP");
     installed.exists().then_some(installed)
 }
 
 #[cfg(unix)]
-const UNIX_SHIM_HEADER: &str = "#!/bin/sh\n# zeron-managed-cli-shim\n";
+const UNIX_SHIM_HEADER: &str = "#!/bin/sh\n# piton-managed-cli-shim\n";
 #[cfg(any(windows, test))]
-const WINDOWS_CMD_HEADER: &str = "@echo off\r\n@rem zeron-managed-cli-shim\r\n";
+const WINDOWS_CMD_HEADER: &str = "@echo off\r\n@rem piton-managed-cli-shim\r\n";
 #[cfg(any(windows, test))]
-const WINDOWS_EXE_MARKER_HEADER: &str = "zeron-managed-exe-v2\n";
+const WINDOWS_EXE_MARKER_HEADER: &str = "piton-managed-exe-v2\n";
 #[cfg(any(windows, test))]
-const WINDOWS_EXE_MARKER_V1_HEADER: &str = "zeron-managed-exe-v1\n";
+const WINDOWS_EXE_MARKER_V1_HEADER: &str = "piton-managed-exe-v1\n";
 
 pub(crate) fn ensure_cli_shim(data_dir: &Path) -> Option<PathBuf> {
     let exe = mcp_executable()?;
@@ -205,7 +361,7 @@ fn install_cli_shim_for(data_dir: &Path, exe: &Path) -> Option<PathBuf> {
             if meta.file_type().is_symlink() || !meta.file_type().is_dir() {
                 tracing::warn!(
                     dir = %bin_dir.display(),
-                    "refusing to install Zeron CLI shim: destination dir is not a real directory"
+                    "refusing to install Piton CLI shim: destination dir is not a real directory"
                 );
                 return None;
             }
@@ -217,20 +373,20 @@ fn install_cli_shim_for(data_dir: &Path, exe: &Path) -> Option<PathBuf> {
                 let mut builder = std::fs::DirBuilder::new();
                 builder.recursive(true).mode(0o700);
                 if let Err(err) = builder.create(&bin_dir) {
-                    tracing::warn!(dir = %bin_dir.display(), error = %err, "could not create Zeron CLI shim dir");
+                    tracing::warn!(dir = %bin_dir.display(), error = %err, "could not create Piton CLI shim dir");
                     return None;
                 }
             }
             #[cfg(not(unix))]
             {
                 if let Err(err) = std::fs::create_dir_all(&bin_dir) {
-                    tracing::warn!(dir = %bin_dir.display(), error = %err, "could not create Zeron CLI shim dir");
+                    tracing::warn!(dir = %bin_dir.display(), error = %err, "could not create Piton CLI shim dir");
                     return None;
                 }
             }
         }
         Err(err) => {
-            tracing::warn!(dir = %bin_dir.display(), error = %err, "could not inspect Zeron CLI shim dir");
+            tracing::warn!(dir = %bin_dir.display(), error = %err, "could not inspect Piton CLI shim dir");
             return None;
         }
     }
@@ -244,33 +400,33 @@ fn install_cli_shim_for(data_dir: &Path, exe: &Path) -> Option<PathBuf> {
 
         let exe_str = exe.to_str()?;
         if exe_str.contains('\0') {
-            tracing::warn!("refusing to install Zeron CLI shim for path containing NUL");
+            tracing::warn!("refusing to install Piton CLI shim for path containing NUL");
             return None;
         }
         let escaped = exe_str.replace('\'', "'\\''");
         let content = format!("{UNIX_SHIM_HEADER}exec '{escaped}' \"$@\"\n");
-        let shim = bin_dir.join("zeron");
+        let shim = bin_dir.join("piton");
 
         match std::fs::symlink_metadata(&shim) {
             Ok(meta) => {
                 if !meta.file_type().is_file() {
                     tracing::warn!(
                         path = %shim.display(),
-                        "refusing to overwrite non-regular file at Zeron CLI shim path"
+                        "refusing to overwrite non-regular file at Piton CLI shim path"
                     );
                     return None;
                 }
                 let existing = match std::fs::read_to_string(&shim) {
                     Ok(s) => s,
                     Err(err) => {
-                        tracing::warn!(path = %shim.display(), error = %err, "refusing to overwrite unreadable Zeron CLI shim");
+                        tracing::warn!(path = %shim.display(), error = %err, "refusing to overwrite unreadable Piton CLI shim");
                         return None;
                     }
                 };
                 if !existing.starts_with(UNIX_SHIM_HEADER) {
                     tracing::warn!(
                         path = %shim.display(),
-                        "refusing to overwrite unrecognized file at Zeron CLI shim path"
+                        "refusing to overwrite unrecognized file at Piton CLI shim path"
                     );
                     return None;
                 }
@@ -281,13 +437,13 @@ fn install_cli_shim_for(data_dir: &Path, exe: &Path) -> Option<PathBuf> {
             }
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
             Err(err) => {
-                tracing::warn!(path = %shim.display(), error = %err, "could not inspect Zeron CLI shim");
+                tracing::warn!(path = %shim.display(), error = %err, "could not inspect Piton CLI shim");
                 return None;
             }
         }
 
         let nonce = uuid::Uuid::new_v4().simple();
-        let tmp = bin_dir.join(format!(".zeron-shim-{}-{nonce}.tmp", std::process::id()));
+        let tmp = bin_dir.join(format!(".piton-shim-{}-{nonce}.tmp", std::process::id()));
         let mut file = match std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -296,35 +452,35 @@ fn install_cli_shim_for(data_dir: &Path, exe: &Path) -> Option<PathBuf> {
         {
             Ok(f) => f,
             Err(err) => {
-                tracing::warn!(error = %err, "could not create Zeron CLI shim temp file");
+                tracing::warn!(error = %err, "could not create Piton CLI shim temp file");
                 return None;
             }
         };
-        if let Err(err) = file.write_all(content.as_bytes()).and_then(|()| file.sync_all()) {
+        if let Err(err) = file
+            .write_all(content.as_bytes())
+            .and_then(|()| file.sync_all())
+        {
             drop(file);
             let _ = std::fs::remove_file(&tmp);
-            tracing::warn!(error = %err, "could not write Zeron CLI shim");
+            tracing::warn!(error = %err, "could not write Piton CLI shim");
             return None;
         }
         drop(file);
         if let Err(err) = std::fs::rename(&tmp, &shim) {
             let _ = std::fs::remove_file(&tmp);
-            tracing::warn!(error = %err, "could not install Zeron CLI shim");
+            tracing::warn!(error = %err, "could not install Piton CLI shim");
             return None;
         }
     }
 
     #[cfg(windows)]
     {
-        let is_real_zeron_exe = exe
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| {
-                matches!(
-                    n.to_ascii_lowercase().as_str(),
-                    "zeron.exe" | "zeron-engine.exe" | "zeron engine.exe"
-                )
-            });
+        let is_real_zeron_exe = exe.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+            matches!(
+                n.to_ascii_lowercase().as_str(),
+                "piton.exe" | "piton-engine.exe" | "piton engine.exe"
+            )
+        });
         if !install_windows_cli_shim(&bin_dir, exe, is_real_zeron_exe) {
             return None;
         }
@@ -334,17 +490,17 @@ fn install_cli_shim_for(data_dir: &Path, exe: &Path) -> Option<PathBuf> {
 }
 
 fn acquire_shim_install_lock(bin_dir: &Path) -> Option<std::fs::File> {
-    let lock_path = bin_dir.join(".zeron-shim.lock");
+    let lock_path = bin_dir.join(".piton-shim.lock");
     match std::fs::symlink_metadata(&lock_path) {
         Ok(meta) if !meta.file_type().is_file() => {
             tracing::warn!(
                 path = %lock_path.display(),
-                "refusing to lock non-regular Zeron CLI shim lock path"
+                "refusing to lock non-regular Piton CLI shim lock path"
             );
             return None;
         }
         Err(err) if err.kind() != std::io::ErrorKind::NotFound => {
-            tracing::warn!(path = %lock_path.display(), error = %err, "could not inspect Zeron CLI shim lock");
+            tracing::warn!(path = %lock_path.display(), error = %err, "could not inspect Piton CLI shim lock");
             return None;
         }
         _ => {}
@@ -359,12 +515,12 @@ fn acquire_shim_install_lock(bin_dir: &Path) -> Option<std::fs::File> {
     let file = match opts.open(&lock_path) {
         Ok(f) => f,
         Err(err) => {
-            tracing::warn!(path = %lock_path.display(), error = %err, "could not open Zeron CLI shim lock");
+            tracing::warn!(path = %lock_path.display(), error = %err, "could not open Piton CLI shim lock");
             return None;
         }
     };
     if let Err(err) = file.lock() {
-        tracing::warn!(path = %lock_path.display(), error = %err, "could not acquire Zeron CLI shim lock");
+        tracing::warn!(path = %lock_path.display(), error = %err, "could not acquire Piton CLI shim lock");
         return None;
     }
     Some(file)
@@ -774,7 +930,7 @@ fn replace_verified_windows_exe(
     #[cfg(windows)]
     {
         let nonce = uuid::Uuid::new_v4().simple();
-        let aside = bin_dir.join(format!(".zeron-old-{}-{nonce}.tmp", std::process::id()));
+        let aside = bin_dir.join(format!(".piton-old-{}-{nonce}.tmp", std::process::id()));
         if !win_handle_ops::rename_open_handle_no_replace(&verified_old, &aside) {
             return false;
         }
@@ -788,7 +944,7 @@ fn replace_verified_windows_exe(
     #[cfg(not(windows))]
     {
         let nonce = uuid::Uuid::new_v4().simple();
-        let tmp = bin_dir.join(format!(".zeron-exe-{}-{nonce}.tmp", std::process::id()));
+        let tmp = bin_dir.join(format!(".piton-exe-{}-{nonce}.tmp", std::process::id()));
         if std::fs::hard_link(new_exe, &tmp).is_err() {
             return false;
         }
@@ -820,7 +976,11 @@ fn write_atomic_no_replace(bin_dir: &Path, prefix: &str, dest: &Path, content: &
         Ok(f) => f,
         Err(_) => return false,
     };
-    if file.write_all(content).and_then(|()| file.sync_all()).is_err() {
+    if file
+        .write_all(content)
+        .and_then(|()| file.sync_all())
+        .is_err()
+    {
         drop(file);
         let _ = std::fs::remove_file(&tmp);
         return false;
@@ -909,7 +1069,9 @@ fn inspect_windows_exe_shim(
             sha256,
             previous_sha256,
             ..
-        }) if actual_sha256 == sha256 || previous_sha256.as_deref() == Some(actual_sha256.as_str()) => {
+        }) if actual_sha256 == sha256
+            || previous_sha256.as_deref() == Some(actual_sha256.as_str()) =>
+        {
             ExistingWindowsExe::Managed {
                 file,
                 sha256: actual_sha256,
@@ -945,20 +1107,20 @@ fn write_atomic_regular_file(bin_dir: &Path, prefix: &str, dest: &Path, content:
     {
         Ok(f) => f,
         Err(err) => {
-            tracing::warn!(error = %err, "could not create Zeron CLI shim temp file");
+            tracing::warn!(error = %err, "could not create Piton CLI shim temp file");
             return false;
         }
     };
     if let Err(err) = file.write_all(content).and_then(|()| file.sync_all()) {
         drop(file);
         let _ = std::fs::remove_file(&tmp);
-        tracing::warn!(error = %err, "could not write Zeron CLI shim");
+        tracing::warn!(error = %err, "could not write Piton CLI shim");
         return false;
     }
     drop(file);
     if let Err(err) = std::fs::rename(&tmp, dest) {
         let _ = std::fs::remove_file(&tmp);
-        tracing::warn!(error = %err, "could not install Zeron CLI shim");
+        tracing::warn!(error = %err, "could not install Piton CLI shim");
         return false;
     }
     true
@@ -969,15 +1131,15 @@ fn install_windows_cli_shim(bin_dir: &Path, exe: &Path, is_real_zeron_exe: bool)
     let Some(_install_lock) = acquire_shim_install_lock(bin_dir) else {
         return false;
     };
-    let exe_shim = bin_dir.join("zeron.exe");
-    let cmd_shim = bin_dir.join("zeron.cmd");
-    let marker = bin_dir.join(".zeron-managed-exe");
+    let exe_shim = bin_dir.join("piton.exe");
+    let cmd_shim = bin_dir.join("piton.cmd");
+    let marker = bin_dir.join(".piton-managed-exe");
 
     let exe_state = inspect_windows_exe_shim(&exe_shim, &marker, exe);
     if matches!(exe_state, ExistingWindowsExe::Unrecognized) {
         tracing::warn!(
             path = %exe_shim.display(),
-            "refusing to install Zeron CLI shim: unrecognized zeron.exe would shadow CLI lookup"
+            "refusing to install Piton CLI shim: unrecognized piton.exe would shadow CLI lookup"
         );
         return false;
     }
@@ -988,9 +1150,7 @@ fn install_windows_cli_shim(bin_dir: &Path, exe: &Path, is_real_zeron_exe: bool)
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => true,
             Err(_) => false,
         };
-        if marker_safe
-            && let Some(exe_sha256) = file_sha256_hex(exe)
-        {
+        if marker_safe && let Some(exe_sha256) = file_sha256_hex(exe) {
             let final_marker_body = format!(
                 "{WINDOWS_EXE_MARKER_HEADER}sha256={exe_sha256}\ntarget={}\n",
                 exe.to_string_lossy()
@@ -1004,7 +1164,7 @@ fn install_windows_cli_shim(bin_dir: &Path, exe: &Path, is_real_zeron_exe: bool)
                     drop(file);
                     if !write_atomic_regular_file(
                         bin_dir,
-                        ".zeron-marker",
+                        ".piton-marker",
                         &marker,
                         final_marker_body.as_bytes(),
                     ) {
@@ -1020,13 +1180,13 @@ fn install_windows_cli_shim(bin_dir: &Path, exe: &Path, is_real_zeron_exe: bool)
                 ExistingWindowsExe::Missing => {
                     if !write_atomic_regular_file(
                         bin_dir,
-                        ".zeron-marker",
+                        ".piton-marker",
                         &marker,
                         final_marker_body.as_bytes(),
                     ) {
                         tracing::warn!(
                             path = %marker.display(),
-                            "could not write Zeron CLI exe identity marker before installing hardlink"
+                            "could not write Piton CLI exe identity marker before installing hardlink"
                         );
                         return false;
                     }
@@ -1058,13 +1218,13 @@ fn install_windows_cli_shim(bin_dir: &Path, exe: &Path, is_real_zeron_exe: bool)
                     };
                     if !write_atomic_regular_file(
                         bin_dir,
-                        ".zeron-marker",
+                        ".piton-marker",
                         &marker,
                         staging_marker_body.as_bytes(),
                     ) {
                         tracing::warn!(
                             path = %marker.display(),
-                            "could not write Zeron CLI exe identity marker before replacing hardlink"
+                            "could not write Piton CLI exe identity marker before replacing hardlink"
                         );
                         return false;
                     }
@@ -1072,7 +1232,7 @@ fn install_windows_cli_shim(bin_dir: &Path, exe: &Path, is_real_zeron_exe: bool)
                         if staging_marker_body != final_marker_body {
                             let _ = write_atomic_regular_file(
                                 bin_dir,
-                                ".zeron-marker",
+                                ".piton-marker",
                                 &marker,
                                 final_marker_body.as_bytes(),
                             );
@@ -1085,7 +1245,14 @@ fn install_windows_cli_shim(bin_dir: &Path, exe: &Path, is_real_zeron_exe: bool)
                         return true;
                     }
                     let retry_state = inspect_windows_exe_shim(&exe_shim, &marker, exe);
-                    return install_windows_cmd_fallback(bin_dir, exe, &exe_shim, &cmd_shim, &marker, retry_state);
+                    return install_windows_cmd_fallback(
+                        bin_dir,
+                        exe,
+                        &exe_shim,
+                        &cmd_shim,
+                        &marker,
+                        retry_state,
+                    );
                 }
                 ExistingWindowsExe::Unrecognized => return false,
             }
@@ -1118,7 +1285,7 @@ fn install_windows_cmd_fallback(
             if !remove_verified_handle(file, exe_shim) {
                 tracing::warn!(
                     path = %exe_shim.display(),
-                    "could not remove verified managed zeron.exe before .cmd fallback; declining CLI-only"
+                    "could not remove verified managed piton.exe before .cmd fallback; declining CLI-only"
                 );
                 return false;
             }
@@ -1139,19 +1306,21 @@ fn install_windows_cmd_fallback(
         ExistingWindowsCmd::Unrecognized => {
             tracing::warn!(
                 path = %cmd_shim.display(),
-                "refusing to overwrite unrecognized file at Zeron CLI shim path"
+                "refusing to overwrite unrecognized file at Piton CLI shim path"
             );
             false
         }
-        ExistingWindowsCmd::Managed { content: existing, .. } if existing == content => true,
+        ExistingWindowsCmd::Managed {
+            content: existing, ..
+        } if existing == content => true,
         ExistingWindowsCmd::Missing => {
-            write_atomic_no_replace(bin_dir, ".zeron-shim", cmd_shim, content.as_bytes())
+            write_atomic_no_replace(bin_dir, ".piton-shim", cmd_shim, content.as_bytes())
         }
         ExistingWindowsCmd::Managed { file: old_cmd, .. } => {
             if !remove_verified_handle(old_cmd, cmd_shim) {
                 return false;
             }
-            write_atomic_no_replace(bin_dir, ".zeron-shim", cmd_shim, content.as_bytes())
+            write_atomic_no_replace(bin_dir, ".piton-shim", cmd_shim, content.as_bytes())
         }
     }
 }
@@ -1298,6 +1467,7 @@ impl Engine {
             data_dir: config.data_dir.clone(),
             runtime: engine.runtime.clone(),
             quit: quit.clone(),
+            admission: RPC_ADMISSION.clone(),
         });
         let server = {
             let deadline = std::time::Instant::now() + HANDOFF;
@@ -1472,11 +1642,15 @@ fn after_a_failed_update(data_dir: &Path) -> AfterFailedUpdate {
             transaction::fail_request(
                 data_dir,
                 &update.id,
-                "Zeron couldn't start the new version, so it stayed on this one.".into(),
+                "Piton couldn't start the new version, so it stayed on this one.".into(),
             );
             let failed = transaction::read(data_dir)
                 .is_some_and(|now| now.id == update.id && now.phase == Phase::Failed);
-            if failed { AfterFailedUpdate::Exec } else { AfterFailedUpdate::LeaveIt }
+            if failed {
+                AfterFailedUpdate::Exec
+            } else {
+                AfterFailedUpdate::LeaveIt
+            }
         }
         Some(_) => AfterFailedUpdate::LeaveIt,
     };
@@ -1508,25 +1682,239 @@ mod tests {
     use super::*;
 
     #[test]
+    fn link_stop_refuses_active_pending_and_terminal_work() {
+        for (active, pending, terminals) in [
+            (true, false, false),
+            (false, true, false),
+            (false, false, true),
+        ] {
+            assert!(
+                require_idle(active, pending, terminals)
+                    .unwrap_err()
+                    .to_string()
+                    .starts_with("link_busy:")
+            );
+        }
+        assert!(require_idle(false, false, false).is_ok());
+    }
+
+    #[test]
+    fn link_stop_fences_new_dispatch_and_reopens_on_cancel() {
+        let gate = Arc::new(RpcAdmission::default());
+        let request = gate.enter().unwrap();
+        assert!(
+            matches!(gate.begin_stop(), Err(RpcError::Failed(message)) if message.starts_with("link_busy:"))
+        );
+        drop(request);
+        let stop = gate.begin_stop().unwrap();
+        assert!(
+            matches!(gate.enter(), Err(RpcError::Failed(message)) if message == "engine_stopping")
+        );
+        drop(stop);
+        assert!(gate.enter().is_ok());
+        let mut stop = gate.begin_stop().unwrap();
+        stop.committed = true;
+        drop(stop);
+        assert!(
+            gate.enter().is_err(),
+            "successful stop must stay fenced until exit"
+        );
+    }
+
+    struct WaitingRpc {
+        entered: tokio::sync::Notify,
+        release: tokio::sync::Notify,
+    }
+
+    #[async_trait]
+    impl RpcService for WaitingRpc {
+        async fn handle(&self, method: &str, _: serde_json::Value) -> Result<RpcReply, RpcError> {
+            if method == "Watch" {
+                return Ok(RpcReply::Stream(Box::pin(futures::stream::pending())));
+            }
+            self.entered.notify_one();
+            self.release.notified().await;
+            RpcReply::value(&serde_json::json!({ "ok": true }))
+        }
+    }
+
+    fn waiting_managed() -> (
+        ManagedRpc,
+        Arc<WaitingRpc>,
+        tokio::sync::mpsc::UnboundedReceiver<()>,
+    ) {
+        let inner = Arc::new(WaitingRpc {
+            entered: tokio::sync::Notify::new(),
+            release: tokio::sync::Notify::new(),
+        });
+        let (stop_tx, stop_rx) = tokio::sync::mpsc::unbounded_channel();
+        let rpc = ManagedRpc {
+            inner: inner.clone(),
+            stop_tx,
+            data_dir: PathBuf::new(),
+            runtime: Arc::new(tokio::sync::Mutex::new(None)),
+            quit: crate::keep_running::QuitWhenIdle::default(),
+            admission: Arc::new(RpcAdmission::default()),
+        };
+        (rpc, inner, stop_rx)
+    }
+
+    #[tokio::test]
+    async fn link_stop_refuses_inflight_rpc_without_stopping_it() {
+        let (rpc, inner, mut stop_rx) = waiting_managed();
+        let rpc = Arc::new(rpc);
+        let dispatch = {
+            let rpc = rpc.clone();
+            tokio::spawn(async move { rpc.handle("Work", serde_json::json!({})).await })
+        };
+        inner.entered.notified().await;
+        let result = rpc
+            .handle(
+                methods::STOP_ENGINE,
+                serde_json::json!({ "onlyIfIdle": true }),
+            )
+            .await;
+        assert!(
+            matches!(result, Err(RpcError::Failed(message)) if message.starts_with("link_busy:"))
+        );
+        assert!(stop_rx.try_recv().is_err());
+        assert!(
+            !dispatch.is_finished(),
+            "refusing a link must not cancel existing work"
+        );
+        inner.release.notify_one();
+        assert!(dispatch.await.unwrap().is_ok());
+        assert!(rpc.admission.begin_stop().is_ok());
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn link_stop_leaves_a_chatless_background_command_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut core = crate::EngineCore::assemble_with_profile(
+            crate::EngineProfile::local(dir.path()).unwrap(),
+            Arc::new(crate::HarnessRegistry::new()),
+            zeron_proto::HarnessId::Mock,
+            None,
+        )
+        .unwrap();
+        core.commands = crate::commands::Commands::with_shell("/bin/sh".into());
+        let commands = core.commands.clone();
+        let command = commands
+            .start(
+                dir.path().to_str().unwrap(),
+                "while [ ! -f release ]; do sleep 0.02; done; printf completed > completed",
+                None,
+            )
+            .unwrap();
+        assert!(!core.sessions.any_active());
+        assert!(core.sessions.chats_with_work().is_empty());
+        assert!(!core.terminals.any_open());
+        let (rpc, _, mut stop_rx) = waiting_managed();
+        *rpc.runtime.lock().await = Some(crate::EngineRuntime {
+            core,
+            host_relay: std::sync::Mutex::new(None),
+            notifier: std::sync::Mutex::new(None),
+        });
+        let result = rpc
+            .handle(
+                methods::STOP_ENGINE,
+                serde_json::json!({ "onlyIfIdle": true }),
+            )
+            .await;
+        assert!(
+            matches!(result, Err(RpcError::Failed(message)) if message == "link_busy: commands are still running")
+        );
+        assert!(stop_rx.try_recv().is_err());
+        assert_eq!(commands.read(&command.id).unwrap().status, "running");
+        assert!(rpc.admission.enter().is_ok());
+        // The original process continues and produces its result after the
+        // refused transition; the stop request neither kills nor restarts it.
+        std::fs::write(dir.path().join("release"), "").unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while commands.running() != 0 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(commands.read(&command.id).unwrap().status, "exited");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("completed")).unwrap(),
+            "completed"
+        );
+        let runtime = rpc.runtime.lock().await.take().unwrap();
+        assert!(require_core_idle(runtime.core()).is_ok());
+        runtime.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn link_stop_watcher_stream_does_not_hold_a_dispatch_permit() {
+        let (rpc, _, _) = waiting_managed();
+        let stream = rpc.handle("Watch", serde_json::json!({})).await.unwrap();
+        assert!(rpc.admission.begin_stop().is_ok());
+        drop(stream);
+    }
+
+    #[tokio::test]
+    async fn link_stop_refuses_peer_and_agent_callers_and_starting_runtime() {
+        let (rpc, _, mut stop_rx) = waiting_managed();
+        for caller in [
+            zeron_rpc::Caller::Peer {
+                device: Some("peer".into()),
+            },
+            zeron_rpc::Caller::Agent {
+                chat: Some("chat".into()),
+            },
+        ] {
+            let result = zeron_rpc::with_caller(
+                caller,
+                rpc.handle(
+                    methods::STOP_ENGINE,
+                    serde_json::json!({ "onlyIfIdle": true }),
+                ),
+            )
+            .await;
+            assert!(
+                matches!(result, Err(RpcError::Failed(message)) if message == "local_caller_required")
+            );
+        }
+        let result = rpc
+            .handle(
+                methods::STOP_ENGINE,
+                serde_json::json!({ "onlyIfIdle": true }),
+            )
+            .await;
+        assert!(
+            matches!(result, Err(RpcError::Failed(message)) if message.starts_with("link_busy:"))
+        );
+        assert!(
+            rpc.admission.enter().is_ok(),
+            "failed checks must restore admission"
+        );
+        assert!(stop_rx.try_recv().is_err());
+    }
+
+    #[test]
     fn relaunches_run_the_installed_version() {
-        let exe = Path::new("/home/me/.zeron/app/0.2.114/zeron-engine");
+        let exe = Path::new("/home/me/.piton/app/0.2.114/piton-engine");
         assert_eq!(
             installed_executable(
                 exe,
                 &zeron_update::InstallKind::Managed {
-                    app_root: PathBuf::from("/home/me/.zeron/app"),
+                    app_root: PathBuf::from("/home/me/.piton/app"),
                 }
             ),
-            PathBuf::from("/home/me/.zeron/app/current/zeron-engine")
+            PathBuf::from("/home/me/.piton/app/current/piton-engine")
         );
         assert_eq!(
             installed_executable(
-                Path::new("/Applications/Zeron.app/Contents/MacOS/Zeron Engine"),
+                Path::new("/Applications/Piton.app/Contents/MacOS/Piton Engine"),
                 &zeron_update::InstallKind::MacApp {
-                    bundle: PathBuf::from("/Applications/Zeron.app"),
+                    bundle: PathBuf::from("/Applications/Piton.app"),
                 }
             ),
-            PathBuf::from("/Applications/Zeron.app/Contents/MacOS/Zeron Engine")
+            PathBuf::from("/Applications/Piton.app/Contents/MacOS/Piton Engine")
         );
         assert_eq!(
             installed_executable(exe, &zeron_update::InstallKind::Unmanaged),
@@ -1547,22 +1935,27 @@ mod tests {
         fn new() -> Self {
             let root = tempfile::tempdir().unwrap();
             let base = std::fs::canonicalize(root.path()).unwrap();
-            let bundle = base.join("Applications/Zeron.app");
-            let engine = bundle.join("Contents/MacOS/Zeron Engine");
+            let bundle = base.join("Applications/Piton.app");
+            let engine = bundle.join("Contents/MacOS/Piton Engine");
             std::fs::create_dir_all(engine.parent().unwrap()).unwrap();
             std::fs::write(&engine, "").unwrap();
             std::fs::write(
                 bundle.join("Contents/Info.plist"),
-                "<plist><key>ZeronVersion</key><string>1.0.0</string></plist>",
+                "<plist><key>PitonVersion</key><string>1.0.0</string></plist>",
             )
             .unwrap();
-            let data = base.join(".zeron");
+            let data = base.join(".piton");
             std::fs::create_dir_all(&data).unwrap();
-            Self { _root: root, data, bundle, engine }
+            Self {
+                _root: root,
+                data,
+                bundle,
+                engine,
+            }
         }
 
         fn request_update(&self) {
-            let incoming = self.bundle.with_file_name(".Zeron.app.new-next");
+            let incoming = self.bundle.with_file_name(".Piton.app.new-next");
             std::fs::create_dir_all(incoming.join("Contents/MacOS")).unwrap();
             zeron_update::transaction::request(
                 &self.data,
@@ -1581,8 +1974,12 @@ mod tests {
             let (stop, mut stopped) = tokio::sync::mpsc::unbounded_channel();
             let flag = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let exe = exe.to_path_buf();
-            let restart =
-                managed_restart(self.data.clone(), move || Some(exe.clone()), stop, flag.clone());
+            let restart = managed_restart(
+                self.data.clone(),
+                move || Some(exe.clone()),
+                stop,
+                flag.clone(),
+            );
             let went_ahead = restart().is_ok();
             (
                 went_ahead,
@@ -1596,9 +1993,14 @@ mod tests {
     #[test]
     fn a_newer_app_installed_by_the_app_still_stops_the_engine() {
         let install = MacInstall::new();
-        let elsewhere = install.data.join("not-the-installation/Zeron Engine");
+        let elsewhere = install.data.join("not-the-installation/Piton Engine");
         for exe in [&install.engine, &elsewhere] {
-            assert_eq!(install.restart_from(exe), (true, true, false), "{}", exe.display());
+            assert_eq!(
+                install.restart_from(exe),
+                (true, true, false),
+                "{}",
+                exe.display()
+            );
         }
     }
 
@@ -1607,9 +2009,17 @@ mod tests {
     fn an_update_this_engine_carries_out_stops_it_flagged() {
         let install = MacInstall::new();
         install.request_update();
-        let earlier = install.bundle.with_file_name(".Zeron.app.new-earlier");
-        for exe in [install.engine.clone(), earlier.join("Contents/MacOS/Zeron Engine")] {
-            assert_eq!(install.restart_from(&exe), (true, true, true), "{}", exe.display());
+        let earlier = install.bundle.with_file_name(".Piton.app.new-earlier");
+        for exe in [
+            install.engine.clone(),
+            earlier.join("Contents/MacOS/Piton Engine"),
+        ] {
+            assert_eq!(
+                install.restart_from(&exe),
+                (true, true, true),
+                "{}",
+                exe.display()
+            );
         }
     }
 
@@ -1618,7 +2028,7 @@ mod tests {
     fn an_update_this_engine_cant_start_never_stops_it() {
         let install = MacInstall::new();
         install.request_update();
-        let beside = install.data.join("build/Zeron Engine");
+        let beside = install.data.join("build/Piton Engine");
         assert_eq!(install.restart_from(&beside), (false, false, false));
         let refused = stop_for_update(false).unwrap_err().to_string();
         assert!(refused.contains("kept running"), "{refused}");
@@ -1632,11 +2042,23 @@ mod tests {
         install.request_update();
         let other = InstanceLock::acquire(&install.data).unwrap();
         std::fs::write(install.data.join("engine.lock"), "999999").unwrap();
-        assert_eq!(after_a_failed_update(&install.data), AfterFailedUpdate::LeaveIt);
-        assert_eq!(transaction::read(&install.data).unwrap().phase, Phase::Requested);
+        assert_eq!(
+            after_a_failed_update(&install.data),
+            AfterFailedUpdate::LeaveIt
+        );
+        assert_eq!(
+            transaction::read(&install.data).unwrap().phase,
+            Phase::Requested
+        );
         drop(other);
-        assert_eq!(after_a_failed_update(&install.data), AfterFailedUpdate::Exec);
-        assert_eq!(transaction::read(&install.data).unwrap().phase, Phase::Failed);
+        assert_eq!(
+            after_a_failed_update(&install.data),
+            AfterFailedUpdate::Exec
+        );
+        assert_eq!(
+            transaction::read(&install.data).unwrap().phase,
+            Phase::Failed
+        );
     }
 
     #[cfg(target_os = "macos")]
@@ -1646,8 +2068,14 @@ mod tests {
         let install = MacInstall::new();
         install.request_update();
         let leaked = InstanceLock::acquire(&install.data).unwrap();
-        assert_eq!(after_a_failed_update(&install.data), AfterFailedUpdate::Exec);
-        assert_eq!(transaction::read(&install.data).unwrap().phase, Phase::Requested);
+        assert_eq!(
+            after_a_failed_update(&install.data),
+            AfterFailedUpdate::Exec
+        );
+        assert_eq!(
+            transaction::read(&install.data).unwrap().phase,
+            Phase::Requested
+        );
         drop(leaked);
     }
 
@@ -1666,7 +2094,10 @@ mod tests {
                 serde_json::to_vec(&record).unwrap(),
             )
             .unwrap();
-            assert_eq!(after_a_failed_update(&install.data), AfterFailedUpdate::LeaveIt);
+            assert_eq!(
+                after_a_failed_update(&install.data),
+                AfterFailedUpdate::LeaveIt
+            );
             assert_eq!(transaction::read(&install.data).unwrap().phase, phase);
         }
     }
@@ -1678,7 +2109,7 @@ mod tests {
         install.request_update();
         std::fs::write(
             install.bundle.join("Contents/Info.plist"),
-            "<plist><key>ZeronVersion</key><string>3.0.0</string></plist>",
+            "<plist><key>PitonVersion</key><string>3.0.0</string></plist>",
         )
         .unwrap();
         assert_eq!(install.restart_from(&install.engine), (true, true, false));
@@ -1689,7 +2120,10 @@ mod tests {
     fn only_the_updates_own_stop_brings_it_back() {
         assert!(comes_back(true, true));
         assert!(!comes_back(true, false), "SIGTERM or sign-out won");
-        assert!(!comes_back(false, true), "StopEngine, or the app's own update");
+        assert!(
+            !comes_back(false, true),
+            "StopEngine, or the app's own update"
+        );
         assert!(!comes_back(false, false));
     }
 
@@ -1721,10 +2155,10 @@ mod tests {
             std::process::Command::new(&exe).spawn().unwrap()
         };
         assert!(!app_running(&macos), "nothing runs from the bundle yet");
-        let mut engine = start("Zeron Engine");
+        let mut engine = start("Piton Engine");
         std::thread::sleep(Duration::from_millis(200));
         assert!(!app_running(&macos), "the engine isn't the app");
-        let mut app = start("zeron");
+        let mut app = start("piton");
         std::thread::sleep(Duration::from_millis(200));
         assert!(app_running(&macos));
         for child in [&mut engine, &mut app] {
@@ -1737,19 +2171,25 @@ mod tests {
     #[test]
     fn cli_shim_writes_managed_script_and_refuses_unrecognized_targets() {
         let dir = tempfile::tempdir().unwrap();
-        let fake_exe = dir.path().join("Zeron Engine");
+        let fake_exe = dir.path().join("Piton Engine");
         std::fs::write(&fake_exe, "#!/bin/sh\necho ok \"$1\"\n").unwrap();
 
         let bin_dir = install_cli_shim_for(dir.path(), &fake_exe).expect("installs shim");
-        let shim = bin_dir.join("zeron");
+        let shim = bin_dir.join("piton");
         let meta = std::fs::symlink_metadata(&shim).unwrap();
-        assert!(meta.file_type().is_file(), "must be regular file, not symlink");
+        assert!(
+            meta.file_type().is_file(),
+            "must be regular file, not symlink"
+        );
         assert!(!meta.file_type().is_symlink());
         let body = std::fs::read_to_string(&shim).unwrap();
         assert!(body.starts_with(UNIX_SHIM_HEADER));
-        assert!(body.contains("Zeron Engine"));
+        assert!(body.contains("Piton Engine"));
 
-        assert_eq!(install_cli_shim_for(dir.path(), &fake_exe), Some(bin_dir.clone()));
+        assert_eq!(
+            install_cli_shim_for(dir.path(), &fake_exe),
+            Some(bin_dir.clone())
+        );
 
         std::fs::write(&shim, "#!/bin/sh\necho user-owned\n").unwrap();
         assert!(install_cli_shim_for(dir.path(), &fake_exe).is_none());
@@ -1761,7 +2201,12 @@ mod tests {
         std::fs::remove_file(&shim).unwrap();
         std::os::unix::fs::symlink(&fake_exe, &shim).unwrap();
         assert!(install_cli_shim_for(dir.path(), &fake_exe).is_none());
-        assert!(std::fs::symlink_metadata(&shim).unwrap().file_type().is_symlink());
+        assert!(
+            std::fs::symlink_metadata(&shim)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
     }
 
     #[test]
@@ -1769,12 +2214,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let bin_dir = dir.path().join("cli-shim");
         std::fs::create_dir_all(&bin_dir).unwrap();
-        let fake_exe = dir.path().join("zeron-engine.exe");
-        std::fs::write(&fake_exe, b"MZ-zeron-binary").unwrap();
+        let fake_exe = dir.path().join("piton-engine.exe");
+        std::fs::write(&fake_exe, b"MZ-piton-binary").unwrap();
 
-        let exe_shim = bin_dir.join("zeron.exe");
-        let cmd_shim = bin_dir.join("zeron.cmd");
-        let marker = bin_dir.join(".zeron-managed-exe");
+        let exe_shim = bin_dir.join("piton.exe");
+        let cmd_shim = bin_dir.join("piton.cmd");
+        let marker = bin_dir.join(".piton-managed-exe");
 
         std::fs::write(&cmd_shim, "@echo off\r\necho user-owned\r\n").unwrap();
         assert!(install_windows_cli_shim(&bin_dir, &fake_exe, true));
@@ -1787,15 +2232,18 @@ mod tests {
         assert_eq!(
             std::fs::read_to_string(&cmd_shim).unwrap(),
             "@echo off\r\necho user-owned\r\n",
-            "unrelated zeron.cmd must never be deleted"
+            "unrelated piton.cmd must never be deleted"
         );
 
         std::fs::write(&cmd_shim, format!("{WINDOWS_CMD_HEADER}\"old.exe\" %*\r\n")).unwrap();
         assert!(install_windows_cli_shim(&bin_dir, &fake_exe, true));
-        assert!(!cmd_shim.exists(), "managed zeron.cmd should be removed");
+        assert!(!cmd_shim.exists(), "managed piton.cmd should be removed");
 
         assert!(install_windows_cli_shim(&bin_dir, &fake_exe, false));
-        assert!(!exe_shim.exists(), "stale managed zeron.exe must not shadow zeron.cmd");
+        assert!(
+            !exe_shim.exists(),
+            "stale managed piton.exe must not shadow piton.cmd"
+        );
         assert!(
             std::fs::read_to_string(&cmd_shim)
                 .unwrap()
@@ -1808,7 +2256,7 @@ mod tests {
         assert!(!install_windows_cli_shim(&bin_dir, &fake_exe, true));
         assert!(!install_windows_cli_shim(&bin_dir, &fake_exe, false));
         assert_eq!(std::fs::read(&exe_shim).unwrap(), b"foreign-exe");
-        assert!(!cmd_shim.exists(), "must not install shadowed zeron.cmd");
+        assert!(!cmd_shim.exists(), "must not install shadowed piton.cmd");
 
         #[cfg(unix)]
         {
@@ -1834,30 +2282,33 @@ mod tests {
         std::fs::write(&exe_shim, b"MZ-unrelated-user-binary").unwrap();
         assert!(
             !install_windows_cli_shim(&bin_dir, &fake_exe, true),
-            "stale marker must not authorize overwriting a replaced zeron.exe"
+            "stale marker must not authorize overwriting a replaced piton.exe"
         );
         assert!(
             !install_windows_cli_shim(&bin_dir, &fake_exe, false),
-            "stale marker must not authorize deleting a replaced zeron.exe on .cmd fallback"
+            "stale marker must not authorize deleting a replaced piton.exe on .cmd fallback"
         );
         assert_eq!(
             std::fs::read(&exe_shim).unwrap(),
             b"MZ-unrelated-user-binary",
-            "unrelated zeron.exe must remain untouched"
+            "unrelated piton.exe must remain untouched"
         );
-        assert!(!cmd_shim.exists(), "must not write shadowed zeron.cmd");
+        assert!(!cmd_shim.exists(), "must not write shadowed piton.cmd");
 
-        let old_exe = dir.path().join("zeron-old.exe");
-        let new_exe = dir.path().join("zeron-new.exe");
-        std::fs::write(&old_exe, b"MZ-old-zeron-binary").unwrap();
-        std::fs::write(&new_exe, b"MZ-new-zeron-binary").unwrap();
+        let old_exe = dir.path().join("piton-old.exe");
+        let new_exe = dir.path().join("piton-new.exe");
+        std::fs::write(&old_exe, b"MZ-old-piton-binary").unwrap();
+        std::fs::write(&new_exe, b"MZ-new-piton-binary").unwrap();
         std::fs::remove_file(&exe_shim).unwrap();
         std::fs::remove_file(&marker).unwrap();
 
         std::fs::hard_link(&old_exe, &exe_shim).unwrap();
         std::fs::write(
             &marker,
-            format!("{WINDOWS_EXE_MARKER_V1_HEADER}{}\n", old_exe.to_string_lossy()),
+            format!(
+                "{WINDOWS_EXE_MARKER_V1_HEADER}{}\n",
+                old_exe.to_string_lossy()
+            ),
         )
         .unwrap();
         assert!(
@@ -1876,7 +2327,10 @@ mod tests {
         std::fs::write(&exe_shim, b"MZ-foreign-beside-v1").unwrap();
         std::fs::write(
             &marker,
-            format!("{WINDOWS_EXE_MARKER_V1_HEADER}{}\n", old_exe.to_string_lossy()),
+            format!(
+                "{WINDOWS_EXE_MARKER_V1_HEADER}{}\n",
+                old_exe.to_string_lossy()
+            ),
         )
         .unwrap();
         assert!(
@@ -1905,8 +2359,8 @@ mod tests {
             "finalized v2 marker must drop previous_sha256"
         );
 
-        let v3_exe = dir.path().join("zeron-v3.exe");
-        std::fs::write(&v3_exe, b"MZ-v3-zeron-binary").unwrap();
+        let v3_exe = dir.path().join("piton-v3.exe");
+        std::fs::write(&v3_exe, b"MZ-v3-piton-binary").unwrap();
         let old_sha = file_sha256_hex(&old_exe).unwrap();
         let new_sha = file_sha256_hex(&new_exe).unwrap();
         std::fs::remove_file(&exe_shim).unwrap();
@@ -1939,7 +2393,10 @@ mod tests {
             !install_windows_cli_shim(&bin_dir, &v3_exe, true),
             "foreign executable beside staging marker must be refused"
         );
-        assert_eq!(std::fs::read(&exe_shim).unwrap(), b"MZ-foreign-beside-staging");
+        assert_eq!(
+            std::fs::read(&exe_shim).unwrap(),
+            b"MZ-foreign-beside-staging"
+        );
 
         std::fs::remove_file(&exe_shim).unwrap();
         std::fs::remove_file(&marker).unwrap();

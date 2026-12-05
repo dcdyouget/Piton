@@ -20,7 +20,7 @@ async fn wait_for(mut condition: impl FnMut() -> bool) {
 #[tokio::test]
 async fn quiet_acp_prompt_stays_working_until_response() {
     unsafe {
-        std::env::set_var("ZERON_TURN_QUIESCE_MS", "100");
+        std::env::set_var("PITON_TURN_QUIESCE_MS", "100");
     }
     let dir = tempfile::tempdir().unwrap();
     let registry = HarnessRegistry::new();

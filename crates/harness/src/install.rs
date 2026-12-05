@@ -173,11 +173,11 @@ fn cli_and_dir(id: HarnessId) -> (&'static str, &'static str) {
         Grok => ("grok", "~/.grok/bin or the npm global bin"),
         Hermes => ("hermes", "~/.local/bin or ~/.hermes/bin"),
         Devin => ("devin", "~/.local/bin"),
-        Antigravity => ("agy_acp_server", "~/.zeron/adapters"),
+        Antigravity => ("agy_acp_server", "~/.piton/adapters"),
         Muse => ("muse", "~/.local/bin"),
         Mock => ("mock", "PATH"),
         Fx => ("fx", "~/.local/bin"),
-        Registry(agent) => (agent.registry_id(), "~/.zeron/agents"),
+        Registry(agent) => (agent.registry_id(), "~/.piton/agents"),
     }
 }
 
@@ -243,7 +243,7 @@ fn hide_stand_ins(command: &mut Command, cli: &str) {
 fn configure(command: &mut Command) {
     crate::acp::child::configure(command);
     for (key, _) in std::env::vars_os() {
-        if key.to_string_lossy().starts_with("ZERON_") {
+        if key.to_string_lossy().starts_with("PITON_") {
             command.env_remove(key);
         }
     }

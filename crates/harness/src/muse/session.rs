@@ -1024,7 +1024,7 @@ fn session_mcp_config(
     if !session_mcp {
         tracing::warn!(
             target: "zeron_harness::muse",
-            "this Muse Code build cannot take session MCP servers; running without Zeron's"
+            "this Muse Code build cannot take session MCP servers; running without Piton's"
         );
         return None;
     }
@@ -1051,8 +1051,8 @@ mod session_mcp_tests {
     #[test]
     fn session_mcp_config_adds_plugin_servers_beside_zeron() {
         let zeron = zeron_proto::McpServer {
-            name: "zeron".into(),
-            command: "/opt/zeron/zeron".into(),
+            name: "piton".into(),
+            command: "/opt/piton/piton".into(),
             args: vec!["mcp".into()],
             env: Default::default(),
             http: None,
@@ -1070,7 +1070,7 @@ mod session_mcp_tests {
             None
         );
         let config = session_mcp_config(Some(&zeron), std::slice::from_ref(&extra), true).unwrap();
-        assert_eq!(config["mcpServers"]["zeron"]["command"], "/opt/zeron/zeron");
+        assert_eq!(config["mcpServers"]["piton"]["command"], "/opt/piton/piton");
         assert_eq!(
             config["mcpServers"]["plugin-focus"],
             json!({

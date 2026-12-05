@@ -21,20 +21,20 @@ static ALLOC: allocator::Allocator = allocator::Allocator;
 pub fn engine_config_from_env() -> zeron_engine::EngineConfig {
     #[cfg(target_os = "macos")]
     zeron_engine::heap::set_trim(allocator::trim);
-    let edge_token = std::env::var("ZERON_EDGE_TOKEN").ok();
+    let edge_token = std::env::var("PITON_EDGE_TOKEN").ok();
     zeron_engine::EngineConfig {
         data_dir: paths::data_dir(),
         edge_url: edge_url_from_env(),
         ipc_port: zeron_cli::ipc_port_from_env(),
         default_harness: harness_from_env(),
-        org_id: std::env::var("ZERON_ORG_ID").ok(),
+        org_id: std::env::var("PITON_ORG_ID").ok(),
         workos_client_id: workos_client_id_from_env(&edge_token),
         edge_token,
     }
 }
 
 pub fn harness_from_env() -> zeron_engine::HarnessId {
-    match std::env::var("ZERON_HARNESS").as_deref().map(str::trim) {
+    match std::env::var("PITON_HARNESS").as_deref().map(str::trim) {
         Ok("mock") => zeron_engine::HarnessId::Mock,
         Ok("codex") => zeron_engine::HarnessId::Codex,
         Ok("cursor") => zeron_engine::HarnessId::Cursor,

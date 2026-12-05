@@ -20,7 +20,7 @@ use crate::process::{Child, ChildStdin, Command, Stdio};
 use crate::{Harness, HarnessError, RunControls, Signal, send_signal, shutdown_child};
 
 const CURSOR_SDK_PIN: &str = "@cursor/sdk@1.0.32";
-const SHIM_NAME: &str = "zeron-cursor-shim.mjs";
+const SHIM_NAME: &str = "piton-cursor-shim.mjs";
 const SHIM_SOURCE: &str = include_str!("shim.mjs");
 const DEFAULT_STOP_TIMEOUT: Duration = Duration::from_secs(12);
 const INLINE_IMAGE_MAX: u64 = 4 * 1024 * 1024;
@@ -315,7 +315,7 @@ impl Harness for CursorHarness {
         let mut cmd = Command::new(&exe);
         cmd.args(&args);
         if lease.is_some() {
-            cmd.env("ZERON_CURSOR_STATE_DIR", state::state_root());
+            cmd.env("PITON_CURSOR_STATE_DIR", state::state_root());
         }
         crate::compose_child_path(&mut cmd, &exe);
         crate::apply_run_env(&mut cmd, &request.env);

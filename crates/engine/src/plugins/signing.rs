@@ -8,9 +8,9 @@ use sha2::Digest as _;
 
 use super::manifest::Manifest;
 
-pub const PAYLOAD_PREFIX: &str = "zeron-plugin:v1\n";
-pub const TEMPLATE_PAYLOAD_PREFIX: &str = "zeron-template:v1\n";
-pub const KEY_PROOF_PREFIX: &str = "zeron-plugin-key:v1:";
+pub const PAYLOAD_PREFIX: &str = "piton-plugin:v1\n";
+pub const TEMPLATE_PAYLOAD_PREFIX: &str = "piton-template:v1\n";
+pub const KEY_PROOF_PREFIX: &str = "piton-plugin-key:v1:";
 pub const KEY_FILE: &str = "plugin-signing-key";
 
 pub type FileHashes = BTreeMap<String, String>;
@@ -282,7 +282,7 @@ mod tests {
 
     #[test]
     fn plugins_first_uses_at_once_agree_on_one_key() {
-        let dir = std::env::temp_dir().join(format!("zeron-key-race-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("piton-key-race-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let keys: Vec<String> = std::thread::scope(|scope| {
@@ -319,7 +319,7 @@ mod tests {
         let raw = serde_json::json!({ "name": "Pin", "id": "pin" });
         let bytes = payload(&raw, "KEY", &files());
         let expected = format!(
-            "zeron-plugin:v1\n{{\"id\":\"pin\",\"name\":\"Pin\",\"signature\":{{\"files\":{{\"init.luau\":\"{}\"}},\"key\":\"KEY\"}}}}",
+            "piton-plugin:v1\n{{\"id\":\"pin\",\"name\":\"Pin\",\"signature\":{{\"files\":{{\"init.luau\":\"{}\"}},\"key\":\"KEY\"}}}}",
             sha256_hex(b"print(1)")
         );
         assert_eq!(String::from_utf8(bytes).unwrap(), expected);

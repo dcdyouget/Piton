@@ -49,14 +49,16 @@ async fn wait_until(mut condition: impl FnMut() -> bool) {
     .expect("condition not reached in time");
 }
 
-fn edge_url(org: &str, user: &str) -> String {
-    let base = std::env::var("ZERON_EDGE_WS")
-        .expect("set ZERON_EDGE_WS to the edge origin, e.g. ws://127.0.0.1:27640");
-    format!("{base}/registry/{org}/ws?token={user}@{org}&device=it")
+fn edge_url(org: &str, user: &str) -> Arc<dyn zeron_sync::UrlProvider> {
+    let base = std::env::var("PITON_EDGE_WS")
+        .expect("set PITON_EDGE_WS to the edge origin, e.g. ws://127.0.0.1:27640");
+    Arc::new(zeron_sync::StaticUrl::with_bearer(
+        format!("{base}/registry/{org}/ws?device=it"), format!("{user}@{org}"),
+    ))
 }
 
 #[tokio::test]
-#[ignore = "requires a live edge: set ZERON_EDGE_WS (e.g. ws://127.0.0.1:27640)"]
+#[ignore = "requires a live edge: set PITON_EDGE_WS (e.g. ws://127.0.0.1:27640)"]
 async fn two_rust_clients_converge_through_a_real_registry_do() {
     let org = format!("org{}", uuid::Uuid::new_v4().simple());
     let url = edge_url(&org, "alice");
@@ -83,13 +85,13 @@ async fn two_rust_clients_converge_through_a_real_registry_do() {
         })
         .unwrap();
     }
-    let client_a = RegistryClient::connect(&url, doc_a.clone(), "dev-live-a")
+    let client_a = RegistryClient::connect_via(url.clone(), doc_a.clone(), "dev-live-a")
         .await
         .expect("a connects to the real DO");
     client_a.nudge();
     wait_until(|| doc_a.lock().unwrap().pending_len() == 0).await;
 
-    let client_b = RegistryClient::connect(&url, doc_b.clone(), "dev-live-b")
+    let client_b = RegistryClient::connect_via(url.clone(), doc_b.clone(), "dev-live-b")
         .await
         .expect("b connects to the real DO");
     wait_until(|| {
@@ -164,7 +166,7 @@ async fn two_rust_clients_converge_through_a_real_registry_do() {
 }
 
 #[tokio::test]
-#[ignore = "requires a live edge: set ZERON_EDGE_WS (e.g. ws://127.0.0.1:27640)"]
+#[ignore = "requires a live edge: set PITON_EDGE_WS (e.g. ws://127.0.0.1:27640)"]
 async fn cursor_delta_and_churn_stay_bounded_on_a_real_do() {
     let org = format!("org{}", uuid::Uuid::new_v4().simple());
     let url = edge_url(&org, "alice");
@@ -174,7 +176,7 @@ async fn cursor_delta_and_churn_stay_bounded_on_a_real_do() {
         let mut d = doc.lock().unwrap();
         d.upsert_chat(&chat("chat-churn", "dev-churn")).unwrap();
     }
-    let client = RegistryClient::connect(&url, doc.clone(), "dev-churn")
+    let client = RegistryClient::connect_via(url.clone(), doc.clone(), "dev-churn")
         .await
         .expect("connects");
     client.nudge();
@@ -214,7 +216,7 @@ async fn cursor_delta_and_churn_stay_bounded_on_a_real_do() {
     client.shutdown().await;
 
     let doc_b = Arc::new(Mutex::new(RegistryDoc::new("dev-churn-b")));
-    let client_b = RegistryClient::connect(&url, doc_b.clone(), "dev-churn-b")
+    let client_b = RegistryClient::connect_via(url.clone(), doc_b.clone(), "dev-churn-b")
         .await
         .expect("b connects");
     wait_until(|| {

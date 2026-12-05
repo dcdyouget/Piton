@@ -31,7 +31,7 @@ pub(crate) fn refuse_mid_update(data_dir: &Path) -> Result<(), crate::EngineErro
         .is_some_and(|update| matches!(update.phase, Phase::Trial | Phase::Restoring));
     if mid_update && !transaction::in_trial() {
         return Err(crate::EngineError::Other(
-            "Zeron is finishing an update. Try again in a moment.".into(),
+            "Piton is finishing an update. Try again in a moment.".into(),
         ));
     }
     Ok(())
@@ -98,7 +98,7 @@ impl Proof {
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
         if edge_answers(&self.edge_url).await {
-            return Err("it couldn't connect to Zeron's servers".into());
+            return Err("it couldn't connect to Piton's servers".into());
         }
         tracing::warn!("no network during the update trial; not holding that against it");
         Ok(())

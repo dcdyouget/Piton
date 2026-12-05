@@ -47,11 +47,11 @@ fn antigravity_binary() -> PathBuf {
         return PathBuf::from(path);
     }
     let home = std::env::var("HOME").expect("HOME set");
-    let unified = PathBuf::from(&home).join(".zeron/adapters/antigravity-acp/1.5.15/antigravity");
+    let unified = PathBuf::from(&home).join(".piton/adapters/antigravity-acp/1.5.15/antigravity");
     if unified.exists() {
         return unified;
     }
-    PathBuf::from(home).join(".zeron/adapters/antigravity-acp/1.5.0/agy_acp_server.par")
+    PathBuf::from(home).join(".piton/adapters/antigravity-acp/1.5.0/agy_acp_server.par")
 }
 
 fn prepare_isolated_gemini_home(tmp: &tempfile::TempDir) -> PathBuf {
@@ -538,7 +538,7 @@ async fn antigravity_live_neon_streams_reasoning_summaries() {
     assert!(bin.is_file(), "missing Antigravity binary at {}", bin.display());
 
     let tmp = tempfile::tempdir().expect("tempdir");
-    let data_dir = tmp.path().join("zeron-data");
+    let data_dir = tmp.path().join("piton-data");
     let work_dir = tmp.path().join("work");
     std::fs::create_dir_all(&work_dir).expect("mkdir work");
     let gemini_home = prepare_isolated_gemini_home(&tmp);
@@ -607,7 +607,7 @@ async fn antigravity_live_unified_cli_install_paste_login_and_refresh() {
     let tmp = tempfile::tempdir().expect("tempdir");
     let adapters_dir = tmp.path().join("adapters");
     std::fs::create_dir_all(&adapters_dir).expect("mkdir adapters");
-    let _adapters_guard = EnvGuard::set("ZERON_ADAPTERS_DIR", &adapters_dir);
+    let _adapters_guard = EnvGuard::set("PITON_ADAPTERS_DIR", &adapters_dir);
 
     eprintln!("[1/4] Fetching live Antigravity manifest & installing verified release...");
     let client = reqwest::Client::new();

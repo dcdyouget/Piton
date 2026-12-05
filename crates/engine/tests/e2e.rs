@@ -3692,7 +3692,7 @@ async fn chat_images_come_only_from_their_chats_own_folder() {
         (
             "scratch",
             here.as_str(),
-            Some("~/.zeron/scratch/2026-10-25-a1b2c3d4".into()),
+            Some("~/.piton/scratch/2026-10-25-a1b2c3d4".into()),
         ),
     ] {
         core.workspace
@@ -3726,7 +3726,7 @@ async fn chat_images_come_only_from_their_chats_own_folder() {
         ("ours", after.as_path(), "outside the chat's folder"),
         ("theirs", before.as_path(), "outside the chat's folder"),
         ("root", before.as_path(), "home folder, above it"),
-        ("data", before.as_path(), "around Zeron's data"),
+        ("data", before.as_path(), "around Piton's data"),
         ("remote", before.as_path(), "another device"),
         ("missing", before.as_path(), "chat not found"),
     ] {

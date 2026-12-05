@@ -166,9 +166,9 @@ impl BinConnector for WsBinConnector {
             let socket_permit = crate::budget::shared().socket().await?;
             let dial_permit = crate::budget::shared().dial().await?;
             tracing::debug!("chat2 dial: slots held; getting the token");
-            let url = provider.url().await?;
+            let request = provider.request().await?;
             tracing::debug!("chat2 dial: connecting");
-            let ws = crate::dial::connect_ws(&url).await.map_err(|e| {
+            let ws = crate::dial::connect_ws(request).await.map_err(|e| {
                 crate::budget::shared().observe_error(&e);
                 SyncError::WebSocket(e.to_string())
             })?;

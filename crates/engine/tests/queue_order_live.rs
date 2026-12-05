@@ -79,7 +79,7 @@ impl Rig {
         registry.register(harness);
         let core =
             EngineCore::assemble(&dir.path().join("engine"), Arc::new(registry), id, None).unwrap();
-        let model = std::env::var("ZERON_TEST_MODEL").ok();
+        let model = std::env::var("PITON_TEST_MODEL").ok();
         let cwd = dir.path().to_str().unwrap().to_owned();
         core.workspace
             .create_space(CHAT, &core.device_id, &cwd, None, false)
@@ -333,8 +333,8 @@ async fn scenario(name: &str, which: &str) {
 #[tokio::test]
 #[ignore = "uses real model quota; select the harness explicitly"]
 async fn messages_sent_during_a_turn_keep_transcript_order() {
-    let name = std::env::var("ZERON_TEST_HARNESS").expect("select harness");
-    let only = std::env::var("ZERON_TEST_SCENARIO").ok();
+    let name = std::env::var("PITON_TEST_HARNESS").expect("select harness");
+    let only = std::env::var("PITON_TEST_SCENARIO").ok();
     for which in ["sends", "queue", "steer"] {
         if only.as_deref().is_none_or(|o| o == which) {
             scenario(&name, which).await;

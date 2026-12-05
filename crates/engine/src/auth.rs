@@ -229,6 +229,8 @@ impl AccessEntry {
 }
 
 struct AuthInner {
+    linked: Option<piton_link::LinkConfig>,
+    startup_error: Option<String>,
     config: AuthConfig,
     workos: Option<String>,
     loaded_workos_session: bool,
@@ -254,15 +256,19 @@ struct AuthInner {
 const STEP_UP_TTL: Duration = Duration::from_secs(10 * 60);
 const FRESH_TICKET_WAIT: Duration = Duration::from_secs(8);
 
-pub type FreshTicketHook =
-    Arc<dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync>;
+pub type FreshTicketHook = Arc<
+    dyn Fn(String) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> + Send + Sync,
+>;
 
 #[derive(Debug)]
 pub enum DeleteAccountError {
     StepUpRequired,
     SignedOut,
     Offline(String),
-    Refused { code: String, organization: Option<String> },
+    Refused {
+        code: String,
+        organization: Option<String>,
+    },
 }
 
 impl DeleteAccountError {
@@ -279,16 +285,33 @@ impl DeleteAccountError {
 impl std::fmt::Display for DeleteAccountError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            DeleteAccountError::StepUpRequired => write!(f, "Sign in again to confirm it's you, then delete the account"),
+            DeleteAccountError::StepUpRequired => write!(
+                f,
+                "Sign in again to confirm it's you, then delete the account"
+            ),
             DeleteAccountError::SignedOut => write!(f, "Sign in first"),
-            DeleteAccountError::Offline(why) => write!(f, "Zeron couldn't reach its server: {why}"),
-            DeleteAccountError::Refused { code, organization } => match (code.as_str(), organization) {
-                ("invalid", _) => write!(f, "That isn't this account's email address"),
-                ("last_admin", Some(org)) => write!(f, "You're the only admin of {org}: make someone else an admin first"),
-                ("last_admin", None) => write!(f, "You're the only admin of an organization others are in: make someone else an admin first"),
-                ("busy", _) => write!(f, "Another change to your organizations is under way; try again in a moment"),
-                _ => write!(f, "The account couldn't be deleted right now; try again later"),
-            },
+            DeleteAccountError::Offline(why) => write!(f, "Piton couldn't reach its server: {why}"),
+            DeleteAccountError::Refused { code, organization } => {
+                match (code.as_str(), organization) {
+                    ("invalid", _) => write!(f, "That isn't this account's email address"),
+                    ("last_admin", Some(org)) => write!(
+                        f,
+                        "You're the only admin of {org}: make someone else an admin first"
+                    ),
+                    ("last_admin", None) => write!(
+                        f,
+                        "You're the only admin of an organization others are in: make someone else an admin first"
+                    ),
+                    ("busy", _) => write!(
+                        f,
+                        "Another change to your organizations is under way; try again in a moment"
+                    ),
+                    _ => write!(
+                        f,
+                        "The account couldn't be deleted right now; try again later"
+                    ),
+                }
+            }
         }
     }
 }
@@ -297,6 +320,19 @@ impl std::fmt::Display for DeleteAccountError {
 struct SignInLifecycle {
     generation: u64,
     pending: HashMap<String, Instant>,
+}
+
+const RELEASE_DEV_TOKEN_ERROR: &str = "Development bearer credentials are disabled in this build. Remove PITON_EDGE_TOKEN and use Settings → Link with a server domain and key.";
+
+fn development_token(
+    token: Option<&str>,
+    development_build: bool,
+) -> Result<Option<&str>, &'static str> {
+    let token = token.filter(|token| !token.trim().is_empty());
+    if token.is_some() && !development_build {
+        return Err(RELEASE_DEV_TOKEN_ERROR);
+    }
+    Ok(token)
 }
 
 #[derive(Clone)]
@@ -319,6 +355,7 @@ impl Auth {
             None
         };
         let initial = match (&workos, &stored) {
+            (None, _) if config.dev_user_id.is_empty() => AuthState::SignedOut,
             (None, _) => AuthState::SignedIn {
                 user: AuthUser {
                     id: config.dev_user_id.clone(),
@@ -332,6 +369,63 @@ impl Auth {
         };
         let loaded_workos_session = workos.is_some() && stored.is_some();
         Self::assemble(config, workos, loaded_workos_session, stored, initial, None)
+    }
+
+    /// Piton captures saved identity once, independently of network or Keychain availability.
+    pub fn new_piton(mut config: AuthConfig, dev_token: Option<&str>) -> Self {
+        config.workos_client_id = None;
+        let dev_token = match development_token(dev_token, cfg!(debug_assertions)) {
+            Ok(token) => token,
+            Err(reason) => {
+                // Reject before loading any identity or resolving a storage path.
+                // Never copy the rejected bearer into config, state, or diagnostics.
+                config.dev_user_id.clear();
+                let mut auth = Self::new(config);
+                Arc::get_mut(&mut auth.inner)
+                    .expect("new auth has a single owner")
+                    .startup_error = Some(reason.into());
+                return auth;
+            }
+        };
+        config.dev_user_id = dev_token.unwrap_or_default().to_owned();
+        let saved = piton_link::LinkConfig::load(&config.data_dir);
+        if let Ok(Some(link)) = &saved {
+            config.edge_url = link.endpoint.clone();
+        }
+        let mut auth = Self::new(config);
+        let inner = Arc::get_mut(&mut auth.inner).expect("new auth has a single owner");
+        match saved {
+            Ok(Some(link)) => {
+                inner.state_tx.send_replace(AuthState::SignedIn {
+                    user: AuthUser {
+                        id: link.identity.user_id.clone(),
+                        email: String::new(),
+                        name: None,
+                    },
+                    org_id: Some(link.identity.org_id.clone()),
+                });
+                inner.linked = Some(link);
+            }
+            Ok(None) if dev_token.is_some_and(|token| !token.is_empty()) => {}
+            Ok(None) => {
+                inner.state_tx.send_replace(AuthState::SignedOut);
+            }
+            Err(err) => {
+                inner.startup_error = Some(err.to_string());
+                inner.state_tx.send_replace(AuthState::SignedOut);
+            }
+        }
+        auth
+    }
+
+    pub fn linked(&self) -> Option<&piton_link::LinkConfig> {
+        self.inner.linked.as_ref()
+    }
+    pub fn startup_error(&self) -> Option<&str> {
+        self.inner.startup_error.as_deref()
+    }
+    pub fn has_explicit_dev_token(&self) -> bool {
+        !self.inner.config.dev_user_id.is_empty()
     }
 
     pub fn new_runner(config: AuthConfig, identity: Arc<crate::runner::RunnerIdentity>) -> Self {
@@ -365,6 +459,8 @@ impl Auth {
         Self {
             inner: Arc::new(AuthInner {
                 config,
+                linked: None,
+                startup_error: None,
                 workos,
                 loaded_workos_session,
                 http,
@@ -455,6 +551,9 @@ impl Auth {
     }
 
     pub fn user_id(&self) -> Option<String> {
+        if let Some(link) = self.linked() {
+            return Some(link.identity.user_id.clone());
+        }
         if let Some(runner) = &self.inner.runner {
             return Some(runner.user_id().to_string());
         }
@@ -466,10 +565,47 @@ impl Auth {
     }
 
     pub async fn access_token(&self) -> Result<String, TokenError> {
+        if let Some(link) = self.linked() {
+            // A restored/replaced server must never attach a different identity to this store.
+            if let Some(entry) = &*lock(&self.inner.access)
+                && entry.got_at.elapsed() < Duration::from_secs(60)
+            {
+                return Ok(entry.token.clone());
+            }
+            let _gate = self.inner.refresh_gate.lock().await;
+            if let Some(entry) = &*lock(&self.inner.access)
+                && entry.got_at.elapsed() < Duration::from_secs(60)
+            {
+                return Ok(entry.token.clone());
+            }
+            let link = link.clone();
+            let data_dir = self.inner.config.data_dir.clone();
+            let key = tokio::task::spawn_blocking(move || link.read_key(&data_dir))
+                .await
+                .map_err(|_| {
+                    TokenError::TemporarilyUnavailable("Keychain read interrupted".into())
+                })?
+                .map_err(|err| TokenError::TemporarilyUnavailable(err.to_string()))?;
+            let link = self.linked().expect("captured link");
+            let verified = piton_link::verify(&link.endpoint, &key)
+                .await
+                .map_err(|err| TokenError::TemporarilyUnavailable(err.to_string()))?;
+            if &verified != link {
+                return Err(TokenError::TemporarilyUnavailable(
+                    "The server identity changed; reconnect in Link settings".into(),
+                ));
+            }
+            *lock(&self.inner.access) = Some(AccessEntry::fresh(key.clone()));
+            return Ok(key);
+        }
+
         if self.inner.runner.is_some() {
             return self.runner_access_token().await;
         }
         if self.inner.workos.is_none() {
+            if self.inner.config.dev_user_id.is_empty() {
+                return Err(TokenError::SignedOut);
+            }
             return Ok(self.inner.config.dev_user_id.clone());
         }
         if let Some(entry) = &*lock(&self.inner.access)
@@ -611,7 +747,9 @@ impl Auth {
     async fn run_fresh_ticket(&self, user_id: String) {
         let hook = lock(&self.inner.fresh_ticket).clone();
         if let Some(hook) = hook
-            && tokio::time::timeout(FRESH_TICKET_WAIT, hook(user_id)).await.is_err()
+            && tokio::time::timeout(FRESH_TICKET_WAIT, hook(user_id))
+                .await
+                .is_err()
         {
             tracing::warn!("auth: what a fresh sign-in runs took too long; signing in anyway");
         }
@@ -635,9 +773,16 @@ impl Auth {
         let port = self.ensure_loopback().await?;
         let url = self.begin_sign_in(
             &format!("http://127.0.0.1:{port}/callback"),
-            SignInOptions { fresh: true, ..SignInOptions::default() },
+            SignInOptions {
+                fresh: true,
+                ..SignInOptions::default()
+            },
         );
-        if let Some(state) = url.split("&state=").nth(1).and_then(|rest| rest.split('&').next()) {
+        if let Some(state) = url
+            .split("&state=")
+            .nth(1)
+            .and_then(|rest| rest.split('&').next())
+        {
             lock(&self.inner.step_up_states).insert(state.to_owned());
         }
         Ok(url)
@@ -681,10 +826,17 @@ impl Auth {
         }
     }
 
-    async fn finish_exchange(&self, state: &str, result: SignInResult, generation: u64) -> Result<(), EngineError> {
+    async fn finish_exchange(
+        &self,
+        state: &str,
+        result: SignInResult,
+        generation: u64,
+    ) -> Result<(), EngineError> {
         if lock(&self.inner.step_up_states).remove(state) {
             if self.user_id().as_deref() != Some(result.user.id.as_str()) {
-                return Err(EngineError::Other("That was another account: sign in as the one using Zeron here".into()));
+                return Err(EngineError::Other(
+                    "That was another account: sign in as the one using Piton here".into(),
+                ));
             }
             let fresh = result.step_up.is_some();
             self.keep_step_up(result.step_up);
@@ -699,10 +851,14 @@ impl Auth {
     }
 
     fn keep_step_up(&self, step_up: Option<(String, Duration)>) {
-        *lock(&self.inner.step_up) = step_up.map(|(ticket, ttl)| (ticket, Instant::now() + ttl.min(STEP_UP_TTL)));
+        *lock(&self.inner.step_up) =
+            step_up.map(|(ticket, ttl)| (ticket, Instant::now() + ttl.min(STEP_UP_TTL)));
     }
 
     pub fn sign_out(&self) {
+        if self.linked().is_some() {
+            return;
+        } // Link changes require an engine restart.
         if self.is_runner() {
             tracing::info!("auth: sign-out ignored on a Cloud runner");
             return;
@@ -899,17 +1055,25 @@ impl Auth {
             refresh_token: body.refresh_token,
             step_up: body.step_up.filter(|s| !s.token.is_empty()).map(|s| {
                 let left_ms = s.expires_at - chrono::Utc::now().timestamp_millis();
-                let ttl = if s.expires_at > 0 { Duration::from_millis(left_ms.max(0) as u64) } else { STEP_UP_TTL };
+                let ttl = if s.expires_at > 0 {
+                    Duration::from_millis(left_ms.max(0) as u64)
+                } else {
+                    STEP_UP_TTL
+                };
                 (s.token, ttl)
             }),
         })
     }
 
-    fn commit_sign_in(&self, result: SignInResult, generation: u64) -> Result<(AuthUser, Option<String>), EngineError> {
+    fn commit_sign_in(
+        &self,
+        result: SignInResult,
+        generation: u64,
+    ) -> Result<(AuthUser, Option<String>), EngineError> {
         let sign_in = lock(&self.inner.sign_in);
         if sign_in.generation != generation {
             return Err(EngineError::Other(
-                "sign-in was canceled — start again from Zeron".into(),
+                "sign-in was canceled — start again from Piton".into(),
             ));
         }
         let org_id = jwt_claims(&result.access_token).and_then(|c| c.org_id);
@@ -926,18 +1090,21 @@ impl Auth {
         Ok((result.user, org_id))
     }
 
-    fn announce_sign_in(&self, user: AuthUser, org_id: Option<String>, generation: u64) -> Result<(), EngineError> {
+    fn announce_sign_in(
+        &self,
+        user: AuthUser,
+        org_id: Option<String>,
+        generation: u64,
+    ) -> Result<(), EngineError> {
         let sign_in = lock(&self.inner.sign_in);
         if sign_in.generation != generation {
             return Err(EngineError::Other(
-                "sign-in was canceled — start again from Zeron".into(),
+                "sign-in was canceled — start again from Piton".into(),
             ));
         }
         tracing::info!(email = %user.email, org = org_id.as_deref().unwrap_or("<none>"),
             "auth: signed in");
-        self.inner
-            .state_tx
-            .send_replace(state_for(user, org_id));
+        self.inner.state_tx.send_replace(state_for(user, org_id));
         self.inner
             .token_tx
             .send_modify(|epoch| *epoch = epoch.wrapping_add(1));
@@ -1463,7 +1630,7 @@ async fn handle_loopback_conn(
         let invalid_callback = || {
             (
                 "400 Bad Request",
-                page("Invalid or expired sign-in link. Start again from Zeron."),
+                page("Invalid or expired sign-in link. Start again from Piton."),
             )
         };
         match (code, state) {
@@ -1472,14 +1639,14 @@ async fn handle_loopback_conn(
                     Ok(result) => match auth.finish_exchange(state, result, generation).await {
                         Ok(()) => (
                             "200 OK",
-                            page("Signed in. You can close this tab and return to Zeron."),
+                            page("Signed in. You can close this tab and return to Piton."),
                         ),
                         Err(err) => {
                             tracing::info!(error = %err, "auth: discarded canceled callback exchange");
                             (
                                 "409 Conflict",
                                 page(
-                                    "This sign-in was canceled. Start again from Zeron if you still want to enable sync.",
+                                    "This sign-in was canceled. Start again from Piton if you still want to enable sync.",
                                 ),
                             )
                         }
@@ -1488,7 +1655,7 @@ async fn handle_loopback_conn(
                         tracing::warn!(error = %err, "auth: loopback code exchange failed");
                         (
                             "502 Bad Gateway",
-                            page("Sign-in failed during token exchange — check the Zeron logs."),
+                            page("Sign-in failed during token exchange — check the Piton logs."),
                         )
                     }
                 },
@@ -1618,6 +1785,20 @@ fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn production_build_rejects_development_bearer_without_echoing_it() {
+        let fixture = "synthetic-key@must-never-be-a-profile";
+        let error = development_token(Some(fixture), false).unwrap_err();
+        assert_eq!(error, RELEASE_DEV_TOKEN_ERROR);
+        assert!(!error.contains(fixture));
+        assert_eq!(development_token(None, false).unwrap(), None);
+        assert_eq!(development_token(Some("  "), false).unwrap(), None);
+        assert_eq!(
+            development_token(Some(fixture), true).unwrap(),
+            Some(fixture)
+        );
+    }
+
     #[tokio::test]
     async fn concurrent_dns_failure_is_shared_with_http_and_room_consumers() {
         use crate::http_error::test_support::FailingDns;
@@ -1658,7 +1839,7 @@ mod tests {
 
         let edge = crate::EdgeConfig::new("https://edge.invalid", Arc::new(auth.clone()));
         assert!(matches!(
-            edge.room_url("/registry/org_1/ws").url().await,
+            edge.room_url("/registry/org_1/ws").request().await,
             Err(zeron_sync::SyncError::TemporarilyUnavailable(message)) if &message == reason
         ));
         assert!(matches!(

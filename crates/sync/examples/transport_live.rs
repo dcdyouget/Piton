@@ -178,12 +178,12 @@ async fn connect(
         token: token.into(),
     });
     let ws = format!(
-        "{}/chat2/{chat}/ws?token={token}&device={device}",
+        "{}/chat2/{chat}/ws?device={device}",
         base.replacen("http", "ws", 1)
     );
     if fallback {
         ChatClient::connect_via_transport(
-            Arc::new(StaticUrl(ws)),
+            Arc::new(StaticUrl::with_bearer(ws, token)),
             sink,
             transport.clone(),
             device,
@@ -193,7 +193,7 @@ async fn connect(
         .await
         .unwrap()
     } else {
-        ChatClient::connect(&ws, sink, transport, device, 0)
+        ChatClient::connect_via(Arc::new(StaticUrl::with_bearer(ws, token)), sink, transport, device, 0)
             .await
             .unwrap()
     }
@@ -204,7 +204,7 @@ async fn main() {
     let args: Vec<String> = std::env::args().collect();
     let (base, origin, mode) = (&args[1], &args[2], args[3].as_str());
     assert!(
-        origin.contains("zeron-transport-385-20260915"),
+        origin.contains("piton-transport-385-20260915"),
         "only the isolated test worker is allowed"
     );
     let chat = format!("net-{}", uuid::Uuid::new_v4().simple());

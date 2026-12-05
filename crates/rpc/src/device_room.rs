@@ -163,12 +163,11 @@ pub fn device_room_ws_url(
     device_id: &str,
     role: &str,
     conn_id: Option<&str>,
-    token: &str,
 ) -> String {
     let ws_base = edge_url.replacen("http", "ws", 1);
     let ws_base = ws_base.trim_end_matches('/');
     let conn = conn_id.map(|c| format!("&connId={c}")).unwrap_or_default();
-    format!("{ws_base}/device/{device_id}/ws?role={role}{conn}&token={token}")
+    format!("{ws_base}/device/{device_id}/ws?role={role}{conn}")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -290,13 +289,12 @@ impl HostRelay {
                             &config.device_id,
                             "host",
                             None,
-                            &token,
                         );
                         let url = format!("{url}&nudgeAck=1");
                         let started = tokio::time::Instant::now();
                         let outcome = {
                             let session =
-                                host_session(&url, &service, &on_nudge, config.on_connected.as_ref());
+                                host_session(&url, &token, &service, &on_nudge, config.on_connected.as_ref());
                             tokio::pin!(session);
                             loop {
                                 tokio::select! {
@@ -404,7 +402,7 @@ fn reply_frames(conn_id: &str, chunks: bool, text: String) -> Result<Vec<Vec<u8>
         let refusal = serde_json::to_string(&crate::ServerFrame {
             id,
             err: Some(format!(
-                "reply of {} MiB is too large for this device's Zeron over the relay; update it",
+                "reply of {} MiB is too large for this device's Piton over the relay; update it",
                 text.len() >> 20
             )),
             ..Default::default()
@@ -445,11 +443,14 @@ fn make_virtual_conn(
 
 async fn host_session(
     url: &str,
+    token: &str,
     service: &Arc<dyn RpcService>,
     on_nudge: &NudgeHandler,
     on_connected: Option<&Arc<dyn Fn() + Send + Sync>>,
 ) -> Result<(), RpcError> {
-    let ws = zeron_sync::dial::connect_ws(url)
+    let request = zeron_sync::dial::bearer_request(url, token)
+        .map_err(|error| RpcError::Transport(error.to_string()))?;
+    let ws = zeron_sync::dial::connect_ws(request)
         .await
         .map_err(|e| RpcError::Transport(format!("device room unreachable: {e}")))?;
     tracing::info!("device-room: host connected");
@@ -580,11 +581,19 @@ pub struct DeviceLink {
 
 impl DeviceLink {
     pub async fn connect(url: &str) -> Result<Self, RpcError> {
-        Self::connect_seen(url).await.map(|(link, _)| link)
+        let request = zeron_sync::dial::request(url)
+            .map_err(|error| RpcError::Transport(error.to_string()))?;
+        Self::connect_seen(request).await.map(|(link, _)| link)
     }
 
-    async fn connect_seen(url: &str) -> Result<(Self, Option<String>), RpcError> {
-        let (ws, headers) = zeron_sync::dial::connect_ws_with_headers(url)
+    pub async fn connect_with_token(url: &str, token: &str) -> Result<Self, RpcError> {
+        let request = zeron_sync::dial::bearer_request(url, token)
+            .map_err(|error| RpcError::Transport(error.to_string()))?;
+        Self::connect_seen(request).await.map(|(link, _)| link)
+    }
+
+    async fn connect_seen(request: zeron_sync::dial::WsRequest) -> Result<(Self, Option<String>), RpcError> {
+        let (ws, headers) = zeron_sync::dial::connect_ws_with_headers(request)
             .await
             .map_err(|e| RpcError::Transport(format!("device room unreachable: {e}")))?;
         let stamped = headers
@@ -1053,7 +1062,6 @@ impl LinkCache {
             device_id,
             "client",
             Some(&conn_id),
-            &token,
         );
         let mut proved = false;
         if let Some(prove) = &self.config.caller_proof {
@@ -1069,7 +1077,9 @@ impl LinkCache {
         }
         tracing::info!(device = %device_id, "peer: dialing via device room");
         const DIAL_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-        let link = tokio::time::timeout(DIAL_CONNECT_TIMEOUT, DeviceLink::connect_seen(&url))
+        let request = zeron_sync::dial::bearer_request(&url, &token)
+            .map_err(|error| RpcError::Transport(error.to_string()))?;
+        let link = tokio::time::timeout(DIAL_CONNECT_TIMEOUT, DeviceLink::connect_seen(request))
             .await
             .map_err(|_| RpcError::Transport(format!("peer {device_id}: connect timed out")))?;
         let (link, stamped) = link?;
@@ -1204,7 +1214,7 @@ mod tests {
             (methods::REVIEW_TEMPLATE, serde_json::json!({"pending": "x", "hash": hash})),
             (methods::SIGN_PLUGIN, serde_json::json!({"id": "x"})),
             (methods::DECIDE_TEMPLATE, serde_json::json!({"pending": "x", "allow": true, "hash": hash})),
-            (methods::INSTALL_PLUGIN, serde_json::json!({"path": "/tmp/x.zeron-plugin"})),
+            (methods::INSTALL_PLUGIN, serde_json::json!({"path": "/tmp/x.piton-plugin"})),
         ] {
             assert!(
                 guard.handle(method, params.clone()).await.is_err(),
@@ -1218,9 +1228,9 @@ mod tests {
             (methods::DECIDE_PLUGIN, serde_json::json!({"id": "x", "allow": true, "hash": hash, "review": "r"})),
             (methods::REVIEW_PLUGIN, serde_json::json!({"id": "x", "hash": hash})),
             (methods::SET_PLUGIN_OFF, serde_json::json!({"id": "x", "off": true})),
-            (methods::INSTALL_PLUGIN, serde_json::json!({"url": "https://example.com/x.zeron-plugin"})),
+            (methods::INSTALL_PLUGIN, serde_json::json!({"url": "https://example.com/x.piton-plugin"})),
             (methods::STAGE_PLUGIN_PACKAGE, serde_json::json!({"data": ""})),
-            (methods::INSTALL_PLUGIN, serde_json::json!({"upload": "u", "name": "x.zeron-plugin"})),
+            (methods::INSTALL_PLUGIN, serde_json::json!({"upload": "u", "name": "x.piton-plugin"})),
         ];
         let count = reached.len();
         for (method, params) in reached {
@@ -1413,13 +1423,12 @@ mod tests {
             "dev-1",
             "client",
             Some("c1"),
-            "tok",
         );
         assert_eq!(
             url,
-            "wss://edge.example/device/dev-1/ws?role=client&connId=c1&token=tok"
+            "wss://edge.example/device/dev-1/ws?role=client&connId=c1"
         );
-        let host = device_room_ws_url("http://localhost:26640", "d", "host", None, "t");
-        assert_eq!(host, "ws://localhost:26640/device/d/ws?role=host&token=t");
+        let host = device_room_ws_url("http://localhost:26640", "d", "host", None);
+        assert_eq!(host, "ws://localhost:26640/device/d/ws?role=host");
     }
 }

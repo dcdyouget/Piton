@@ -593,7 +593,7 @@ fn manual_update_command(harness: HarnessId, executable: &Path, can_apply: bool)
     if harness == HarnessId::Antigravity
         && zeron_harness::acp::is_managed_antigravity_server(executable)
     {
-        return Some("Update Zeron to install this release".into());
+        return Some("Update Piton to install this release".into());
     }
     if let Some(package) = homebrew_package(executable).filter(|package| !package.is_node_runtime())
     {
@@ -810,7 +810,7 @@ impl HarnessUpdateCoordinator {
                 worker: Mutex::new(None),
                 antigravity_release: Mutex::new(None),
                 client: reqwest::Client::builder()
-                    .user_agent(concat!("zeron/", env!("CARGO_PKG_VERSION")))
+                    .user_agent(concat!("piton/", env!("CARGO_PKG_VERSION")))
                     .timeout(COMMAND_TIMEOUT)
                     .build()
                     .unwrap_or_default(),
@@ -1849,7 +1849,7 @@ impl HarnessUpdateCoordinator {
             Ok(now) if same_launcher && now != executable => {
                 let _ = self.install_changed(harness);
                 Err(format!(
-                    "the update ran, but Zeron now finds the CLI at {} instead of {}",
+                    "the update ran, but Piton now finds the CLI at {} instead of {}",
                     now.display(),
                     executable.display()
                 ))
@@ -2444,7 +2444,7 @@ impl HarnessUpdateCoordinator {
         let _install_lock = InstallFileLock::acquire(&install.root)?;
         let releases = install.root.join("releases");
         let nonce = uuid::Uuid::new_v4();
-        let archive = install.root.join(format!(".zeron-codex-{nonce}.tar.gz"));
+        let archive = install.root.join(format!(".piton-codex-{nonce}.tar.gz"));
         let staging = releases.join(format!(".{version}-{}-{nonce}.partial", install.target));
         std::fs::create_dir(&staging)
             .map_err(|error| format!("could not stage Codex update: {error}"))?;
@@ -2806,7 +2806,7 @@ fn activate_codex_release(
     if !canonical_destination.starts_with(canonical_root.join("releases")) {
         return Err("Codex release destination escaped the installation".into());
     }
-    let temporary = root.join(format!(".current.zeron-{nonce}"));
+    let temporary = root.join(format!(".current.piton-{nonce}"));
     symlink(&canonical_destination, &temporary)
         .map_err(|error| format!("could not stage Codex activation: {error}"))?;
     if let Err(error) = std::fs::rename(&temporary, root.join("current")) {
@@ -3220,7 +3220,7 @@ async fn run_command_output_watched(
         .stderr(Stdio::piped())
         .kill_on_drop(true)
         .env("NO_COLOR", "1")
-        .env("CLAUDE_CODE_ENTRYPOINT", "zeron");
+        .env("CLAUDE_CODE_ENTRYPOINT", "piton");
     for (key, value) in NONINTERACTIVE_ENV.iter().chain(env) {
         if *key != "PATH" {
             command.env(*key, *value);
@@ -5275,7 +5275,7 @@ esac
         assert!(
             !super::can_apply_update(
                 HarnessId::Codex,
-                std::path::Path::new("/tmp/zeron-not-installed/codex")
+                std::path::Path::new("/tmp/piton-not-installed/codex")
             ),
             "an unclassified codex binary stays manual"
         );

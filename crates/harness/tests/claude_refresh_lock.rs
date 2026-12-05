@@ -14,7 +14,7 @@ esac
 trap 'echo term >> "$dir/events"; exit 0' TERM
 : > "$dir/ready"
 read line
-echo '{"type":"control_response","response":{"subtype":"success","request_id":"zeron-command-probe","response":{"commands":[{"name":"review","description":"Review"}]}}}'
+echo '{"type":"control_response","response":{"subtype":"success","request_id":"piton-command-probe","response":{"commands":[{"name":"review","description":"Review"}]}}}'
 while read line; do :; done
 echo eof >> "$dir/events"
 "#;

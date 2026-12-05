@@ -74,16 +74,8 @@ impl ErrorDedupRing {
 }
 
 fn reporting_disabled() -> bool {
-    if cfg!(test) {
-        return true;
-    }
-    matches!(
-        std::env::var("ZERON_DISABLE_ERROR_REPORTING")
-            .ok()
-            .as_deref()
-            .map(str::trim),
-        Some("1" | "true" | "TRUE" | "yes" | "YES")
-    )
+    // Piton has no telemetry service or consent flow.
+    true
 }
 
 fn detect_engine_source(data_dir: &Path) -> &'static str {
@@ -532,13 +524,13 @@ mod tests {
 
     #[test]
     fn scrubs_paths_and_tokens() {
-        let raw = "panic at /Users/alice/.zeron/db and /home/bob/work with Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig and sk_live_1234567890abcdef";
+        let raw = "panic at /Users/alice/.piton/db and /home/bob/work with Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig and sk_live_1234567890abcdef";
         let clean = scrub_text(raw);
         assert!(!clean.contains("alice"));
         assert!(!clean.contains("bob"));
         assert!(!clean.contains("eyJhbGci"));
         assert!(!clean.contains("sk_live_"));
-        assert!(clean.contains("/Users/<redacted>/.zeron/db"));
+        assert!(clean.contains("/Users/<redacted>/.piton/db"));
         assert!(clean.contains("/home/<redacted>/work"));
         assert!(clean.contains("Bearer <redacted>"));
     }

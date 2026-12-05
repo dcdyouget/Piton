@@ -284,8 +284,8 @@ impl CodexHarness {
                     "initialize",
                     json!({
                         "clientInfo": {
-                            "name": "zeron-native",
-                            "title": "Zeron",
+                            "name": "piton-native",
+                            "title": "Piton",
                             "version": env!("CARGO_PKG_VERSION"),
                         },
                         "capabilities": { "experimentalApi": true },
@@ -331,8 +331,8 @@ impl CodexHarness {
                     "initialize",
                     json!({
                         "clientInfo": {
-                            "name": "zeron-native",
-                            "title": "Zeron",
+                            "name": "piton-native",
+                            "title": "Piton",
                             "version": env!("CARGO_PKG_VERSION"),
                         },
                         "capabilities": { "experimentalApi": true },
@@ -1056,8 +1056,8 @@ fn initialize_params(opt_out: bool) -> Value {
     }
     json!({
         "clientInfo": {
-            "name": "zeron-native",
-            "title": "Zeron",
+            "name": "piton-native",
+            "title": "Piton",
             "version": env!("CARGO_PKG_VERSION"),
         },
         "capabilities": capabilities,
@@ -1294,7 +1294,7 @@ fn command_request(
         | "diff" | "mention" | "mcp" | "skills" | "plan" | "fast" | "logout" | "quit" | "exit"
         | "init" | "rename" | "feedback" | "ps" | "stop" | "clean" | "archive" | "delete" => {
             Err(HarnessError::Protocol(format!(
-                "/{name} is not mapped in Zeron's Codex integration. Available commands: /compact and /review."
+                "/{name} is not mapped in Piton's Codex integration. Available commands: /compact and /review."
             )))
         }
         _ => Ok(None),
@@ -2693,7 +2693,7 @@ fn handle_server_request(
             let mode = params["mode"].as_str().unwrap_or_default();
             tracing::info!(
                 target: "zeron_harness::codex",
-                mode, "declining an MCP elicitation Zeron can't ask"
+                mode, "declining an MCP elicitation Piton can't ask"
             );
             client.respond(&id, elicitation::decline());
             return;
@@ -3248,8 +3248,8 @@ mod mcp_injection_tests {
     #[test]
     fn an_engine_served_zeron_server_is_codex_http() {
         let mcp = zeron_proto::McpServer {
-            name: "zeron".into(),
-            command: "/opt/zeron/zeron-engine".into(),
+            name: "piton".into(),
+            command: "/opt/piton/piton-engine".into(),
             args: vec!["mcp-proxy".into()],
             env: Default::default(),
             http: Some(zeron_proto::McpHttp {
@@ -3261,39 +3261,39 @@ mod mcp_injection_tests {
         };
         let overrides: std::collections::HashMap<String, Value> =
             codex_mcp_overrides(&mcp).into_iter().collect();
-        assert_eq!(overrides["mcp_servers.zeron.url"], "http://127.0.0.1:4321/mcp");
-        assert_eq!(overrides["mcp_servers.zeron.http_headers"]["Authorization"], "Bearer t");
-        assert!(!overrides.contains_key("mcp_servers.zeron.command"));
-        assert!(!overrides.contains_key("mcp_servers.zeron.env"));
-        assert_eq!(overrides["mcp_servers.zeron.default_tools_approval_mode"], "approve");
-        assert_eq!(overrides["mcp_servers.zeron.tool_timeout_sec"], ZERON_TOOL_TIMEOUT_SECS);
+        assert_eq!(overrides["mcp_servers.piton.url"], "http://127.0.0.1:4321/mcp");
+        assert_eq!(overrides["mcp_servers.piton.http_headers"]["Authorization"], "Bearer t");
+        assert!(!overrides.contains_key("mcp_servers.piton.command"));
+        assert!(!overrides.contains_key("mcp_servers.piton.env"));
+        assert_eq!(overrides["mcp_servers.piton.default_tools_approval_mode"], "approve");
+        assert_eq!(overrides["mcp_servers.piton.tool_timeout_sec"], ZERON_TOOL_TIMEOUT_SECS);
     }
 
     #[test]
     fn codex_mcp_overrides_use_the_dotted_mcp_servers_keys() {
         let mcp = zeron_proto::McpServer {
-            name: "zeron".into(),
-            command: "/opt/zeron/zeron".into(),
+            name: "piton".into(),
+            command: "/opt/piton/piton".into(),
             args: vec!["mcp".into()],
-            env: [("ZERON_CHAT_ID".to_owned(), "chat-1".to_owned())]
+            env: [("PITON_CHAT_ID".to_owned(), "chat-1".to_owned())]
                 .into_iter()
                 .collect(),
             http: None,
         };
         let overrides: serde_json::Map<String, Value> =
             codex_mcp_overrides(&mcp).into_iter().collect();
-        assert_eq!(overrides["mcp_servers.zeron.command"], "/opt/zeron/zeron");
-        assert_eq!(overrides["mcp_servers.zeron.args"], json!(["mcp"]));
+        assert_eq!(overrides["mcp_servers.piton.command"], "/opt/piton/piton");
+        assert_eq!(overrides["mcp_servers.piton.args"], json!(["mcp"]));
         assert_eq!(
-            overrides["mcp_servers.zeron.env"],
-            json!({ "ZERON_CHAT_ID": "chat-1" })
+            overrides["mcp_servers.piton.env"],
+            json!({ "PITON_CHAT_ID": "chat-1" })
         );
         assert_eq!(
-            overrides["mcp_servers.zeron.default_tools_approval_mode"],
+            overrides["mcp_servers.piton.default_tools_approval_mode"],
             "approve"
         );
-        assert!(overrides["mcp_servers.zeron.tool_timeout_sec"].as_u64().unwrap() > 3600);
-        assert_eq!(overrides["mcp_servers.zeron.startup_timeout_sec"], 30);
+        assert!(overrides["mcp_servers.piton.tool_timeout_sec"].as_u64().unwrap() > 3600);
+        assert_eq!(overrides["mcp_servers.piton.startup_timeout_sec"], 30);
     }
     #[test]
     fn codex_extra_mcp_overrides_leave_approval_to_the_access_mode() {
@@ -3332,7 +3332,7 @@ mod mcp_injection_tests {
     fn codex_extra_mcp_overrides_emit_http_url_headers_and_startup_timeout_without_auto_approve() {
         let http_extra = zeron_proto::McpServer {
             name: "linear".into(),
-            command: "/opt/zeron/zeron".into(),
+            command: "/opt/piton/piton".into(),
             args: vec!["mcp-proxy".into()],
             env: Default::default(),
             http: Some(zeron_proto::McpHttp {
@@ -3382,7 +3382,7 @@ mod skill_discovery_tests {
             json!({"type":"skill","name":"review","path":"/repo/a b/SKILL.md"})
         );
         assert_eq!(input[2]["path"], "/repo/other/SKILL.md");
-        assert!(!input[0]["text"].as_str().unwrap().contains("zeron-invoke:"));
+        assert!(!input[0]["text"].as_str().unwrap().contains("piton-invoke:"));
         for raw in [
             "$review".into(),
             format!("`{}`", a.link()),
@@ -3424,8 +3424,8 @@ mod skill_discovery_tests {
             json!({"type":"skill", "name":"review`ui", "path":"/repo/é skill/SKILL.md"})
         );
         let text = input[0]["text"].as_str().unwrap();
-        assert!(!text.contains("zeron-invoke:"));
-        assert!(!text.contains("zeron-file:"));
+        assert!(!text.contains("piton-invoke:"));
+        assert!(!text.contains("piton-file:"));
         assert_eq!(text.matches("/repo/%C3%A9%20skill/SKILL.md").count(), 2);
     }
 

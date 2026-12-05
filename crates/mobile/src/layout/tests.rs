@@ -178,7 +178,7 @@ fn a_wake_shows_nothing_and_its_reply_reads_on() {
 fn messages_the_agent_sent_show_as_one_line_naming_the_recipient() {
     let tool = |id: &str, name: &str, input: serde_json::Value| MessagePart::Tool {
         id: id.into(),
-        call: zeron_proto::ToolCall::Mcp { server: "zeron".into(), tool: name.into(), input: Some(input) },
+        call: zeron_proto::ToolCall::Mcp { server: "piton".into(), tool: name.into(), input: Some(input) },
         is_error: false,
         resolved: true,
         output: None,
@@ -231,7 +231,7 @@ fn messages_the_agent_sent_show_as_one_line_naming_the_recipient() {
 fn work_handed_over_shows_a_line_per_chat() {
     let mut w = worker(390.0);
     let call = zeron_proto::ToolCall::Mcp {
-        server: "zeron".into(),
+        server: "piton".into(),
         tool: "create_chats".into(),
         input: Some(serde_json::json!({ "requests": [
             { "title": "Audit the parser", "harness": "codex", "prompt": "secret" },
@@ -263,7 +263,7 @@ fn work_handed_over_shows_a_line_per_chat() {
 
 #[test]
 fn work_handed_over_says_how_each_chat_stands() {
-    let dir = std::env::temp_dir().join(format!("zeron-layout-demo-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("piton-layout-demo-{}", std::process::id()));
     let mut config = zeron_client::ClientConfig::new("https://edge.invalid", &dir);
     config.device_id = "layout-test".into();
     let client = zeron_client::Client::new(
@@ -274,7 +274,7 @@ fn work_handed_over_says_how_each_chat_stands() {
     .unwrap();
     let mut w = worker(390.0);
     let call = zeron_proto::ToolCall::Mcp {
-        server: "zeron".into(),
+        server: "piton".into(),
         tool: "create_chats".into(),
         input: Some(serde_json::json!({ "requests": [
             { "title": "Audit the parser", "harness": "codex" },
@@ -678,7 +678,7 @@ fn user_mentions_render_as_chips() {
     let mut w = worker(390.0);
     let skill = zeron_proto::invocation::Invocation::Skill { name: "review".into(), path: "/repo/SKILL.md".into(), command: None };
     let text = format!(
-        "Look at [mod.rs](zeron-file:crates/mobile/src/layout/mod.rs) in [layout](zeron-file:crates/mobile/src/layout/) with {}",
+        "Look at [mod.rs](piton-file:crates/mobile/src/layout/mod.rs) in [layout](piton-file:crates/mobile/src/layout/) with {}",
         skill.link()
     );
     w.input = debug_input(vec![DebugEntry { id: "u".into(), user: true, text, streaming: false }], false);
@@ -714,7 +714,7 @@ fn user_attachments_render_as_images_not_trailer_text() {
 #[test]
 fn synced_file_attachments_render_as_chips_and_name_pills() {
     let mut w = worker(390.0);
-    let text = "Compare [Image 1](zeron-image:1) with [notes.zip](zeron-attachment:2)\n\nAttached images (local files — open them to view):\n- /tmp/uploads/ab12cd34-Image_1.png\n- /tmp/uploads/ab12cd34-notes.zip\n- pending://up-3/logs.zip".to_owned();
+    let text = "Compare [Image 1](piton-image:1) with [notes.zip](piton-attachment:2)\n\nAttached images (local files — open them to view):\n- /tmp/uploads/ab12cd34-Image_1.png\n- /tmp/uploads/ab12cd34-notes.zip\n- pending://up-3/logs.zip".to_owned();
     w.input = debug_input(vec![DebugEntry { id: "u".into(), user: true, text, streaming: false }], false);
     let frame = w.pass();
     let d = frame.display(0).unwrap();
@@ -730,7 +730,7 @@ fn synced_file_attachments_render_as_chips_and_name_pills() {
     assert_eq!(icons, ["fileicon-files-compressed", "photo", "fileicon-files-compressed"]);
     assert!(d.text.contains("Compare Image 1 with notes.zip"), "{}", d.text);
     assert!(d.text.contains("logs.zip") && !d.text.contains("ab12cd34-"), "{}", d.text);
-    assert!(!d.text.contains("zeron-image") && !d.text.contains("zeron-attachment"), "{}", d.text);
+    assert!(!d.text.contains("piton-image") && !d.text.contains("piton-attachment"), "{}", d.text);
     let links: Vec<&str> = d.links.iter().map(|l| l.url.as_str()).collect();
     assert_eq!(links, ["zeron-preview://image?ref=%2Ftmp%2Fuploads%2Fab12cd34-Image_1.png"]);
 }

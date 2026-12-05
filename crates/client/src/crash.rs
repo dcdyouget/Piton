@@ -23,16 +23,8 @@ thread_local! {
 }
 
 fn reporting_disabled() -> bool {
-    if cfg!(test) {
-        return true;
-    }
-    matches!(
-        std::env::var("ZERON_DISABLE_ERROR_REPORTING")
-            .ok()
-            .as_deref()
-            .map(str::trim),
-        Some("1" | "true" | "TRUE" | "yes" | "YES")
-    )
+    // Piton has no telemetry service or consent flow.
+    true
 }
 
 fn client_source() -> &'static str {

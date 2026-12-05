@@ -443,7 +443,7 @@ mod tests {
 
     #[test]
     fn reads_this_process_start_past_a_command_with_spaces_and_parentheses() {
-        let stat = "42 (zeron (a) b) S 1 42 42 0 -1 4194560 10 0 0 0 1 2 0 0 20 0 8 0 350 12345";
+        let stat = "42 (piton (a) b) S 1 42 42 0 -1 4194560 10 0 0 0 1 2 0 0 20 0 8 0 350 12345";
         assert_eq!(process_start_at(stat, 1_000), Some(4_500));
         assert_eq!(process_start_at("garbage", 1_000), None);
         assert_eq!(process_start_at("42 (zeron) S 1 2", 1_000), None);

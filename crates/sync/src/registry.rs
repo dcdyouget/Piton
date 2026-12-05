@@ -129,8 +129,8 @@ impl TextConnector for WsTextConnector {
     fn connect(&self) -> BoxFuture<'static, Result<TextPipe, SyncError>> {
         let provider = self.url.clone();
         Box::pin(async move {
-            let url = provider.url().await?;
-            let ws = crate::dial::connect_ws(&url)
+            let request = provider.request().await?;
+            let ws = crate::dial::connect_ws(request)
                 .await
                 .map_err(|e| SyncError::WebSocket(e.to_string()))?;
             let (out_tx, out_rx) = mpsc::channel(64);

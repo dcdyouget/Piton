@@ -262,7 +262,7 @@ impl Drop for TokenDirGuard {
     }
 }
 
-const TOKEN_DIR_PREFIX: &str = "zeron-mcp-grants-";
+const TOKEN_DIR_PREFIX: &str = "piton-mcp-grants-";
 
 #[cfg(unix)]
 fn c_path(path: &std::path::Path) -> Option<std::ffi::CString> {
@@ -1000,7 +1000,7 @@ impl Grant {
         if self.state.scope != GrantScope::Run {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::PermissionDenied,
-                "external server gateway grants cannot be written to ZERON_RUN_FILE",
+                "external server gateway grants cannot be written to PITON_RUN_FILE",
             ));
         }
         let mut slot = lock(&self.run_file);
@@ -1784,7 +1784,7 @@ fn check_modern_headers(
 }
 
 fn server_info() -> Value {
-    json!({ "name": "zeron", "version": env!("CARGO_PKG_VERSION") })
+    json!({ "name": "piton", "version": env!("CARGO_PKG_VERSION") })
 }
 
 fn modernize(mut response: Value, method: &str) -> Value {
@@ -2219,7 +2219,7 @@ async fn handle_pool(
                 return json_response(
                     StatusCode::FORBIDDEN,
                     &json!({
-                        "error": "external MCP tools cannot be invoked through Zeron's pooled endpoint in restricted access mode; use the directly attached approval-gated MCP server tool"
+                        "error": "external MCP tools cannot be invoked through Piton's pooled endpoint in restricted access mode; use the directly attached approval-gated MCP server tool"
                     }),
                 );
             }
@@ -2360,7 +2360,7 @@ async fn handle(
         if grant.scope != GrantScope::Run {
             return refusal(
                 StatusCode::FORBIDDEN,
-                "external server gateway capability cannot access Zeron pool endpoints",
+                "external server gateway capability cannot access Piton pool endpoints",
             );
         }
         let path = request.uri().path().to_owned();
@@ -2406,7 +2406,7 @@ async fn handle(
     if grant.scope != GrantScope::Run {
         return refusal(
             StatusCode::FORBIDDEN,
-            "external server gateway capability cannot access Zeron MCP endpoint",
+            "external server gateway capability cannot access Piton MCP endpoint",
         );
     }
     let body = match collect_body_bounded_for_grant(&grant, request.into_body()).await {

@@ -20,7 +20,7 @@ const QUIESCE_MS: u64 = 300;
 fn init_quiesce_env() {
     static ONCE: Once = Once::new();
     ONCE.call_once(|| {
-        unsafe { std::env::set_var("ZERON_TURN_QUIESCE_MS", QUIESCE_MS.to_string()) };
+        unsafe { std::env::set_var("PITON_TURN_QUIESCE_MS", QUIESCE_MS.to_string()) };
     });
 }
 

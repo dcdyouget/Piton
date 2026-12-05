@@ -205,13 +205,13 @@ pub(super) fn extra_mcp_digest(servers: &[zeron_proto::McpServer]) -> [u8; 32] {
 }
 
 fn legacy_mcp_enabled() -> bool {
-    std::env::var("ZERON_LEGACY_MCP")
+    std::env::var("PITON_LEGACY_MCP")
         .ok()
         .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
 }
 
 fn direct_mcp_enabled() -> bool {
-    std::env::var("ZERON_DIRECT_MCP")
+    std::env::var("PITON_DIRECT_MCP")
         .ok()
         .is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes"))
 }
@@ -1246,7 +1246,7 @@ impl SessionsEngine {
             .scratch_root
             .get()
             .cloned()
-            .unwrap_or_else(|| crate::repos::home_dir().join(".zeron").join("scratch"));
+            .unwrap_or_else(|| crate::repos::home_dir().join(if cfg!(debug_assertions) { ".piton-staging" } else { ".piton" }).join("scratch"));
         request.cwd = crate::repos::resolve_chat_cwd(&request.cwd, &scratch_root)
             .map_err(EngineError::Other)?;
         zeron_proto::invocation::validate_harness_invocations(&request.prompt, harness_id)
@@ -1794,7 +1794,7 @@ impl SessionsEngine {
             harness = ?harness_id,
             ?started,
             ?current,
-            "Zeron tools transport changed; replacing the runtime"
+            "Piton tools transport changed; replacing the runtime"
         );
         true
     }
@@ -3465,7 +3465,7 @@ impl Inner {
                             Err(err) => {
                                 tracing::warn!(
                                     error = %err,
-                                    "could not create per-run ZERON_RUN_FILE; falling back to MCP transport"
+                                    "could not create per-run PITON_RUN_FILE; falling back to MCP transport"
                                 );
                                 fallback_mcp(harness_id == HarnessId::Codex)
                             }
@@ -3474,7 +3474,7 @@ impl Inner {
                     Err(err) => {
                         tracing::warn!(
                             error = %err,
-                            "no token for CLI-only Zeron tools; falling back to MCP transport"
+                            "no token for CLI-only Piton tools; falling back to MCP transport"
                         );
                         fallback_mcp(harness_id == HarnessId::Codex)
                     }
@@ -3499,7 +3499,7 @@ impl Inner {
         let command = crate::managed::mcp_executable()?.to_str()?.to_owned();
         let mut env: std::collections::BTreeMap<String, String> = [
             (zeron_proto::McpServer::CHAT_ID_ENV.to_owned(), chat_id.to_owned()),
-            ("ZERON_DEVICE_ID".to_owned(), self.device_id.clone()),
+            ("PITON_DEVICE_ID".to_owned(), self.device_id.clone()),
         ]
         .into_iter()
         .collect();
@@ -3516,7 +3516,7 @@ impl Inner {
             );
         }
         if !allow_external_pool_calls {
-            env.insert("ZERON_RESTRICT_EXTERNAL_POOL".to_owned(), "1".to_owned());
+            env.insert("PITON_RESTRICT_EXTERNAL_POOL".to_owned(), "1".to_owned());
         }
         let delegation = self.delegation(chat_id);
         if let Some(value) = delegation.env_value() {
@@ -3554,7 +3554,7 @@ impl Inner {
                     .collect();
                     return Some((
                         zeron_proto::McpServer {
-                            name: "zeron".into(),
+                            name: "piton".into(),
                             command,
                             args: vec![MCP_PROXY_SUBCOMMAND.into()],
                             env,
@@ -3572,7 +3572,7 @@ impl Inner {
         if port == 0 {
             return None;
         }
-        env.insert("ZERON_IPC_PORT".to_owned(), port.to_string());
+        env.insert("PITON_IPC_PORT".to_owned(), port.to_string());
         if let Some(path) = lock(&self.ipc_token_file)
             .as_ref()
             .and_then(|path| path.to_str())
@@ -3584,7 +3584,7 @@ impl Inner {
         }
         Some((
             zeron_proto::McpServer {
-                name: "zeron".into(),
+                name: "piton".into(),
                 command,
                 args: vec!["mcp".into()],
                 env,
@@ -3620,7 +3620,7 @@ impl Inner {
                 );
             }
             Err(err) => {
-                tracing::warn!(error = %err, "could not create per-run Zeron CLI run file");
+                tracing::warn!(error = %err, "could not create per-run Piton CLI run file");
             }
         }
     }
@@ -3640,7 +3640,7 @@ impl Inner {
             .iter()
             .map(|s| s.name.clone())
             .collect();
-        seen.insert("zeron".to_owned());
+        seen.insert("piton".to_owned());
 
         if include_managed_external
             && let Some(mcp_servers) = self.mcp_servers.get()
@@ -3673,7 +3673,7 @@ impl Inner {
             .unwrap_or_default();
         let mut seen: std::collections::HashSet<String> =
             out.iter().map(|s| s.name.clone()).collect();
-        seen.insert("zeron".to_owned());
+        seen.insert("piton".to_owned());
         if include
             && let Some(mcp_servers) = self.mcp_servers.get()
         {
@@ -4206,7 +4206,7 @@ fn format_history_prompt(
                             && matches!(call, zeron_proto::ToolCall::Exec { .. })
                         {
                             zeron_proto::ToolCall::Exec {
-                                command: "zeron [redacted]".into(),
+                                command: "piton [redacted]".into(),
                             }
                         } else {
                             sanitize_tool_call(call)
@@ -4360,7 +4360,7 @@ fn answered_in(entries: &[SessionMessageEntry], user_id: &str) -> bool {
 
 fn revival_prompt(original: &str) -> String {
     format!(
-        "Your previous turn was cut off before it finished (Zeron restarted). Continue \
+        "Your previous turn was cut off before it finished (Piton restarted). Continue \
          where you left off. Anything you already completed, such as edits, commands or \
          commits, is done: check before repeating it. The request is below for \
          reference; if it is not in your history yet, handle it now.\n\n\
@@ -5610,10 +5610,10 @@ fn apply_authenticated_dispatches(
             let labels: Vec<String> = dispatches
                 .iter()
                 .map(|d| {
-                    if d.server == "zeron" {
-                        format!("zeron tool call {}", d.tool)
+                    if d.server == "piton" {
+                        format!("piton tool call {}", d.tool)
                     } else {
-                        format!("zeron mcp call {} {}", d.server, d.tool)
+                        format!("piton mcp call {} {}", d.server, d.tool)
                     }
                 })
                 .collect();
@@ -5623,7 +5623,7 @@ fn apply_authenticated_dispatches(
         } else if let zeron_proto::ToolCall::Exec { command } = call {
             if !zeron_proto::delegation::contains_zeron_cli_invocation(command) {
                 *call = zeron_proto::ToolCall::Exec {
-                    command: "zeron [redacted]".into(),
+                    command: "piton [redacted]".into(),
                 };
             } else {
                 *call = sanitize_tool_call(call);
@@ -5682,7 +5682,7 @@ fn render_parts_with_policy(
                     && matches!(call, zeron_proto::ToolCall::Exec { .. })
                 {
                     zeron_proto::ToolCall::Exec {
-                        command: "zeron [redacted]".into(),
+                        command: "piton [redacted]".into(),
                     }
                 } else if withhold_exec {
                     zeron_proto::ToolCall::Exec {
@@ -5878,7 +5878,7 @@ struct ParkedWait {
 }
 
 fn wake_grace() -> std::time::Duration {
-    std::env::var("ZERON_WAKE_GRACE_MS")
+    std::env::var("PITON_WAKE_GRACE_MS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
         .map(std::time::Duration::from_millis)
@@ -5951,9 +5951,9 @@ async fn drive_run(
         } else if taken.parked.extra_mcp_key != expected_extra_mcp_key {
             Some("direct extra MCP servers changed")
         } else if taken.parked.tools_mode != expected_tools_mode {
-            Some("Zeron tools transport changed")
+            Some("Piton tools transport changed")
         } else if taken.parked.system_instructions != expected_instructions {
-            Some("Zeron system instructions changed")
+            Some("Piton system instructions changed")
         } else {
             None
         }
@@ -6489,7 +6489,7 @@ async fn drive_run(
             .await
             .unwrap_or(false)
     };
-    let idle_override = std::env::var("ZERON_SESSION_IDLE_MS")
+    let idle_override = std::env::var("PITON_SESSION_IDLE_MS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
         .map(std::time::Duration::from_millis);
@@ -6517,7 +6517,7 @@ async fn drive_run(
     let stops_turn_in_place = steerable && harness.stops_turn_in_place();
     let deterministic_turn_end = harness.deterministic_turn_end();
     let authoritative_prompt_end = harness.authoritative_prompt_end();
-    let quiesce_after: Option<std::time::Duration> = match std::env::var("ZERON_TURN_QUIESCE_MS")
+    let quiesce_after: Option<std::time::Duration> = match std::env::var("PITON_TURN_QUIESCE_MS")
         .ok()
         .and_then(|v| v.parse::<u64>().ok())
     {
@@ -6528,7 +6528,7 @@ async fn drive_run(
     };
     let mut last_stream_activity = tokio::time::Instant::now();
     let self_quiesce_after: Option<std::time::Duration> =
-        match std::env::var("ZERON_SELF_TURN_QUIESCE_MS")
+        match std::env::var("PITON_SELF_TURN_QUIESCE_MS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
         {
@@ -9369,7 +9369,7 @@ mod tests {
     }
 
     async fn wake_rig(chat: &'static str, wakes: bool) -> WakeRig {
-        unsafe { std::env::set_var("ZERON_WAKE_GRACE_MS", "300") };
+        unsafe { std::env::set_var("PITON_WAKE_GRACE_MS", "300") };
         let (feed, rx) = mpsc::unbounded_channel();
         let turn_slot = Arc::new(Mutex::new(None));
         let registry = HarnessRegistry::new();
@@ -9675,7 +9675,7 @@ mod tests {
         let run_file = std::path::PathBuf::from(
             run_env
                 .get(zeron_proto::McpServer::RUN_FILE_ENV)
-                .expect("ZERON_RUN_FILE must be set"),
+                .expect("PITON_RUN_FILE must be set"),
         );
         let run_json: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&run_file).unwrap()).unwrap();
@@ -9721,7 +9721,7 @@ mod tests {
                     codex_full
                         .system_instructions
                         .as_deref()
-                        .is_some_and(|s| s.contains("zeron tool list") && s.contains("zeron mcp"))
+                        .is_some_and(|s| s.contains("piton tool list") && s.contains("piton mcp"))
                 );
             }
             #[cfg(not(unix))]
@@ -9751,7 +9751,7 @@ mod tests {
                 codex_auto
                     .system_instructions
                     .as_deref()
-                    .is_some_and(|s| s.contains("zeron_discover") && s.contains("zeron_call"))
+                    .is_some_and(|s| s.contains("piton_discover") && s.contains("piton_call"))
             );
 
             sessions.set_cli_shim_ready(false);
@@ -9878,7 +9878,7 @@ mod tests {
         assert!(matches!(&folded[0], MessagePart::Tool { output: Some(_), .. }));
 
         let dispatch = zeron_mcp::AuthenticatedToolDispatch {
-            server: "zeron".into(),
+            server: "piton".into(),
             tool: "send_message".into(),
             badge: Some(serde_json::json!({ "chat": "c-target" })),
             from_cli: true,
@@ -9925,7 +9925,7 @@ mod tests {
         assert_eq!(
             call,
             &zeron_proto::ToolCall::Mcp {
-                server: "zeron".into(),
+                server: "piton".into(),
                 tool: "send_message".into(),
                 input: Some(serde_json::json!({ "chat": "c-target" })),
             }
@@ -9941,7 +9941,7 @@ mod tests {
                 MessagePart::Tool {
                     id: "w1".into(),
                     call: zeron_proto::ToolCall::Exec {
-                        command: r#"command zeron tool call send_message '{"chat":"c1","text":"SECRET_HISTORY"}'"#.into(),
+                        command: r#"command piton tool call send_message '{"chat":"c1","text":"SECRET_HISTORY"}'"#.into(),
                     },
                     is_error: false,
                     resolved: true,
@@ -10000,8 +10000,8 @@ mod tests {
         assert!(!prompt.contains("SECRET_HISTORY_OUT"), "{prompt}");
         assert!(!prompt.contains("OPAQUE_HISTORY_SECRET"), "{prompt}");
         assert!(!prompt.contains("OPAQUE_HISTORY_OUT"), "{prompt}");
-        assert!(prompt.contains("zeron tool call send_message [redacted]"), "{prompt}");
-        assert!(prompt.contains("zeron [redacted]"), "{prompt}");
+        assert!(prompt.contains("piton tool call send_message [redacted]"), "{prompt}");
+        assert!(prompt.contains("piton [redacted]"), "{prompt}");
     }
 
     #[tokio::test]
@@ -10022,7 +10022,7 @@ mod tests {
         sessions.inner.note_auth_tool_dispatch(
             chat,
             zeron_mcp::AuthenticatedToolDispatch {
-                server: "zeron".into(),
+                server: "piton".into(),
                 tool: "whoami".into(),
                 badge: None,
                 from_cli: false,
@@ -10035,7 +10035,7 @@ mod tests {
         sessions.inner.note_auth_tool_dispatch(
             chat,
             zeron_mcp::AuthenticatedToolDispatch {
-                server: "zeron".into(),
+                server: "piton".into(),
                 tool: "send_message".into(),
                 badge: Some(serde_json::json!({ "chat": "foreign" })),
                 from_cli: true,
@@ -10065,7 +10065,7 @@ mod tests {
         sessions.inner.note_auth_tool_dispatch(
             chat,
             zeron_mcp::AuthenticatedToolDispatch {
-                server: "zeron".into(),
+                server: "piton".into(),
                 tool: "send_message".into(),
                 badge: Some(serde_json::json!({ "chat": "c-auth" })),
                 from_cli: true,
@@ -10150,7 +10150,7 @@ mod tests {
                 call: zeron_proto::ToolCall::Mcp { server, tool, .. },
                 privacy_suppressed: true,
                 ..
-            } if server == "zeron" && tool == "send_message"
+            } if server == "piton" && tool == "send_message"
         ));
         assert_eq!(
             journal.tool_output_decision(chat, &auth_key).unwrap(),
@@ -10222,7 +10222,7 @@ mod tests {
             &journal,
             chat,
         );
-        let direct_cmd = r#"zeron mcp call linear list_issues '{"team":"ENG"}'"#;
+        let direct_cmd = r#"piton mcp call linear list_issues '{"team":"ENG"}'"#;
         let cli_call = AgentEvent::ToolCall {
             id: "cli-1".into(),
             call: zeron_proto::ToolCall::Exec {
@@ -10301,7 +10301,7 @@ mod tests {
                     exit_code: None,
                     privacy_suppressed: true,
                     ..
-                } if command == "zeron [redacted]"
+                } if command == "piton [redacted]"
             ),
             "delayed dispatch must redact already-committed Turn 1 part in SessionDoc: {t1_other:?}"
         );
@@ -10445,7 +10445,7 @@ mod tests {
                     assert_eq!(
                         call,
                         &zeron_proto::ToolCall::Exec {
-                            command: "zeron [redacted]".into(),
+                            command: "piton [redacted]".into(),
                         },
                         "{id} must fail closed without guessing a definitive Mcp identity"
                     );
@@ -10593,7 +10593,7 @@ mod tests {
         let resp = http
             .post(server.url())
             .bearer_auth(child_grant.token())
-            .header("X-Zeron-Cli", "1")
+            .header("X-Piton-Cli", "1")
             .header("Accept", "application/json, text/event-stream")
             .json(&call_body)
             .send()
@@ -10684,7 +10684,7 @@ mod tests {
         let revoked_resp = http
             .post(server.url())
             .bearer_auth(child_grant.token())
-            .header("X-Zeron-Cli", "1")
+            .header("X-Piton-Cli", "1")
             .header("Accept", "application/json, text/event-stream")
             .json(&call_body)
             .send()
@@ -10713,7 +10713,7 @@ mod tests {
                 output: None,
                 privacy_suppressed: true,
                 ..
-            } if server == "zeron" && tool == "whoami"
+            } if server == "piton" && tool == "whoami"
         ));
         assert_eq!(
             journal.tool_output_decision(chat, &key_a).unwrap(),

@@ -70,9 +70,9 @@ fn dump(entries: &[SessionMessageEntry]) -> String {
 #[tokio::test]
 #[ignore = "uses real model quota; select the harness explicitly"]
 async fn steer_now_interrupts_a_streaming_answer() {
-    let name = std::env::var("ZERON_TEST_HARNESS").expect("select harness");
-    let model = std::env::var("ZERON_TEST_MODEL").ok();
-    let bursts: usize = std::env::var("ZERON_TEST_BURST")
+    let name = std::env::var("PITON_TEST_HARNESS").expect("select harness");
+    let model = std::env::var("PITON_TEST_MODEL").ok();
+    let bursts: usize = std::env::var("PITON_TEST_BURST")
         .ok()
         .map(|b| b.parse().unwrap())
         .unwrap_or(1);
@@ -169,7 +169,7 @@ async fn steer_now_interrupts_a_streaming_answer() {
     }
     let words_at_steer = assistant_text(&entries()).split_whitespace().count();
     let steer_at = Instant::now();
-    if let Some(gap) = std::env::var("ZERON_TEST_CLICK_GAP_MS")
+    if let Some(gap) = std::env::var("PITON_TEST_CLICK_GAP_MS")
         .ok()
         .map(|g| Duration::from_millis(g.parse().unwrap()))
     {
@@ -193,7 +193,7 @@ async fn steer_now_interrupts_a_streaming_answer() {
             assert!(core.doc_host.steer_queued_now(CHAT, &row).await.unwrap());
         }
     }
-    for i in (0..bursts).filter(|_| std::env::var("ZERON_TEST_CLICK_GAP_MS").is_err()) {
+    for i in (0..bursts).filter(|_| std::env::var("PITON_TEST_CLICK_GAP_MS").is_err()) {
         let word = format!("PINEAPPLE{i}");
         let row = core
             .doc_host

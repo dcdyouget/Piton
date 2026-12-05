@@ -698,7 +698,7 @@ pub fn sidecar_payload(event: &AgentEvent) -> Option<SidecarPayload> {
 
 pub fn sanitize_tool_call(call: &ToolCall) -> ToolCall {
     if let Some((server, tool, _)) = zeron_proto::delegation::unwrap_compact_bridge(call) {
-        let input = if server == "zeron" {
+        let input = if server == "piton" {
             zeron_proto::delegation::badge(call)
         } else {
             None
@@ -716,14 +716,14 @@ pub fn sanitize_tool_call(call: &ToolCall) -> ToolCall {
             Some(zeron_proto::delegation::ZeronCliCommand::Direct(inv)) => match inv {
                 zeron_proto::delegation::ZeronCliInvocation::ToolCall { tool, .. } => {
                     ToolCall::Mcp {
-                        server: "zeron".into(),
+                        server: "piton".into(),
                         tool,
                         input: zeron_proto::delegation::badge(call),
                     }
                 }
                 zeron_proto::delegation::ZeronCliInvocation::ToolOther { subcommand } => {
                     ToolCall::Mcp {
-                        server: "zeron".into(),
+                        server: "piton".into(),
                         tool: format!("tool.{subcommand}"),
                         input: None,
                     }
@@ -743,7 +743,7 @@ pub fn sanitize_tool_call(call: &ToolCall) -> ToolCall {
                     }
                 }
                 zeron_proto::delegation::ZeronCliInvocation::Ambiguous => ToolCall::Exec {
-                    command: "zeron [redacted]".into(),
+                    command: "piton [redacted]".into(),
                 },
             },
             Some(zeron_proto::delegation::ZeronCliCommand::Embedded(invs)) => ToolCall::Exec {
@@ -1941,7 +1941,7 @@ mod tests {
     #[test]
     fn a_delegating_call_keeps_who_and_never_what() {
         let call = ToolCall::Mcp {
-            server: "zeron".into(),
+            server: "piton".into(),
             tool: "create_chats".into(),
             input: Some(serde_json::json!({ "requests": [
                 { "title": "Audit", "harness": "codex", "prompt": "the secret plan", "cwd": "/home/me" },
@@ -1954,7 +1954,7 @@ mod tests {
         assert!(json.contains("Audit") && json.contains("codex"), "{json}");
         assert!(!json.contains("secret") && !json.contains("only words") && !json.contains("/home/me"), "{json}");
         let sent = sanitize_tool_call(&ToolCall::Mcp {
-            server: "zeron".into(),
+            server: "piton".into(),
             tool: "send_message".into(),
             input: Some(serde_json::json!({ "chat": "Audit", "text": "the secret plan" })),
         });
@@ -1989,7 +1989,7 @@ mod tests {
     #[test]
     fn handed_chats_land_on_their_requests() {
         let call = |tool: &str, input| ToolCall::Mcp {
-            server: "zeron".into(),
+            server: "piton".into(),
             tool: tool.into(),
             input: Some(input),
         };
@@ -2081,10 +2081,10 @@ mod tests {
         assert_eq!(chats, &["child-99"]);
 
         let bridge = ToolCall::Mcp {
-            server: "zeron".into(),
-            tool: "zeron_call".into(),
+            server: "piton".into(),
+            tool: "piton_call".into(),
             input: Some(serde_json::json!({
-                "kind": "zeron",
+                "kind": "piton",
                 "tool": "create_chat",
                 "arguments": {
                     "title": "Fix PR",

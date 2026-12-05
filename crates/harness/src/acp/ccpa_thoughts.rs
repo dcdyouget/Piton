@@ -16,7 +16,7 @@ const LOAD_CODE_ASSIST_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(crate) const CCPA_BASE_URL_ENV: &str = "AGY_ACP_CCPA_BASE_URL";
 pub(crate) const CLOUD_CODE_URL_ENV: &str = "CLOUD_CODE_URL";
-const DISABLE_PROXY_ENV: &str = "ZERON_ANTIGRAVITY_THOUGHTS_PROXY";
+const DISABLE_PROXY_ENV: &str = "PITON_ANTIGRAVITY_THOUGHTS_PROXY";
 
 pub(crate) struct ThoughtsProxy {
     base_url: String,

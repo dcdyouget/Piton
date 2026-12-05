@@ -260,9 +260,9 @@ async fn a_broken_service_says_why_it_didnt_load() {
 
 #[test]
 fn paths_resolve_inside_the_plugin() {
-    assert_eq!(resolve("service.luau", "./zeron").as_deref(), Some("zeron.luau"));
+    assert_eq!(resolve("service.luau", "./piton").as_deref(), Some("zeron.luau"));
     assert_eq!(resolve("lib/a.luau", "./b").as_deref(), Some("lib/b.luau"));
-    assert_eq!(resolve("lib/a.luau", "../zeron").as_deref(), Some("zeron.luau"));
+    assert_eq!(resolve("lib/a.luau", "../piton").as_deref(), Some("zeron.luau"));
     assert_eq!(resolve("service.luau", "../x"), None);
     assert_eq!(resolve("service.luau", "x"), None);
     assert_eq!(resolve("service.luau", "/etc/x"), None);

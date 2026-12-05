@@ -230,8 +230,8 @@ async fn happy_path_normalizes_events_and_tags_subagents() {
 #[tokio::test]
 async fn a_side_chats_only_run_launches_without_subagent_tools() {
     let mut server = zeron_proto::McpServer {
-        name: "zeron".into(),
-        command: "zeron".into(),
+        name: "piton".into(),
+        command: "piton".into(),
         args: vec!["mcp".into()],
         env: Default::default(),
         http: None,
@@ -2329,7 +2329,7 @@ async fn processes_the_cli_started_end_with_the_run() {
     let pidfile = dir.path().join("grandchild.pid");
     let mut req = request("scenario:grandchild");
     req.env.insert(
-        "ZERON_TEST_PIDFILE".into(),
+        "PITON_TEST_PIDFILE".into(),
         pidfile.to_string_lossy().into_owned(),
     );
     let (controls, _steer, _token) = controls("A");

@@ -304,7 +304,7 @@ pub fn installed_helper(codex_executable: &Path) -> Result<PathBuf, VoiceRejecti
 }
 
 pub fn media_helper(codex_executable: Option<&Path>) -> Result<PathBuf, VoiceRejection> {
-    if let Some(path) = std::env::var_os("ZERON_VOICE_MEDIA_DIR") {
+    if let Some(path) = std::env::var_os("PITON_VOICE_MEDIA_DIR") {
         return verify_runtime(Path::new(&path));
     }
     installed_helper(codex_executable.ok_or(VoiceRejection::NativeRuntimeUnavailable)?)
@@ -321,7 +321,7 @@ pub fn verify_runtime(root: &Path) -> Result<std::path::PathBuf, VoiceRejection>
         return Err(reject());
     }
     let manifest: Value = serde_json::from_slice(
-        &std::fs::read(root.join("zeron-runtime.json")).map_err(|_| reject())?,
+        &std::fs::read(root.join("piton-runtime.json")).map_err(|_| reject())?,
     )
     .map_err(|_| reject())?;
     if manifest["buildCommit"] != BUILD_COMMIT
@@ -407,7 +407,7 @@ mod tests {
     }
 
     #[tokio::test]
-    #[ignore = "requires a projected runtime in ZERON_VOICE_MEDIA_DIR"]
+    #[ignore = "requires a projected runtime in PITON_VOICE_MEDIA_DIR"]
     async fn packaged_native_runtime_initializes_without_audio_devices() {
         let path = media_helper(None).unwrap();
         let host = NativeHost::open(&path, Default::default()).await.unwrap();
@@ -433,7 +433,7 @@ mod tests {
         let mut manifest = json!({"protocol":1,"buildCommit":BUILD_COMMIT,"target":runtime_target().unwrap(),"sha256":hashes});
         let save = |m: &Value| {
             std::fs::write(
-                dir.join("zeron-runtime.json"),
+                dir.join("piton-runtime.json"),
                 serde_json::to_vec(m).unwrap(),
             )
             .unwrap()
