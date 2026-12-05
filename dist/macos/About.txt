@@ -1,0 +1,10 @@
+Piton
+A local-first coding agent workspace.
+
+Piton is an independent derivative of Zeron.
+Source: https://github.com/dcdyouget/Piton
+Upstream: https://github.com/zeronsh/zeron
+
+The original MIT license, copyright notices and third-party acknowledgements
+are included in Resources/licenses. Piton does not use Zeron's official
+account, update, release or telemetry services.

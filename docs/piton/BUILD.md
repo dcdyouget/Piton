@@ -1,0 +1,100 @@
+# Piton macOS 构建与打包
+
+## 边界与身份
+
+首期只打包 macOS。构建脚本不会启动应用、安装到 `/Applications`、注册后台服务、接触用户数据或上传产物。正式运行身份由应用源码负责：`~/.piton`、IPC `28654`；开发身份：`~/.piton-staging`、IPC `28871`。首次启动之前仍须完成源码隔离审查及运行验收。
+
+| 对象 | Piton 值 |
+| --- | --- |
+| Bundle | `Piton.app` / `com.dcdyouget.piton` |
+| Bundle 主程序 | `Contents/MacOS/piton` |
+| Helper | `Contents/MacOS/Piton Engine` / `com.dcdyouget.piton.engine` |
+| URL scheme | `piton` |
+| Plist 版本键 | `PitonVersion`、`PitonEngineVersion` |
+| Cargo 输出 | `piton-engine`、`piton-zgx`（内部 package 名暂保留） |
+| 产物路径 | 当前 checkout 的 `target/`（engine）、`target/piton/{app,package}`（app/包） |
+| 构建缓存 | 当前 checkout 的 `.local/cache/{ghostty,zig}` |
+
+`PITON_*` 是应用自有变量。`ZIG`、`ZGX_GHOSTTY_CACHE`、`LUAU_CXXFLAGS` 和 Cargo 的变量是构建依赖要求；其中 `ZGX_GHOSTTY_CACHE` 强制指向本 checkout，避免写入上游说明中的共享 `~/Library/Caches/zgx-ghostty`。不复用旧 checkout 或旧 Zeron 安装包中的 engine。
+
+## 实际环境检查（2026-12-06）
+
+- Apple Silicon `arm64`，macOS 26.4 (25E246)。
+- `rustc 1.96.0 (ac68faa20 2026-05-25)`，`cargo 1.96.0 (30a34c682 2026-05-25)`。
+- `xcode-select -p` 为 `/Applications/Xcode.app/Contents/Developer`；macOS SDK 可读取。
+- 初始 PATH 无 Zig。源码要求 Zig 0.16，现已安装 `0.16.0` 到本 checkout 的 `.local/tools/zig-aarch64-macos-0.16.0/`。
+- 独立桌面 workspace 锁定 zgx `95e8d09ea1d50ac2e2a59e2384d5360168998659`。已读取该 revision 的 `crates/zgx-ghostty-sys/build.rs`，它锁定 Ghostty `9f0e1719dc918368367d368bfe300f59bb68b5a4`，要求 Zig 0.16，并以 `-Dsentry=false` 构建。
+- 官方 [Zig 下载索引](https://ziglang.org/download/index.json) 中 `aarch64-macos` 的 Zig 0.16.0 archive SHA-256：`b23d70deaa879b5c2d486ed3316f7eaa53e84acf6fc9cc747de152450d401489`。只有校验一致才解包；镜像须使用同一校验值。
+- 已执行 `bash -n` 检查构建、打包、图标与 staging 脚本；通过。
+- 已执行 `plutil -lint` 检查 `Info.plist`、`Info-unbundled.plist`、`Piton.entitlements`；通过。
+- 已执行 Swift 图标渲染及 `sips`/`iconutil` 的完整 ICNS 生成；通过，并目视检查 1024px 图标。
+- 依赖下载、完整编译及包验证状态见文末增量记录。未将脚本语法检查等同于完整应用构建通过。
+
+## 安装构建工具到当前 checkout
+
+已有 Rust 与 Xcode 时，仅需补缺失工具。Zig archive 应从官方索引选择固定 0.16.0，按上文 SHA-256 校验后解包到 `.local/tools/`。CMake 可用以下命令安装到当前目录，不修改系统 Python：
+
+```sh
+python3 -m pip install --no-deps --target .local/tools/cmake-python cmake==3.31.6
+```
+
+构建入口会自动发现上述本地工具，或使用已经配置的 `ZIG` / 系统 CMake。代理仅按需要在单次命令环境中设置；不把本机代理写入仓库脚本。
+
+## 可审查的本地流程
+
+```sh
+# 构建 release engine 和独立 desktop workspace，不启动程序。
+scripts/build-piton-macos.sh
+
+# 同时构建并制作本地 ad-hoc 签名 .app、.tar.gz、.dmg。
+scripts/package-piton-macos.sh
+
+# 使用同一 checkout 已构建产物重新打包；可跳过 DMG。
+PITON_SKIP_BUILD=1 PITON_DMG=0 scripts/package-piton-macos.sh
+```
+
+版本默认取根 workspace，可用 `PITON_VERSION=x.y.z-beta.n` 设置同一 core 版本的 beta；构建传入 `PITON_ENGINE_VERSION` 和 `PITON_BETA_VERSION`。默认 `--locked`，不在打包时变更依赖图。app 使用 `beta` feature 以启用打包生命周期；这个历史 feature 名不代表允许任何 Zeron 官方服务。
+
+`PITON_ENGINE_TARGET_DIR` / `PITON_APP_TARGET_DIR` 可指定构建目录；`PITON_ENGINE` / `PITON_APP_BIN` 可指定已审查的 Piton 二进制。打包首先拒绝已知官方 endpoint、WorkOS client ID、旧 bundle 身份以及带 Luau assertions 的二进制，再检查二者 `--version`。用于拒绝旧目录的源码必须保留旧路径字符串，因此打包不把这些保护性字符串视为失败；旧路径安全由共享 guard 测试与运行验收覆盖。此静态门禁只是额外防线，不能代替运行隔离验收。
+
+产物位于 `target/piton/package/`。脚本只覆盖此固定目录下的 Piton 产物。使用系统 `hdiutil` 制作 DMG，不在用户 Python 环境安装 `dmgbuild`。默认 `codesign --sign -`；显式 `PITON_CODESIGN_IDENTITY` 才使用指定 Developer ID。脚本不自动公证、不提交 Apple 凭据、不上传 GitHub、不发布更新源。本机签名不等于可对外分发的已公证安装包。
+
+`dist/macos/About.txt` 保存产品与来源说明；完整上游 MIT、第三方及字体许可证复制到包内。原创 P 图标由 `scripts/piton-icon.swift` 生成，`dist/macos/piton-icon-1024.png` 是打包输入；使用 `swift scripts/piton-icon.swift dist/macos/piton-icon-1024.png` 可重建。旧上游素材暂保留为历史资源，Piton 包不使用它们。
+
+`staging-app.sh` 是明确会启动应用的入口。它使用 Piton staging 数据和端口；在隔离验收前不要运行。构建与打包不会调用此脚本。
+
+## CI 与发布前清单
+
+GitHub Actions 继续保持仓库级暂停。`.github/proposed-workflows/piton-macos.yml.disabled` 仅供审查，不位于可执行 workflow 目录；未启用任何新任务。原版 `deploy.yml`、`release.yml`、`zgx-beta.yml`、`zgx-build.yml` 等仍有官方与多平台发布逻辑，重新启用 Actions 前须先归档或替换。不要通过恢复全仓库 Actions 来试跑这个模板。
+
+对外发布前仍需：完整 engine/app 编译；源码及打包资源中的运行身份审查；在隔离用户环境中检查启动、文件路径、端口、深链、Provider 回调、终端及与 Zeron 并存；签名、公证和干净机器安装；官方更新/遥测不可达检查。当前脚本不部署服务器；服务器部署计划、凭据与数据备份由云端工作项处理。
+
+## 增量验证记录
+
+- 首次 `cargo fetch --manifest-path apps/zgx/Cargo.toml --locked` 在 GitHub 下载 zgx 时遇到 HTTP/2 framing error；已改用单命令 `GIT_CONFIG_*` HTTP/1.1 重试，不修改全局 Git 配置。
+- 直连下载限速且 GitHub fetch 超时后，仅本次命令使用已授权本地 HTTP(S) 代理重试；未修改全局代理、Git 或 shell 配置。
+- Zig 0.16.0 官方 archive 已完整下载（52,238,004 字节）、SHA-256 校验通过并解包到 `.local/tools/zig-aarch64-macos-0.16.0/`；实际执行 `zig version` 输出 `0.16.0`。
+- 根 workspace 统一使用当前 checkout 的 `target/`，以复用共享 crate 检查；独立 app 使用 `target/piton/app/`。一次在 zsh 中误 source Bash helper 的检查尚在 Cargo cache 锁等待时被停止，外部 target 目录未创建；helper 已加入 Bash 防误用检查。
+- `cargo fetch --manifest-path apps/zgx/Cargo.toml` 已通过，并刷新新增 `piton-link` 所需 lockfile；随后继续使用 `--locked`。
+- 根 `cargo check --locked -p zeron --tests` 首轮发现 `apps/zeron/build.rs` 仍指向旧 bin 名，修复后通过（51.83 秒；存在现有 unused/dead-code warnings）。
+- 独立 app check 首轮发现系统未安装 CMake，导致 `transcribe-cpp-sys` build script 无法执行 `cmake`。已通过 pip `--target` 将固定 CMake 3.31.6 安装到 `.local/tools/cmake-python/`；构建环境直接使用 wheel 内的 native `cmake/data/bin`，不改系统 Python 或 PATH 配置文件。
+- `cargo build --locked -p zeron --bin piton-engine` 已通过（2 分 27 秒），`cargo build --locked -p piton-link --example probe` 已通过（0.97 秒）。这些是 debug 验证产物，尚不构成 release 包验收。
+- Ghostty 的 Zig 内置下载器访问锁定依赖时出现 HTTP 400 / `HttpConnectionClosing`。使用 curl 获取相同固定 revision 的 archive，再以 Zig `fetch` 计算包 hash 与 `build.zig.zon` 比对；未改变依赖 revision、hash 或第三方源码。后续 app 状态以最终构建记录为准。
+- Ghostty 所需依赖预取完成；38 个锁定 archive 全部由 Zig 校验 hash 一致（0 错误），原生 Ghostty 库已成功构建并缓存。保留 `-Dsentry=false`。
+- 桌面 `cargo check --locked --features beta --bin piton-zgx --target-dir target/piton/app` 在修复窗口函数改名遗漏后通过（4.01 秒）；存在 154 条 warnings（主要 unused/dead code）及 `block 0.1.6` 的 future-incompat 提示，尚未把这些警告清零。
+- 最新根 `cargo check --locked -p zeron --tests` 通过（24.47 秒）。身份组 `zeron-cli` 23、`zeron-launch` 7、`zeron-proto` 140、`zeron-update` 76 项通过（update 另 1 ignored）；7 项 `link_stop` 安全生命周期测试通过。后续新增修改仍以最终回归记录为准。
+- debug 桌面完整构建通过（首次 3 分 05 秒，增量 13.26 秒），输出 `target/piton/app/debug/piton-zgx`；root debug engine 后续增量构建通过（46.74 秒）。
+- 首次按正式规则打包 debug app 被 Luau assertions 检测正确拒绝。新增显式 `PITON_PACKAGE_KIND=development` 开发验证路径：要求 `PITON_SKIP_BUILD=1`，仅可 ad-hoc 签名，写入 `PitonBuildKind=development` 和 About 标记，输出目录为 `target/piton/development-package/`，压缩包名含 `-development`；正式默认门禁保持不变。
+- 开发 `target/piton/development-package/Piton.app` 及 `piton-0.3.24-development-macos-arm64-app.tar.gz` 已制作，`codesign --verify --strict` 通过，未制作开发 DMG、未启动程序、未安装系统位置、未公证或发布。该包用于隔离 GUI smoke，最新 Keychain worker 修复随后仍须重新编入最终产物。
+
+开发验证包命令（不用于发布）：
+
+```sh
+PITON_PACKAGE_KIND=development PITON_SKIP_BUILD=1 PITON_DMG=0 \
+  PITON_ENGINE="$PWD/target/debug/piton-engine" \
+  PITON_APP_BIN="$PWD/target/piton/app/debug/piton-zgx" \
+  scripts/package-piton-macos.sh
+```
+- 统一回归重跑后：Piton 核心 4、模板 1、engine link 4、CLI 二进制隔离 4、WebSocket bearer 的 sync 2 / engine 1 / relay 1 项均通过；`cargo check --locked --tests -p zeron-client --all-targets` 通过。首轮发现的旧 crate/命令名与测试缺参已修复后重跑，不作为最终失败遗留。
+- Keychain 最终串行 worker 改动后，再次构建 debug engine 通过（14.13 秒）、probe 已重编；`cargo test --locked -p piton-link --lib` 最终 11 通过 / 1 ignored（不触发默认 login Keychain 的人工交互测试）。真实独立 Keychain E2E 由运行验收文档另记。
+- 已读取开发 bundle 的实际 plist / helper 签名：`com.dcdyouget.piton`、主程序 `piton`、scheme `piton`、`PitonBuildKind=development`，helper `com.dcdyouget.piton.engine`，arm64 ad-hoc；无 TeamIdentifier。

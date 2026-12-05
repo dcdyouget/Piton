@@ -1,0 +1,20 @@
+# Review template only. GitHub does not discover workflows in this directory.
+# Do not enable until local build, isolation, and release review are complete.
+name: Piton macOS local artifact
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  macos:
+    if: github.repository == 'dcdyouget/Piton'
+    runs-on: macos-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29
+        with:
+          version: 0.16.0
+      - name: Build and package from this checkout
+        run: scripts/package-piton-macos.sh
+      # Intentionally no deployment, release feed, secrets, upload or notarization.
