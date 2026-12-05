@@ -91,6 +91,7 @@ export const handleAttachmentBlob = async (
           httpMetadata: { contentType: "application/octet-stream" }
         });
       } catch (e) {
+        if (e instanceof Error && e.name === "QuotaExceededError") return json({ error: "quota_exceeded" }, 507);
         console.warn("attachment store failed", String(e));
         return json({ error: "store_failed" }, 503);
       }

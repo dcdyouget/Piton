@@ -1,0 +1,29 @@
+[Unit]
+Description=Piton sync relay
+After=network.target
+
+[Service]
+Type=simple
+User=piton
+Group=piton
+WorkingDirectory=/opt/piton/edge
+ExecStart=/usr/bin/node /opt/piton/edge/self-hosted/serve.mjs --state-dir /var/lib/piton --port 28740 --skip-build
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+MemoryHigh=256M
+MemoryMax=384M
+TasksMax=128
+CPUQuota=75%
+LimitNOFILE=8192
+OOMPolicy=kill
+UMask=0077
+LogNamespace=piton
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/piton
+
+[Install]
+WantedBy=multi-user.target

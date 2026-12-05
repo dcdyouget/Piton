@@ -1,0 +1,14 @@
+# Add a separate host block to the existing Caddy configuration; do not replace it.
+# Intended host: piton.dcdyouget.top. Check its A/AAAA records before deployment.
+# Preflight found no A record for that host; keep this template until DNS is ready.
+piton.example.com {
+  reverse_proxy 127.0.0.1:28740 {
+    header_up X-Real-IP {remote_host}
+  }
+  header {
+    Strict-Transport-Security "max-age=31536000"
+    X-Content-Type-Options nosniff
+    Referrer-Policy no-referrer
+  }
+  # Do not enable request-body/header logging. Authorization is never in a URL.
+}

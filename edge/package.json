@@ -1,19 +1,24 @@
 {
-  "name": "zeron-edge",
+  "name": "piton-edge",
   "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "npm run card-assets && npm run admin-assets && wrangler dev --port 27640 --var AUTH_MODE:dev",
+    "dev": "node self-hosted/serve.mjs",
     "card-assets": "node scripts/card-assets.mjs",
     "admin-assets": "node scripts/admin-assets.mjs",
-    "deploy": "npm run card-assets && npm run admin-assets && wrangler deploy",
-    "build": "npm run card-assets && npm run admin-assets && wrangler deploy --dry-run --outdir dist",
+    "deploy": "node -e \"console.error('Use the reviewed self-hosted deployment instructions in docs/piton/EDGE.md'); process.exit(1)\"",
+    "build": "node self-hosted/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "npm run test:unit && npm run test:workerd",
+    "test": "npm run test:unit && npm run test:self-hosted && npm run test:workerd",
     "test:unit": "vitest run",
     "test:workerd": "vitest run -c vitest.workerd.config.ts",
-    "smoke": "node scripts/smoke.mjs"
+    "smoke": "node scripts/smoke.mjs",
+    "self-hosted:init": "node self-hosted/serve.mjs --init",
+    "self-hosted:start": "node self-hosted/serve.mjs",
+    "test:self-hosted": "node --test test/self-hosted/*.test.mjs",
+    "self-hosted:rotate-key": "node self-hosted/rotate-key.mjs",
+    "self-hosted:package": "node self-hosted/package.mjs"
   },
   "dependencies": {
     "@cloudflare/puppeteer": "^1.4.0",
@@ -24,11 +29,14 @@
   "devDependencies": {
     "@cloudflare/vitest-pool-workers": "^0.20.2",
     "@cloudflare/workers-types": "^5.20260714.1",
+    "esbuild": "0.28.0",
     "loro-adaptors": "^0.6.1",
     "loro-crdt-legacy": "npm:loro-crdt@1.13.7",
     "loro-websocket": "^0.6.2",
     "typescript": "^6.0.3",
     "vitest": "^4.1.10",
-    "wrangler": "^4.151.1"
+    "workerd": "1.20260801.1",
+    "wrangler": "^4.151.1",
+    "ws": "8.18.3"
   }
 }

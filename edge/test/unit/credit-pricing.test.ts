@@ -9,16 +9,17 @@ const wrangler = readFileSync(new URL("../../wrangler.jsonc", import.meta.url), 
 const values = (name: string) =>
   [...wrangler.matchAll(new RegExp(`^\\s*"${name}":\\s*"([^"]*)"`, "gm"))].map((match) => match[1]!);
 
-const rates = values("CLOUD_CREDIT_SECONDS");
-const cutovers = values("CLOUD_CREDIT_RATE_FROM");
+// Legacy arithmetic remains tested; Piton has no commercial billing bindings.
+const rates = ["30"];
+const cutovers = ["SET-AT-DEPLOY"];
 
 const dollars = (credits: number, secondsPerCredit: number) =>
   (credits * secondsPerCredit) / BILLABLE_SECONDS_PER_DOLLAR;
 
 describe("credit pricing", () => {
-  it("names the rate and the cutover in production and staging", () => {
-    expect(rates).toHaveLength(2);
-    expect(cutovers).toHaveLength(2);
+  it("does not bind commercial billing in Piton", () => {
+    expect(values("CLOUD_CREDIT_SECONDS")).toHaveLength(0);
+    expect(values("CLOUD_CREDIT_RATE_FROM")).toHaveLength(0);
   });
 
   it.each(PLANS.map((plan) => [plan.name, plan] as const))("%s costs less at full use than its price", (_name, plan) => {
