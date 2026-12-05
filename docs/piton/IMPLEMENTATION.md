@@ -2,7 +2,7 @@
 
 ## 基线与顺序
 
-2026-12-06 开始实施。当前 checkout 的 `main` 与 origin/main 一致且无未提交业务改动；保留原版历史。未读取、合并或操作旧 Zeron 工作区或数据。实现前已读取 START_PROMPT、PLAN、ARCHITECTURE、ZGX README 和本机交接/服务器预检。
+2026-12-06 开始实施。实施开始时 checkout 的 `main` 与 origin/main 一致且无未提交业务改动；后续实现已提交到本地 main，尚未 push，保留原版历史。未读取、合并或操作旧 Zeron 工作区或数据。实现前已读取 START_PROMPT、PLAN、ARCHITECTURE、ZGX README 和本机交接/服务器预检。
 
 1. 建立产品身份、存储和进程隔离，再启动程序。正式 `.piton` / 开发 `.piton-staging`，IPC 28654 / 28871，bundle `com.dcdyouget.piton`，只接受 `PITON_*` 应用变量。保留内部 Rust crate 名及第三方工具目录。
 2. 独立 workerd 入口复用原 RegistryRoom、DeviceRoom、ChatRoom 协议，验证 SQLite 持久化及附件适配。`GET /link/identity` 用 Authorization header 验证随机密钥，返回稳定 server/space/user 身份。
@@ -33,10 +33,12 @@
 - workerd 的真实单机协议、持久化、强制重启、备份恢复、附件、空间隔离、密钥轮换及公钥证明验证通过，详见 EDGE.md。Linux 服务器未部署。
 - 2026-12-06 原型 `.app` 实际启动：数据根 `<checkout>/.local/gui-smoke/data`、IPC `127.0.0.1:65418`，EngineInfo 返回 local。原 Zeron engine 同时继续监听 `127.0.0.1:27654`；未向该端口发送控制请求，未读写其数据。
 - 本次 GUI fixture 的 app 日志无 Luau 运行错误，存在原有 lint 警告；创建的 engine 数据、device ID、profile、凭据目录及日志都在隔离根下。最后仅终止本次 app，并通过自己的认证 IPC 执行 `StopEngine {onlyIfIdle:true}` 成功。
+- 固定源码 `9168110b1b024502cce172fec5287eb1bfb2990a` 的最终 release engine/app 均已构建，正式 `.app`、DMG 和 tar.gz 已生成。正式 engine 实测拒绝开发 bearer；严格代码签名、DMG checksum 和 arm64 架构校验通过。产物路径和 SHA-256 见 BUILD.md；目前为本地 ad-hoc 签名，未公证。
+- 最终正式 `.app` 也已隔离启动：数据根 `<checkout>/.local/release-smoke/data`、IPC `127.0.0.1:51900`，内置 engine 返回 `workspaceScope: local`，应用日志确认连接且无错误。原 Zeron 的 `27654` 监听保持运行。随后仅停止此次 app，通过自己的认证 IPC 发出 `StopEngine {onlyIfIdle:true}`，engine 日志记录停止请求，两个测试进程和监听端口均已退出。CUA 对正式包仍返回 `cgWindowNotFound`。
 
 ## 验收限制与外部条件
 
 - CUA 能发现 Piton 应用，但读取该窗口返回 `cgWindowNotFound`，因此尚未验证真实窗口视觉、设置点击或桌面密钥输入。启动/IPC 正常不等于完成 UI 验收。
 - 用户登录 Keychain 当前锁定。已请求用户在 macOS 中自行解锁；未获取密码或改动用户默认 Keychain。独立临时 Keychain 用于测试 ACL/授权/拒绝/轮换/清理，不冒充默认登录 Keychain 验收。
 - SSH BatchMode 到目标服务器返回认证失败，已请求用户配置 SSH 密钥登录。未部署、未修改 Caddy/容器/系统服务。拟用独立子域 `piton.dcdyouget.top` 尚无 A 记录，部署前需确认 DNS 和 TLS。
-- 两台真实 macOS、真实 Provider OAuth、远程交互终端、Linux 资源测量、签名升级及安装/卸载并存验收仍需完成。现有测试不冒充上述验收。
+- 两台真实 macOS（含跨机交互终端）、真实 Provider OAuth、Linux 资源测量、签名升级及安装/卸载并存验收仍需完成。现有同机双 engine 的远程 PTY 测试已通过，但不冒充跨设备网络验收。

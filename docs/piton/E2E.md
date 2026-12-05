@@ -35,6 +35,8 @@ node scripts/test-piton-e2e.mjs
 
 **2026-12-06 01:34（Asia/Shanghai）：完整回归通过，退出码 0，12 组断言通过。** 最终证据为 `.local/piton-e2e-0eQSeg/result.json`，engine build ID 为 `592eec2aee7a.1796491865`。真实 engine、真实 workerd SQLite、真实隔离临时 Keychain、真实 PTY 终端参与测试；Agent 生成使用 mock harness。
 
+这 12 组为上述 debug 构建的验证。后续固定源码 `9168110b1` 的最终 release 已完成构建、开发 bearer 拒绝测试、打包校验和隔离启动 smoke；未对该 release 包重跑这套完整 E2E。两者的验证范围不可互换。
+
 | 本轮实际资源 | 位置/端点 |
 | --- | --- |
 | 运行根目录 | `.local/piton-e2e-0eQSeg/` |

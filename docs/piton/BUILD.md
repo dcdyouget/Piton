@@ -67,7 +67,7 @@ PITON_SKIP_BUILD=1 PITON_DMG=0 scripts/package-piton-macos.sh
 
 GitHub Actions 继续保持仓库级暂停。`.github/proposed-workflows/piton-macos.yml.disabled` 仅供审查，不位于可执行 workflow 目录；未启用任何新任务。原版 `deploy.yml`、`release.yml`、`zgx-beta.yml`、`zgx-build.yml` 等仍有官方与多平台发布逻辑，重新启用 Actions 前须先归档或替换。不要通过恢复全仓库 Actions 来试跑这个模板。
 
-对外发布前仍需：完整 engine/app 编译；源码及打包资源中的运行身份审查；在隔离用户环境中检查启动、文件路径、端口、深链、Provider 回调、终端及与 Zeron 并存；签名、公证和干净机器安装；官方更新/遥测不可达检查。当前脚本不部署服务器；服务器部署计划、凭据与数据备份由云端工作项处理。
+完整 engine/app 编译、打包身份静态门禁、隔离本地启动和端口共存检查已完成，详见最终产物与实施记录。对外发布前仍需完成真实桌面深链、Provider 回调、跨机终端、签名升级、公证及干净机器安装/卸载验收，并补足运行时官方更新/遥测不可达检查。当前脚本不部署服务器；服务器部署计划、凭据与数据备份由云端工作项处理。
 
 ## 增量验证记录
 
@@ -98,3 +98,25 @@ PITON_PACKAGE_KIND=development PITON_SKIP_BUILD=1 PITON_DMG=0 \
 - 统一回归重跑后：Piton 核心 4、模板 1、engine link 4、CLI 二进制隔离 4、WebSocket bearer 的 sync 2 / engine 1 / relay 1 项均通过；`cargo check --locked --tests -p zeron-client --all-targets` 通过。首轮发现的旧 crate/命令名与测试缺参已修复后重跑，不作为最终失败遗留。
 - Keychain 最终串行 worker 改动后，再次构建 debug engine 通过（14.13 秒）、probe 已重编；`cargo test --locked -p piton-link --lib` 最终 11 通过 / 1 ignored（不触发默认 login Keychain 的人工交互测试）。真实独立 Keychain E2E 由运行验收文档另记。
 - 已读取开发 bundle 的实际 plist / helper 签名：`com.dcdyouget.piton`、主程序 `piton`、scheme `piton`、`PitonBuildKind=development`，helper `com.dcdyouget.piton.engine`，arm64 ad-hoc；无 TeamIdentifier。
+
+## 最终产物与固定源码验证（2026-12-06）
+
+最终源码提交：`9168110b1b024502cce172fec5287eb1bfb2990a`。本节是构建完成后的验证记录；追加本节不改变以上二进制对应的源码提交。
+
+- `scripts/build-piton-macos.sh` 最终增量 release 构建通过：engine 2 分 14 秒，桌面 app 1 分 41 秒。输出 `target/release/piton-engine` 和 `target/piton/app/release/piton-zgx`。
+- 实际执行 `python3 scripts/test-piton-release-auth.py "$PWD/target/release/piton-engine"`：通过。正式 engine 拒绝开发 bearer，固定诊断不回显凭据，不创建 profile/组织目录。
+- 默认正式规则打包通过，未使用 development 例外。两个二进制均通过官方 endpoint/client ID/旧 bundle/update 来源及 Luau assertions 静态门禁，版本均为 `0.3.24`。
+- `codesign --verify --strict` 通过；`hdiutil verify` 返回 DMG checksum `VALID`。app/helper 经 `lipo -archs` 核对均为 `arm64`。
+- 实际 plist：`com.dcdyouget.piton`、主程序 `piton`、scheme `piton`、`PitonBuildKind=release`、`LSMinimumSystemVersion=13.0`，app/engine 版本 `0.3.24`。
+- 使用本地 ad-hoc 签名，未使用 Developer ID、未公证、未发布或上传、未启用 GitHub Actions。未部署服务器。GUI 与真实 Keychain/多节点运行结果见对应运行验收文档；打包和校验本身不表示已通过这些验收。
+- 当前桌面编译仍有 120 条 unused/dead-code 等 warnings，且 `block 0.1.6` 有 future-incompat 提示；这些不影响本次编译通过，但尚未清理。
+
+产物均位于 `target/piton/package/`：
+
+| 产物 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| `Piton.app` | 目录 | 已验严格代码签名 |
+| `piton-0.3.24-macos-arm64.dmg` | 99,302,727 | `6916f3e1a0ef39892956455a7fbe96871138465bd8a4d707b19c0675e7d24c02` |
+| `piton-0.3.24-macos-arm64-app.tar.gz` | 87,424,415 | `e25a9269925a42c157659829d2b3011955972578e4a239696438263a840f2cf4` |
+
+机器可读校验文件：`target/piton/package/piton-0.3.24-macos-arm64-SHA256SUMS.txt`。可在该目录运行 `shasum -a 256 -c piton-0.3.24-macos-arm64-SHA256SUMS.txt` 复核。
