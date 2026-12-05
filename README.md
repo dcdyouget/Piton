@@ -1,4 +1,17 @@
-# Zeron
+# Piton
+
+Piton is a personal derivative of [Zeron](https://github.com/zeronsh/zeron), retaining its local agent workflow and preparing a macOS-first client with a self-hosted relay connection. Zeron's MIT license and copyright notices are preserved.
+
+**Project status: repository preparation only.** The application code below is still upstream Zeron; Piton's branding, account removal, and relay have not been implemented or deployed. The existing GitHub repository is used as an independent repository with upstream Git history, rather than a GitHub fork.
+
+- [首期改造范围与实施计划](docs/piton/PLAN.md)
+- [新会话启动 Prompt](docs/piton/START_PROMPT.md)
+
+The documentation below describes upstream Zeron, including its downloads and hosted services. Those links are not Piton releases or Piton infrastructure.
+
+---
+
+## Upstream Zeron
 
 Control your coding agents (Claude Code, Codex, Cursor, OpenCode, Devin, Grok, Hermes, Pi, Antigravity, Muse Code, fx) locally by default, with optional multi-device sync.
 
