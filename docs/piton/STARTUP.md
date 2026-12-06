@@ -53,3 +53,5 @@
 后续保留的临时测试明确向 `SecKeychainCreate` / `Unlock` / `Delete` 传入临时对象。API 本身并非无副作用：删除会移除目标的搜索列表条目；Apple 当前实现中私有钥匙串的创建不自动加入搜索列表，login/System 有特殊处理。不能仅以未调用 `SetSearchList` 就声称完全没有搜索列表相关操作。参考：<https://github.com/apple-oss-distributions/Security/blob/main/OSX/libsecurity_keychain/lib/StorageManager.cpp>。
 
 苹果对重复密码提示的说明包含钥匙串自动锁定、账户密码与钥匙串密码不同步等可能性，但这些不是本机已验证的诱因：<https://support.apple.com/en-gb/guide/keychain-access/kyca1242/mac>。
+
+后续对 00:30–01:30 的限定系统日志调查没有找到明确的钥匙串锁定动作或调用方；其中一条 loginwindow 解锁日志没有指向 login 钥匙串，不能用于归因。没有为调查扩大日志扫描范围、读取凭据或更改钥匙串状态。

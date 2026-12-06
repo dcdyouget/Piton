@@ -1,5 +1,7 @@
 # Piton 单机云端协议
 
+2026-12-06 更新：已在目标 Linux 机器部署 `https://dcdyouget.top:40014` 并完成公网及正式 macOS 引擎验证。下文保留实现与操作说明；实际安装、备份、故障修复和验收边界见仓库中的 `docs/piton/DEPLOYMENT.md`，早期“未部署”描述属于当时验证范围。
+
 ## 调用链与范围
 
 客户端启动时先选 local/synced profile；链接验证独立调用 `GET /link/identity`，成功后客户端在受控 engine 重启时选择 synced。云端不读取客户端本地历史。密钥只放 `Authorization: Bearer`，不支持 query token、开发 bearer 或 WorkOS JWT。

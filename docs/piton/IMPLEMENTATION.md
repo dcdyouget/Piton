@@ -52,5 +52,5 @@
 
 - 早期 CUA 窗口检查曾受 `cgWindowNotFound` 阻塞；本轮最终包已实际打开并读取账号引导页可访问性树。完整界面视觉、设置点击与桌面密钥输入仍未完成验收，不能把启动检查等同于完整 UI 验收。
 - 用户已决定取消链接 Keychain，改用原版桌面的本地私有 JSON 凭据方式。登录 Keychain 解锁不再是链接验收或部署的前置条件；不迁移、读取或删除此前 Keychain 条目，已有旧版链接需重新输入密钥一次。Provider 自己的原生登录凭据流程保持原样。
-- SSH BatchMode 到目标服务器返回认证失败，已请求用户配置 SSH 密钥登录。未部署、未修改 Caddy/容器/系统服务。拟用独立子域 `piton.dcdyouget.top` 尚无 A 记录，部署前需确认 DNS 和 TLS。
-- 两台真实 macOS（含跨机交互终端）、真实 Provider OAuth、Linux 资源测量、签名升级及安装/卸载并存验收仍需完成。现有同机双 engine 的远程 PTY 测试已通过，但不冒充跨设备网络验收。
+- 用户随后授权密码 SSH 登录，并指定公网 40014。已部署独立 Linux 服务及 `https://dcdyouget.top:40014`，复用现有 Caddy TLS，原网站/容器保持正常；公网认证、WSS、正式 macOS 引擎两次连接和云端重启恢复均通过。完整范围、运行包、备份与剩余项目见 [DEPLOYMENT.md](DEPLOYMENT.md)。不再依赖新子域名 DNS；服务器登录密码未保存。
+- 两台真实 macOS（含跨机交互终端）、真实 Provider OAuth、Linux 压力/容量测试、签名升级及安装/卸载并存验收仍需完成。现有同机双 engine 的远程 PTY 测试已通过，但不冒充跨设备网络验收。

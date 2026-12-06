@@ -4,7 +4,7 @@
 
 Piton 基于 Zeron，定位仍是本地优先的 coding agent 工作台与多设备协作工具。首期只改造和发布 **macOS**；Windows、Android、iOS 的专项改造留到后续。服务端以 Linux 单机部署为目标，不因此增加 Linux 桌面端的首期范围。
 
-2026-12-06 已开始首期实施：运行身份隔离、独立云端入口、macOS「链接」和功能裁剪已进入构建/回归阶段。此文件保留范围与验收约定；实际完成项、失败修正与未验收项以 [IMPLEMENTATION.md](IMPLEMENTATION.md) 及其链接报告为准。尚未部署目标服务器。
+2026-12-06 已完成主要实现、本机回归、macOS 打包，以及指定云端 40014 的首次部署。正式 macOS 引擎到真实 Linux 云端的链接、重连、身份稳定和云端重启恢复已验证，可以开始试用；两台真实 Mac、完整 Provider 与容量/发布验收仍有待完成。此文件保留范围与验收约定，实际结果以 [IMPLEMENTATION.md](IMPLEMENTATION.md)、[DEPLOYMENT.md](DEPLOYMENT.md) 及其链接报告为准。
 
 - 用户仓库：`https://github.com/dcdyouget/Piton`，沿用原有空仓库。
 - 上游：`https://github.com/zeronsh/zeron`，本地 remote 为 `upstream`。
@@ -60,7 +60,7 @@ Piton 基于 Zeron，定位仍是本地优先的 coding agent 工作台与多设
 
 优先验证开源 **workerd + SQLite**：尽量复用原有 Worker/Durable Object 业务逻辑，在单机运行时提供对象隔离、状态持久化和 WebSocket 协调。SQLite 负责持久化，不能独自替代 Durable Objects 的路由、执行生命周期与连接管理。
 
-这是待验证的技术方向，**不是已完成的云端实现**。现有 Cloudflare 配置不能假定可原样部署。需要逐项列出使用位置、保留原因、单机替代方案与实际验证结果：
+该技术方向现已完成单机实现与首次 Linux 部署验证（见 EDGE.md、DEPLOYMENT.md），但仍需后续容量和多设备验收。现有 Cloudflare 配置不能假定可原样部署。以下能力继续按实际验证结果维护：
 
 - ChatRoom、DeviceRoom、RegistryRoom 等必需对象，以及 SQLite、事务、alarms 和重启恢复。
 - WebSocket、设备注册、在线状态、跨设备会话同步和控制路径。
