@@ -14,7 +14,7 @@
 
 **0.3.24 已发布成功。** [恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038) 的 validate 与 publish 全部 success，发布流程源码为 `5f32fb3181de994263d09c7aa3a40c14e80d5d4f`。它复用了 [原构建 run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 的全部产物，应用构建源码仍为 `faf12ba39c37e44e267c7722e7a7a82ae3c402bd`，没有重编或覆盖同版本字节。[统一下载目录](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/channels/stable.json)与[0.3.24 版本清单](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/releases/0.3.24/manifest.json)已生效：4 个桌面文件由 OSS 交付，Android 从本仓 GitHub Actions artifact ZIP 自用下载。
 
-## 当前结果与交付方式
+## 0.3.24 发布记录与交付方式
 
 - 2026-12-06 **09:30 UTC** 独立公开 GET 确认 stable 与版本 manifest 均为 200、内容一致；4 个桌面文件 HEAD 的大小和 SHA-256 元数据与清单一致，Android URL、到期时间、APK 大小/哈希与原构建一致。本机回执为 `.local/release-setup/public-release-receipt.json`，完整目录副本为 `public-catalog.json`。发布 job 另已对全部 5 个本地文件及 4 个桌面公网下载字节完成 SHA-256 校验。
 - 历史：原 publish job `145997463107` 因 OSS 默认域的 `ApkDownloadForbidden` 失败，当时没有生成清单；改用 Android Actions artifact 后，[恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038) 已完成恢复。旧 OSS APK 对象不作为下载入口。
@@ -27,7 +27,7 @@
 
 ## 输入与固定源代码
 
-- `version` 可留空，表示使用根 `Cargo.toml` 的 `[workspace.package].version`。填写时必须完全一致；当前是 `0.3.24`，不接受通过输入临时覆盖版本或添加 beta 后缀。
+- `version` 可留空，表示使用根 `Cargo.toml` 的 `[workspace.package].version`。填写时必须与仓库中的正式版本号完全一致。
 - `publish` 默认 `true`。设为 `false` 时只构建并保留 GitHub artifacts，跳过 OSS 预检和发布；Android 仍使用正式签名，不生成 debug fallback 包。
 - 新版本的所有构建 job checkout 同一个 `${{ github.sha }}`，prepare 核对实际 HEAD；三平台 manifest 写入该完整 SHA 和统一版本。恢复发布的脚本可来自更新后的 main，但只接受原 source run 的 5 个文件，并保持它们的原始构建 SHA/version。
 - 版本由仓库维护。工作流发布 OSS `stable.json` 供客户端发现更新，Git 标签可独立创建。
@@ -116,7 +116,7 @@ GitHub artifact URL 是需登录的自用下载入口，不是永久公共 APK U
 
 ## 首次验证记录
 
-- 工作流 YAML 已解析；prepare 的 Cargo 版本提取在当前 checkout 验证为 `0.3.24`。
+- 工作流 YAML 已解析；prepare 的 Cargo 版本提取在该次构建的 checkout 验证为 `0.3.24`。
 - Actionlint 1.7.7 已通过，检查时用临时配置声明 `piton-oss-publisher` 为自定义 runner 标签。YAML 无语法问题。
 - prepare 正常 main 输入通过；错误版本、非 main 分支、错误 SHA 三个反例均按预期拒绝。
 - `node --test scripts/release/*.test.mjs` 本机运行 15 项通过（含两个 multipart 子测试）。
@@ -128,7 +128,7 @@ GitHub artifact URL 是需登录的自用下载入口，不是永久公共 APK U
 
 ## 0.3.24 最终产物
 
-权威机器可读记录为[统一下载目录](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/channels/stable.json)和[0.3.24 版本清单](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/releases/0.3.24/manifest.json)；两者中的应用源码均为 `faf12ba39c37e44e267c7722e7a7a82ae3c402bd`。Android 链接下载的是需 GitHub 登录的 ZIP，以下字节数和 SHA-256 对应解压后的签名 APK。
+[0.3.24 版本清单](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/releases/0.3.24/manifest.json)记录的应用源码为 `faf12ba39c37e44e267c7722e7a7a82ae3c402bd`。Android 链接下载的是需 GitHub 登录的 ZIP，以下字节数和 SHA-256 对应解压后的签名 APK。
 
 | 文件与下载入口 | 字节 | SHA-256 |
 | --- | ---: | --- |

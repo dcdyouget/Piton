@@ -241,22 +241,19 @@ fn remove_whole(dir: &Path) -> bool {
     let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else {
         return false;
     };
-    // A separate running engine may be using this version even when the desktop
-    // has moved on. Hold an exclusive read while renaming the entire tree.
+    // A separate engine may still use this version. Close our probe before
+    // moving the tree, since an open child can block a Windows directory rename.
     use std::os::windows::fs::OpenOptionsExt;
     let engine = dir.join("engine/piton-engine.exe");
-    let _engine = if engine.is_file() {
-        match std::fs::File::options()
+    if engine.is_file()
+        && std::fs::File::options()
             .read(true)
             .share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_DELETE)
             .open(engine)
-        {
-            Ok(file) => Some(file),
-            Err(_) => return false,
-        }
-    } else {
-        None
-    };
+            .is_err()
+    {
+        return false;
+    }
     let aside = parent.join(format!(
         ".{}.removing-{}",
         name.to_string_lossy(),
