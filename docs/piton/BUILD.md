@@ -1,10 +1,12 @@
-# Piton macOS 构建与打包
+# Piton 三平台构建与打包
 
-最新产物说明（2026-12-06）：本页末尾“链接密钥提示修正”覆盖此前安装包哈希；只更新 UI 资源，Rust 二进制仍为已验证的 `00be3228acd9` 构建。
+当前范围为 macOS arm64、Windows x64 和 Android arm64。[GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 的三平台构建、打包、验证和 artifact 已全部成功，源提交 `faf12ba39c37e44e267c7722e7a7a82ae3c402bd`。最终 publish 因 OSS 默认域名禁止 APK 下载而失败，版本 manifest 和 stable 尚未生成，发布未完成。发布配置与最终凭据以 RELEASE.md 为准。
+
+本页后半保留 2026-12-06 的历史本机 macOS 构建记录。其末尾“链接密钥提示修正”的哈希只覆盖当时本地产物（Rust 二进制为 `00be3228acd9`），不能用于本轮三平台 CI 产物。
 
 ## 边界与身份
 
-首期只打包 macOS。构建脚本不会启动应用、安装到 `/Applications`、注册后台服务、接触用户数据或上传产物。正式运行身份由应用源码负责：`~/.piton`、IPC `28654`；开发身份：`~/.piton-staging`、IPC `28871`。首次启动之前仍须完成源码隔离审查及运行验收。
+本轮打包 macOS arm64、Windows x64、Android arm64。各平台打包脚本只构建和制作产物；Windows 安装/卸载烟测是 CI 中独立的已授权步骤，仅操作 GitHub 临时 VM 内的隔离 fixture。OSS 上传由独立发布脚本负责。以下身份表和历史实测主要描述 macOS。正式运行身份由应用源码负责：`~/.piton`、IPC `28654`；开发身份：`~/.piton-staging`、IPC `28871`。首次启动之前仍须完成源码隔离审查及运行验收。
 
 | 对象 | Piton 值 |
 | --- | --- |
@@ -19,7 +21,21 @@
 
 `PITON_*` 是应用自有变量。`ZIG`、`ZGX_GHOSTTY_CACHE`、`LUAU_CXXFLAGS` 和 Cargo 的变量是构建依赖要求；其中 `ZGX_GHOSTTY_CACHE` 强制指向本 checkout，避免写入上游说明中的共享 `~/Library/Caches/zgx-ghostty`。不复用旧 checkout 或旧 Zeron 安装包中的 engine。
 
-## 实际环境检查（2026-12-06）
+## 三平台构建入口
+
+| 平台 | 入口与主要依赖 | 本地默认输出 | 验证状态 |
+| --- | --- | --- | --- |
+| macOS arm64 | `scripts/package-piton-macos.sh`；Rust 1.96.0、Zig 0.16.0、CMake/Xcode 工具 | `target/piton/package/` 的 `.app`、DMG、tar.gz | 正式 CI 包及 release engine 认证测试通过 |
+| Windows x64 | `scripts/package-piton-windows.ps1`；PowerShell 7、Rust MSVC、VS 2022 C++/SDK、CMake、LLVM、Inno Setup 6 | `target/piton/windows-package/` 的 setup.exe 和 zip | CI 编译、12 项 Link 测试（含 1 项 ACL）、安装卸载及数据保留烟测通过；GUI 未验收 |
+| Android arm64 | `scripts/android/package-release.sh`；JDK 21、SDK 37、NDK 29.0.14206865、cargo-ndk | `target/piton/android-package/` 的签名 APK | 正式签名 APK 与 release 模拟器烟测通过；真机和真实跨设备操作待验收 |
+
+Windows 安装路径为 `%LOCALAPPDATA%\Programs\Piton`，数据根为 `%LOCALAPPDATA%\Piton`，卸载保留用户数据；详见 `dist/windows/README.md`。Android 使用 `com.dcdyouget.piton`（debug 加 `.debug`）和独立应用沙箱，缺少正式签名材料会失败，详见 `apps/android/README.md`。手机端不运行本地 coding agent。
+
+GitHub workflow 使用统一版本与固定提交、三平台独立 GitHub artifact 和最终完整性校验。下文 macOS 的本地 `-beta.n` 手工打包选项不改变 CI 的约定：workflow 输入必须完全匹配根 Cargo 版本。
+
+本轮 Windows 本机回执为 `.local/release-setup/windows-ci-receipt.json`。Android 正式 APK 为 **40,183,900 bytes**，SHA-256：`c6152945f602012e8d02f4f4d52c26c7bd33990591873485eb72ea6446a7affe`；模拟器 release 链接、demo、会话、设置与重启烟测通过，回执为 `.local/android-smoke/release-receipt.json`。这些本机回执不包含在公开发布目录中。
+
+## macOS 实际环境检查（2026-12-06）
 
 - Apple Silicon `arm64`，macOS 26.4 (25E246)。
 - `rustc 1.96.0 (ac68faa20 2026-05-25)`，`cargo 1.96.0 (30a34c682 2026-05-25)`。
@@ -67,9 +83,9 @@ PITON_SKIP_BUILD=1 PITON_DMG=0 scripts/package-piton-macos.sh
 
 ## CI 与发布前清单
 
-GitHub Actions 继续保持仓库级暂停。`.github/proposed-workflows/piton-macos.yml.disabled` 仅供审查，不位于可执行 workflow 目录；未启用任何新任务。原版 `deploy.yml`、`release.yml`、`zgx-beta.yml`、`zgx-build.yml` 等仍有官方与多平台发布逻辑，重新启用 Actions 前须先归档或替换。不要通过恢复全仓库 Actions 来试跑这个模板。
+GitHub Actions 已启用，唯一活动工作流是 `.github/workflows/piton-release.yml`。原版工作流已移到 `.github/upstream-workflows/*.disabled`，旧 macOS 提案不是发布入口。[GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 三平台 job 均成功；publish job `145997463107` 上传 5 个文件后因 APK 公共下载限制失败，版本 manifest 和 stable 均为 404。完整发布仍受公共下载域名阻塞，详情见 RELEASE.md。
 
-完整 engine/app 编译、打包身份静态门禁、隔离本地启动和端口共存检查已完成，详见最终产物与实施记录。对外发布前仍需完成真实桌面深链、Provider 回调、跨机终端、签名升级、公证及干净机器安装/卸载验收，并补足运行时官方更新/遥测不可达检查。当前脚本不部署服务器；服务器部署计划、凭据与数据备份由云端工作项处理。
+历史本机 macOS engine/app 编译、打包身份静态门禁、隔离本地启动和端口共存检查已完成，详见下文产物与实施记录；这些结果不代替新源码的三平台 CI 结果。对外发布前仍需完成真实桌面深链、Provider 回调、跨机终端、签名升级、公证及干净机器安装/卸载验收，并补足运行时官方更新/遥测不可达检查。当前打包脚本不部署服务器；Linux 服务已完成首次部署，升级、凭据与数据备份由云端工作项处理。Windows CI 安装卸载和 Android 模拟器安装已通过；桌面 GUI、Android 真机与真实跨设备验收仍需分别完成。
 
 ## 增量验证记录
 
@@ -110,7 +126,7 @@ PITON_PACKAGE_KIND=development PITON_SKIP_BUILD=1 PITON_DMG=0 \
 - 默认正式规则打包通过，未使用 development 例外。两个二进制均通过官方 endpoint/client ID/旧 bundle/update 来源及 Luau assertions 静态门禁，版本均为 `0.3.24`。
 - `codesign --verify --strict` 通过；`hdiutil verify` 返回 DMG checksum `VALID`。app/helper 经 `lipo -archs` 核对均为 `arm64`。
 - 实际 plist：`com.dcdyouget.piton`、主程序 `piton`、scheme `piton`、`PitonBuildKind=release`、`LSMinimumSystemVersion=13.0`，app/engine 版本 `0.3.24`。
-- 使用本地 ad-hoc 签名，未使用 Developer ID、未公证、未发布或上传、未启用 GitHub Actions。未部署服务器。GUI 与真实 Keychain/多节点运行结果见对应运行验收文档；打包和校验本身不表示已通过这些验收。
+- 使用本地 ad-hoc 签名，未使用 Developer ID、未公证、当时未发布或上传、未启用 GitHub Actions，也未部署服务器（历史状态；后续部署与 Actions 启用见本页顶部）。GUI 与真实 Keychain/多节点运行结果见对应运行验收文档；打包和校验本身不表示已通过这些验收。
 - 当前桌面编译仍有 120 条 unused/dead-code 等 warnings，且 `block 0.1.6` 有 future-incompat 提示；这些不影响本次编译通过，但尚未清理。
 
 产物均位于 `target/piton/package/`：

@@ -2,7 +2,16 @@
 
 本仓库唯一的活动发布定义为 `.github/workflows/piton-release.yml`，名称 **Piton release**。它只接受手动 `workflow_dispatch`；prepare 在执行任何自托管任务或构建前验证分支为 `main`。原上游工作流保存在 `.github/upstream-workflows/*.disabled`，不会触发原版云部署。
 
-当前是工作流与发布脚本的实施记录，不能据此认为 GitHub Actions 已启用、三平台构建已通过或正式产物已完成 OSS 发布。仓库外部启用、推送和首次 dispatch 由本次发布的操作者执行并记录实际 run URL。
+仓库 GitHub Actions 已启用，三平台实现和发布工作流已推送并触发。[GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 的三平台构建、打包、验证与 artifact **全部成功**，源提交 `faf12ba39c37e44e267c7722e7a7a82ae3c402bd`。最终 publish job `145997463107` 因 APK 公共下载限制失败；产物已上传但版本 manifest 与 stable 尚未生成，**发布未完成**。当前证据与外部阻塞见下节，最终公开下载目录由发布操作者验证后补充。
+
+## 当前结果与发布阻塞
+
+- 版本 `0.3.24` 的 5 个文件已上传 OSS；4 个桌面文件公共 HEAD 返回 200、Range GET 返回 206。APK 在 OSS 默认域返回 `400 ApkDownloadForbidden`，错误码 `EC 0048-00000200`。
+- [Publish job 145997463107](https://github.com/dcdyouget/Piton/actions/runs/47618274676/job/145997463107) 因此失败；版本 `manifest.json` 与 `channels/stable.json` 均返回 404，不能把已有对象视为完整发布。
+- Android 正式 APK 大小 **40,183,900 bytes**，SHA-256 为 `c6152945f602012e8d02f4f4d52c26c7bd33990591873485eb72ea6446a7affe`。模拟器 release 链接、demo、会话、设置与重启均通过，本机回执 `.local/android-smoke/release-receipt.json`；真实手机与跨设备会话仍待验收。
+- Windows 的 12 项 Link 测试（含 1 项 ACL）、安装卸载和数据保留烟测均通过，本机回执 `.local/release-setup/windows-ci-receipt.json`。烟测不启动 GUI，不代表真实桌面交互或并存安装已验收。
+- 已尝试绑定 `dcdyouget.top`，OSS 返回 `NeedVerifyDomainOwnership`；现有 DNS 身份返回 `Forbidden.RAM`。已请求用户添加所有权 TXT 并确认 ICP 备案。验证 token 仅保存于本机私有文件，不进入公开文档。
+- 候选方案是复用 `40014` HTTPS 和 Caddy 的只读下载路径；只有完成域名绑定、配置及公网 HEAD/Range/APK 下载验证后，才能将其列为可用下载入口。当前没有已验证的替代公开 catalog。
 
 ## 输入与固定源代码
 
@@ -25,9 +34,21 @@
 
 macOS job 额外检查 `uname -m == arm64`。GitHub 当前将 `macos-15` 列为 ARM64 标准 runner；名称和体系结构对应关系参见 [GitHub runner 文档](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)。
 
-Rust 的两个桌面 workspace 分开缓存目标目录；没有降低 Windows release 的优化或关闭正常 release LTO。Android 使用 `mobile-dist`，仅构建 arm64。各 GitHub artifact 保存 **7 天**，名称分别为 `macos-arm64`、`windows-x64`、`android-arm64`，包含安装文件与 `manifest.json`。包本身已压缩，因此 artifact 不再额外压缩。
+Rust 的两个桌面 workspace 分开缓存目标目录。后续工作流改进为三个平台的 Rust cache 启用 `cache-on-failure: true`，让主分支手动发布在后续步骤失败时仍可保留已编译依赖。同一改进还为 macOS 缓存 `.local/cache/ghostty` 和 `.local/cache/zig`；独立缓存键包含 runner OS/架构、Zig 0.16.0 以及 `apps/zgx/Cargo.lock`、`scripts/piton-build-env.sh` 的联合哈希，使用精确匹配，不跨锁文件或工具版本回退。独立 native cache 在成功 job 结束后保存。这项缓存改进仅影响包含该工作流改动的后续 run，不改变本轮 `faf12ba39` 产物。
+
+Ghostty 的静态库已由 `zgx-ghostty-sys` 打包进 rlib；检查当前 release rlib 证实 native archive 的全部 226 个成员都已包含。完整 Rust cache 命中而 native cache 缺失时不额外 `cargo clean`；需要重跑 native build 时由原 build.rs 检测 `.a` 并生成，避免每次缓存缺失都强制重编。没有降低 Windows release 的优化或关闭正常 release LTO。Android 使用 `mobile-dist`，仅构建 arm64。各 GitHub artifact 保存 **7 天**，名称分别为 `macos-arm64`、`windows-x64`、`android-arm64`，包含安装文件与 `manifest.json`。包本身已压缩，因此 artifact 不再额外压缩。
 
 OSS 专用 runner 只接收预检、下载、校验与上传工作；不在小服务器上编译三平台。它使用独立标签，不修改或接管 Buddy runner。构建 job 不接触 OSS 密钥。
+
+当前专用 runner 访问 GitHub 仍沿用现有局域网代理，代理服务需要保持在线；OSS 直连。已核对无代理网络：部分 API/Actions 域可达，但 `github.com` 超时，因此不能把当前发布链路称为完全独立于提供代理的 Mac。独立网络出口需另行配置和验证，本轮不改变正在使用的代理或宿主网络。
+
+## 后续发版
+
+1. 完成代码修改，将根 `Cargo.toml` 的 `[workspace.package].version` 增加到新的 `x.y.z`，同步必要的锁文件和版本记录，提交并推送到 `main`。
+2. 在 GitHub 的 **Actions → Piton release → Run workflow** 选择 `main`，`version` 留空或填写该精确版本，保持 `publish=true`。也可在已认证的 CLI 执行 `gh workflow run piton-release.yml --repo dcdyouget/Piton --ref main -f version=<版本> -f publish=true`。
+3. 等待三平台构建、检查和最终 `publish` 全部成功，再从 run summary 或 `piton/channels/stable.json` 获取下载链接。以版本清单中的源 SHA、大小和 SHA-256 确认本次发布。
+
+单纯推送代码不会触发发布。已经写入 OSS 的版本不能用不同字节重新覆盖；只重试上传时应重跑同一 run 的失败 job，沿用现有构建产物。
 
 ## 仓库配置
 
@@ -84,5 +105,6 @@ Android keystore 仅在签名步骤解码到 runner 临时目录，以 `0600` �
 - `node --test scripts/release/*.test.mjs` 本机运行 15 项通过（含两个 multipart 子测试）。
 - 实施阶段已配置仓库 variables/secrets 和 Android 签名材料；由发布操作者完成的真实 OSS 预检已验证 Piton 路径写入、读取与删除。工作流内预检仍会在每次发布前重新执行。
 - prepare 会执行 `node --test scripts/release/*.test.mjs`；macOS 打包后执行隔离的 release engine 认证测试；Windows 使用相同 release target 执行 `piton-link` 库测试（含凭据 ACL）。 Windows 打包后、生成 artifact manifest 前运行 `test-piton-windows-package.ps1`，仅在 GitHub 临时 runner 的独立目录验证 silent 安装、版本、资源、CRT、卸载及数据哨兵；不启动 GUI，也不代表 GUI 联测通过。
-- 三平台 GitHub 构建、产物安装和正式版本上传尚未记录为通过。
-- 首次成功运行后应补充：run URL、源 SHA、版本、三平台产物 SHA-256、实际 OSS 下载目录及安装验证结果。
+- [GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 的三平台 job 均成功；macOS 正式打包和 release engine 认证通过，Windows 12 项 Link 测试（含 1 项 ACL）、安装卸载及数据保留通过，Android release APK 构建/签名与模拟器烟测通过。最终 publish 失败，尚未形成有效公共下载目录。
+- 新增 APK 公共下载预检与相关回归本机 19/19 通过，连同缓存改进保存在后续源码中；这些后续修复不改变本轮 `faf12ba39` 产物，也不能替代当前公共下载链路验收。
+- 首次成功发布后应补充：成功 publish/run URL、完整三平台产物 SHA-256、实际公共下载目录及公网下载验证结果。

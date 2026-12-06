@@ -12,19 +12,19 @@
 
 1. 保留现有无需登录的本地使用流程，不重新设计“本地模式”。移除 Zeron/WorkOS 账户、注册、组织等流程；保留 Claude、Codex 等 Provider 自己的登录与 OAuth。
 2. 设置中的网络入口叫“链接”。填写自有服务器域名和密钥即可加入网络，显示连接状态，并可断开、重连、更换密钥。同一链接空间的可信节点沿用原版可见性与远程控制逻辑。
-3. 严格保留 local/synced 数据隔离：链接不自动上传、合并或删除本地历史；断开回到原本地 profile。密钥仅用于认证，不作 user/org ID 或 profile 主键；稳定空间身份、不同服务器隔离及唯一 device ID 必须明确，密钥轮换不能改变会话归属。按用户最新决定，密钥沿用原版桌面的本地私有 JSON 文件方式，保存到 Piton 数据根的独立凭据目录（目录 0700、文件 0600），不使用 Keychain，不进入 URL、日志或 Git。不要把开发 bearer 绕过验证作为生产认证。
+3. 严格保留 local/synced 数据隔离：链接不自动上传、合并或删除本地历史；断开回到原本地 profile。密钥仅用于认证，不作 user/org ID 或 profile 主键；稳定空间身份、不同服务器隔离及唯一 device ID 必须明确，密钥轮换不能改变会话归属。按用户最新决定，密钥沿用原版桌面的本地私有 JSON 文件方式，保存到 Piton 数据根的独立凭据目录（Unix 目录 0700、文件 0600；Windows 使用仅当前用户的 DACL），不使用 Keychain，不进入 URL、日志或 Git。不要把开发 bearer 绕过验证作为生产认证。
 4. 保留 agent、会话、终端、文件、Git、本机 MCP、插件和模板等核心能力。裁掉官方自动云沙箱、计费、云 Vault、公开卡片和远程网页预览。本机 Provider 登录与 Cloud/Vault 共享账户是不同路径；同步 MCP 凭据也涉及 Vault，需逐项移除或替换依赖，不能误删本机能力或改成明文共享。不要整体删除 PreviewService，它仍用于终端流与 Provider 登录回调。
 5. 云端采用独立 workerd + SQLite 入口，已在本机验证必需 DO、WebSocket、持久化/恢复、附件、管理接口、清理与基础限流，证据见 EDGE.md；目标 Linux、TLS 和正式引擎到云端的首次验证已完成，见 DEPLOYMENT.md，继续剩余压力/容量与跨机验收。保留精简管理界面并保护管理接口，不增加用户账户系统。
-6. **全面改名与数据隔离是强制要求。** 软件内的产品名称统一改为 Piton，覆盖界面、通知、CLI、helper、图标/About 和安装包；所有由应用创建的自身路径使用 Piton 命名空间。正式数据根目录使用 `~/.piton`，开发/staging 使用 `~/.piton-staging`。配置、数据库、profile、会话、device ID、托管凭据、缓存、日志、临时文件、附件、worktree 辅助目录、插件/模板目录、更新和备份均与 Zeron 分开。bundle ID、scheme、私有凭据路径、IPC 端口/socket、锁文件、服务发现、后台服务及环境变量也要独立。禁止 fallback、软链接或自动迁移到 Zeron 数据，不能复用或控制 Zeron engine。第三方 CLI 原生目录和用户主动打开的项目不做无差别重命名。保留 MIT/版权和上游来源说明；内部兼容标识不得造成显示或路径仍沿用 Zeron。不要让 Piton 自更新到官方 Zeron 包。
+6. **全面改名与数据隔离是强制要求。** 软件内的产品名称统一改为 Piton，覆盖界面、通知、CLI、helper、图标/About 和安装包；所有由应用创建的自身路径使用 Piton 命名空间。macOS 正式数据根目录使用 `~/.piton`，开发/staging 使用 `~/.piton-staging`；Windows 正式数据根使用 `%LOCALAPPDATA%\Piton`，Android 使用独立 application ID 的应用沙箱。配置、数据库、profile、会话、device ID、托管凭据、缓存、日志、临时文件、附件、worktree 辅助目录、插件/模板目录、更新和备份均与 Zeron 分开。bundle ID、scheme、私有凭据路径、IPC 端口/socket、锁文件、服务发现、后台服务及环境变量也要独立。禁止 fallback、软链接或自动迁移到 Zeron 数据，不能复用或控制 Zeron engine。第三方 CLI 原生目录和用户主动打开的项目不做无差别重命名。保留 MIT/版权和上游来源说明；内部兼容标识不得造成显示或路径仍沿用 Zeron。不要让 Piton 自更新到官方 Zeron 包。
 
-调用链和名称/路径/运行身份映射、存储及进程隔离、最小端到端切片、主要删减改名、本机 macOS 打包及首次云端部署已完成，详见实施记录。复核当前状态后继续尚未完成的真实桌面/跨机/Provider、压力/容量验收与发布准备；修改后按影响范围回归。目标是可实际使用的首期版本，不能把已有切片和安装包等同于全部验收。
+调用链和名称/路径/运行身份映射、存储及进程隔离、最小端到端切片、主要删减改名、本机 macOS 打包及首次云端部署已完成，详见实施记录。复核当前状态后继续尚未完成的真实桌面/Android/跨机/Provider、压力/容量验收与三平台 CI 发布验证；修改后按影响范围回归。目标是可实际使用的首期版本，不能把已有切片和安装包等同于全部验收。
 
 工作边界：
 
 - 只修改当前 Piton checkout。旧 `/Users/gongshaojie/Project/zeron` 有未提交的代理/Antigravity 改动，已另存备份，不要复制、合并或提交进来；如确实需要移植，先独立评估并说明。
-- 发布改为 GitHub Actions 构建三个平台，再由局域网 219 的独立 Piton runner 上传 OSS；只使用 Piton 工作流，原版工作流归档且不得重新启用。实际启用与运行状态先看 RELEASE.md 和本机交接。
+- 发布改为 GitHub Actions 构建三个平台，再由局域网 219 的独立 Piton runner 上传 OSS；只使用 Piton 工作流，原版工作流归档且不得重新启用。仓库 Actions 已启用，Piton 工作流已推送并触发；[GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 的三平台构建、打包、验证和 artifact 已全部成功，产物源为 `faf12ba39`；publish 失败于 OSS 默认域名禁止 APK 下载，版本 manifest 与 stable 仍为 404，发布尚未完成。Windows 安装卸载和数据保留、Android release 模拟器烟测已通过；真机与跨设备验收仍需单独完成。先核对 RELEASE.md 和该 run 的最新状态，修复公共下载域名后仅重试失败发布 job，不重新构建或覆盖同版本产物。旧本机交接中“Android 不在范围”“Actions 暂停”等描述已被本轮决定取代。
 - 服务器已完成首次 Piton 部署，入口 `https://dcdyouget.top:40014`，详情先读 DEPLOYMENT.md 与本机报告；不要重复初始化已有身份。现有网站、Caddy 和容器必须继续运行，升级前保留备份与回滚路径。需要认证时使用安全交互，不把服务器密码写入文档、代码、命令历史或 prompt。
 - 修改运行中的 profile/engine 时处理好现有任务；不操作原 Zeron 的进程或数据。不要为了方便在运行时热换已打开存储的身份。
-- 验证要覆盖本地启动、错误密钥、链接/断开/重连、稳定身份与隔离、Provider 回调、核心远程操作、云端恢复和 macOS 包。专门验证与 Zeron 并存，记录实际创建路径与运行端点，确认启动/更新/清理流程不触碰 Zeron 的自有数据和 engine；重置/卸载测试用隔离环境。实际执行什么就报告什么；单机模拟不冒充两台设备联测。
+- 验证要覆盖本地启动、错误密钥、链接/断开/重连、稳定身份与隔离、Provider 回调、核心远程操作、云端恢复，以及 macOS arm64、Windows x64 安装包和 Android arm64 签名 APK。Android 是控制已链接桌面设备的客户端，不在手机上运行本地 coding agent。专门验证与 Zeron 并存，记录实际创建路径与运行端点，确认启动/更新/清理流程不触碰 Zeron 的自有数据和 engine；重置/卸载测试用隔离环境。实际执行什么就报告什么；单机模拟不冒充两台设备联测。
 
 现在从阅读上述文件与检查当前状态开始，复核已完成的切片并推进尚未验收的项目；只在缺少必需凭据或出现会影响现有服务的具体阻塞时提出明确问题。

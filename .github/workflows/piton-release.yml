@@ -118,9 +118,19 @@ jobs:
       - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29
         with:
           version: 0.16.0
+      # Ghostty's native archive and Zig caches live outside Cargo's target dirs.
+      # Use an exact key: no incompatible native archive fallback across locks/tools.
+      - name: Cache Ghostty and Zig native build outputs
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            .local/cache/ghostty
+            .local/cache/zig
+          key: piton-native-v1-${{ runner.os }}-${{ runner.arch }}-zig-0.16.0-${{ hashFiles('apps/zgx/Cargo.lock', 'scripts/piton-build-env.sh') }}
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
         with:
           key: piton-release-macos-arm64
+          cache-on-failure: true
           workspaces: |
             . -> target/piton/engine
             apps/zgx -> ../../target/piton/app
@@ -182,6 +192,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
         with:
           key: piton-release-windows-x64
+          cache-on-failure: true
           workspaces: |
             . -> target/piton/windows-engine
             apps/zgx -> ../../target/piton/windows-app
@@ -246,6 +257,7 @@ jobs:
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
         with:
           key: piton-release-android-arm64
+          cache-on-failure: true
           workspaces: '. -> target'
       - name: Install cargo-ndk
         run: cargo install cargo-ndk --version 4.1.2 --locked

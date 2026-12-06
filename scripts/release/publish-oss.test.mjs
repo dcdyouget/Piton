@@ -53,6 +53,13 @@ async function service(t, faults = {}) {
         if (faults.redirect) { res.writeHead(302, { Location: '/redirect-must-not-be-followed' }); res.end(); return; }
         const object = objects.get(key);
         if (!object) { res.writeHead(404); res.end(); return; }
+        if (key.endsWith('.apk') && faults.apkForbidden === method) {
+          const code = faults.unsafeErrorFields ? credentials.accessKeySecret : 'ApkDownloadForbidden';
+          const ec = faults.unsafeErrorFields ? '0048-00000200\nunsafe-field' : '0048-00000200';
+          res.writeHead(400, { 'x-fixture-secret': 'do-not-log-header-token' });
+          res.end(`<Error><Code>${code}</Code><EC>${ec}</EC><Message>do-not-log-fixture-secret</Message><Token>fixture-token</Token></Error>`);
+          return;
+        }
         const data = faults.corruptGet && method === 'GET' && key.endsWith('.apk') ? Buffer.alloc(object.body.length, 90) : object.body;
         res.writeHead(200, { 'Content-Length': data.length, ...(object.sha256 ? { 'x-oss-meta-sha256': object.sha256 } : {}) });
         res.end(method === 'GET' ? data : undefined); return;
@@ -205,6 +212,43 @@ test('preflight exercises signed PUT, unauthenticated public SHA verification, a
   assert.equal(objects.size, 0);
   assert(events.some(e => e.method === 'PUT' && e.signed));
   assert(events.some(e => e.method === 'GET' && !e.signed));
+  assert(events.every(e => /^piton\/ci-check\/[a-f0-9-]+\/probe\.apk$/.test(e.key)));
+  assert.equal(events.at(-1).method, 'DELETE');
+});
+
+test('APK download restrictions fail preflight and delete its probe without exposing response secrets', async t => {
+  for (const method of ['HEAD', 'GET']) {
+    await t.test(method, async t => {
+      const { client, objects, events } = await service(t, { apkForbidden: method });
+      await assert.rejects(preflight(client), error => {
+        assert.match(error.message, new RegExp(`Public OSS ${method} piton/ci-check/[a-f0-9-]+/probe\\.apk: HTTP 400`));
+        if (method === 'GET') assert.match(error.message, /OSS ApkDownloadForbidden, EC 0048-00000200$/);
+        else assert.match(error.message, /OSS Unknown$/); // HTTP HEAD has no response body.
+        for (const secret of [credentials.accessKeyId, credentials.accessKeySecret, 'fixture-token', 'do-not-log-fixture-secret', 'do-not-log-header-token']) {
+          assert(!error.message.includes(secret));
+        }
+        assert(!error.message.includes('<Error>'));
+        return true;
+      });
+      assert.equal(objects.size, 0);
+      assert(events.some(e => e.method === 'PUT' && e.signed));
+      assert.equal(events.at(-1).method, 'DELETE');
+      assert(events.at(-1).signed);
+      assert(events.every(e => e.key.startsWith('piton/ci-check/') && e.key.endsWith('/probe.apk')));
+    });
+  }
+});
+
+test('public error fields reject reflected credentials and unsafe XML values', async t => {
+  const { client, objects, events } = await service(t, { apkForbidden: 'GET', unsafeErrorFields: true });
+  await assert.rejects(preflight(client), error => {
+    assert.match(error.message, /probe\.apk: HTTP 400, OSS Unknown$/);
+    assert(!error.message.includes(credentials.accessKeySecret));
+    assert(!error.message.includes('unsafe-field'));
+    assert(!error.message.includes('fixture-token'));
+    return true;
+  });
+  assert.equal(objects.size, 0);
   assert.equal(events.at(-1).method, 'DELETE');
 });
 

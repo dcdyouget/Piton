@@ -153,7 +153,9 @@ export async function publish({ root, client, prefix = 'piton', version, commit,
 }
 
 export async function preflight(client, prefix = 'piton') {
-  const key = `${prefix}/ci-check/${randomUUID()}/probe.txt`;
+  // APK public reads can be forbidden on OSS default domains even when other
+  // extensions work. Exercise that policy before any platform build/upload.
+  const key = `${prefix}/ci-check/${randomUUID()}/probe.apk`;
   try { await client.putBuffer(key, Buffer.from('Piton OSS write/read verification\n')); }
   finally { await client.signed('DELETE', key); }
 }

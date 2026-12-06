@@ -48,15 +48,18 @@ export function wireRequest(url, { method = 'GET', headers = {}, body = Buffer.a
       error ? reject(error) : resolve(value);
     };
     const req = transport.request(url, { method, headers: { ...headers, 'Content-Length': String(body.length) } }, res => {
+      // Keep bounded error XML even for streamed hash verification; successful
+      // artifact downloads never need to be buffered.
+      const retainBody = !hashOnly || res.statusCode !== 200;
       const chunks = [], hash = createHash('sha256'); let size = 0;
       res.on('data', chunk => {
         size += chunk.length;
-        if (!hashOnly && size > maxBytes) { req.destroy(); return finish(new Error('HTTP response exceeded its limit')); }
-        hash.update(chunk); if (!hashOnly) chunks.push(chunk);
+        if (retainBody && size > maxBytes) { req.destroy(); return finish(new Error('HTTP response exceeded its limit')); }
+        hash.update(chunk); if (retainBody) chunks.push(chunk);
       });
       res.on('error', () => finish(new Error('HTTP response interrupted')));
       res.on('end', () => finish(null, { status: res.statusCode, headers: res.headers,
-        body: hashOnly ? undefined : Buffer.concat(chunks), size, sha256: hash.digest('hex') }));
+        body: retainBody ? Buffer.concat(chunks) : undefined, size, sha256: hash.digest('hex') }));
     });
     timer = setTimeout(() => { req.destroy(); finish(new Error('HTTP request timed out')); }, timeoutMs);
     req.on('error', error => {
@@ -74,10 +77,14 @@ function xmlValue(body, tag) {
 const xml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' }[c]));
 
 export class OssError extends Error {
-  constructor(stage, response) {
-    const rawCode = xmlValue(response.body ?? Buffer.alloc(0), 'Code');
-    const code = /^[A-Za-z0-9_-]{1,80}$/.test(rawCode ?? '') ? rawCode : 'Unknown';
-    super(`${stage}: HTTP ${response.status}, OSS ${code}`);
+  constructor(stage, response, sensitive = []) {
+    const field = (tag, pattern) => {
+      const value = xmlValue(response.body ?? Buffer.alloc(0), tag);
+      return pattern.test(value ?? '') && !sensitive.some(secret => secret && value.includes(secret)) ? value : undefined;
+    };
+    const code = field('Code', /^[A-Za-z0-9_-]{1,80}$/) ?? 'Unknown';
+    const ec = field('EC', /^[0-9]{1,20}(?:-[0-9]{1,20}){0,3}$/);
+    super(`${stage}: HTTP ${response.status}, OSS ${code}${ec ? `, EC ${ec}` : ''}`);
     this.status = response.status;
   }
 }
@@ -113,7 +120,8 @@ export class OssClient {
     const response = await wireRequest(this.url(key, true), { method, hashOnly, timeoutMs: this.timeoutMs,
       headers: { 'Accept-Encoding': 'identity', 'Cache-Control': 'no-cache' } });
     if (response.status === 404) return null;
-    if (response.status !== 200) throw new Error(`Public OSS ${method}: HTTP ${response.status}`);
+    if (response.status !== 200) throw new OssError(`Public OSS ${method} ${key}`, response,
+      [this.config.accessKeyId, this.config.accessKeySecret, this.config.securityToken]);
     return response;
   }
   async verify(key, expected) {

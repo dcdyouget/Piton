@@ -78,7 +78,12 @@ node scripts/release/publish-oss.mjs preflight
 node scripts/release/publish-oss.mjs publish --root artifacts
 ```
 
-Preflight uploads a unique probe, verifies public bytes, and deletes it. Publish
+Preflight uploads a unique `.apk` probe, verifies public bytes, and deletes it
+even when verification fails. This catches OSS default-domain APK download
+restrictions before builds start; configure `OSS_PUBLIC_BASE` to an approved
+HTTPS custom domain when required. Public HTTP errors report the object key and
+sanitized OSS XML `Code`/`EC` when available, never raw response bodies or headers
+(HEAD responses normally contain no XML body). Publish
 uploads to `piton/releases/<version>/<platform>/<file>`, checks public HEAD size
 and streams public GET through SHA-256, then publishes an immutable version
 `manifest.json`. Only after all three platforms pass does it replace
