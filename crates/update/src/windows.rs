@@ -109,6 +109,10 @@ pub async fn stage(
     let temporary = super::desktop::stage_directory(directory)?;
     let root = temporary.path();
     if let Some(from) = installed_version(directory) {
+        ensure!(
+            super::version_newer(&manifest.version, &from),
+            "Piton {from} is already installed. Reopen it to check for updates."
+        );
         std::fs::write(root.join("from"), from)?;
     }
     let archive = root.join(&file);
@@ -381,6 +385,10 @@ fn install_staged(
     ensure!(
         installed_version(directory).as_deref() == Some(from.as_str()),
         "the installed version changed while the update was staged"
+    );
+    ensure!(
+        super::version_newer(version, &from),
+        "Piton {from} is already installed. Reopen it to check for updates."
     );
     install_version_files(staged, directory, version)?;
     let root = staged.parent().context("missing staging directory")?;
@@ -1092,6 +1100,31 @@ mod tests {
         recover_from_backup(&installed).unwrap();
         assert_eq!(std::fs::read(&installed).unwrap(), b"survivor");
         assert!(!backup.exists());
+    }
+
+    #[tokio::test]
+    async fn an_older_running_desktop_cannot_replace_a_newer_installed_image() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(VERSION_FILE), "2.0.0").unwrap();
+        for version in ["1.5.0", "2.0.0"] {
+            let manifest = super::super::Manifest {
+                version: version.into(),
+                files: [(
+                    artifact(version),
+                    super::super::FileMeta {
+                        size: 1,
+                        sha256: Some("0".repeat(64)),
+                    },
+                )]
+                .into(),
+                ..Default::default()
+            };
+            let error = stage("http://127.0.0.1:1", &manifest, dir.path())
+                .await
+                .unwrap_err();
+            assert!(error.to_string().contains("2.0.0 is already installed"));
+        }
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
     }
 
     #[tokio::test]
