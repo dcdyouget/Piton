@@ -139,7 +139,7 @@ jobs:
       - name: Build and package macOS release
         run: bash scripts/package-piton-macos.sh
       - name: Verify Mac update discovery, integrity checks and app replacement
-        run: cargo test --locked --release -p zeron-update --lib --target-dir "$PITON_ENGINE_TARGET_DIR" catalog::tests::
+        run: cargo test --locked --release -p zeron-update --lib --target-dir "$PITON_ENGINE_TARGET_DIR" catalog::tests
       - name: Verify release engine authentication in isolation
         run: python3 scripts/test-piton-release-auth.py "$PITON_ENGINE_TARGET_DIR/release/piton-engine"
       - name: Prepare verified macOS artifact metadata
