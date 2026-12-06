@@ -41,16 +41,21 @@ fn main() {
     println!("cargo:rustc-env=PITON_VERSION={version}");
     println!("cargo:rustc-env=PITON_APP_VERSION={app}");
 
-    println!("cargo:rerun-if-changed=../../dist/windows/zeron.rc");
-    println!("cargo:rerun-if-changed=../../dist/windows/zeron.ico");
+    println!("cargo:rerun-if-changed=../../dist/windows/piton.rc");
+    println!("cargo:rerun-if-changed=../../dist/windows/piton.ico");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
-        embed_resource::compile_for(
-            "../../dist/windows/zeron.rc",
-            &["piton-zgx"],
-            embed_resource::NONE,
-        )
-        .manifest_required()
-        .expect("Windows app icon resource compilation failed");
+        let numeric = version
+            .split('-')
+            .next()
+            .unwrap_or(&version)
+            .replace('.', ",");
+        let macros = [
+            format!("PITON_FILE_VERSION={numeric},0"),
+            format!("PITON_VERSION_STRING=\"{app}\""),
+        ];
+        embed_resource::compile_for("../../dist/windows/piton.rc", &["piton-zgx"], &macros)
+            .manifest_required()
+            .expect("Windows app icon resource compilation failed");
     }
 }
 

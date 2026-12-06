@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-Piton 基于 Zeron，定位仍是本地优先的 coding agent 工作台与多设备协作工具。首期只改造和发布 **macOS**；Windows、Android、iOS 的专项改造留到后续。服务端以 Linux 单机部署为目标，不因此增加 Linux 桌面端的首期范围。
+Piton 基于 Zeron，定位仍是本地优先的 coding agent 工作台与多设备协作工具。最初只做 macOS；用户随后明确扩展发布范围为 **macOS arm64、Windows x64 和 Android arm64**，要求由 GitHub Actions 构建并上传 OSS。iOS 和 Linux 桌面端仍留到后续。服务端继续采用已部署的 Linux 单机中转。
 
 2026-12-06 已完成主要实现、本机回归、macOS 打包，以及指定云端 40014 的首次部署。正式 macOS 引擎到真实 Linux 云端的链接、重连、身份稳定和云端重启恢复已验证，可以开始试用；两台真实 Mac、完整 Provider 与容量/发布验收仍有待完成。此文件保留范围与验收约定，实际结果以 [IMPLEMENTATION.md](IMPLEMENTATION.md)、[DEPLOYMENT.md](DEPLOYMENT.md) 及其链接报告为准。
 
@@ -26,7 +26,7 @@ Piton 基于 Zeron，定位仍是本地优先的 coding agent 工作台与多设
 | 商业云功能 | 移除官方自动创建云沙箱、CloudAccount/CloudIndex、Workflows、计费及商业云 Vault 依赖 |
 | 远程网页预览 | 移除相关 UI、代理与信令路径；保留其他能力依赖的本机服务 |
 | 基础管理 | 保留精简管理页、健康状态、节点连接情况、必要日志、清理任务和基础限流 |
-| 其他平台 | 不做专项 UI/打包改造，不批量删除目录；允许必要的共享协议或 crate 修改 |
+| 发布平台 | macOS arm64、Windows x64、Android arm64，分别验证构建、身份隔离和自托管链接；iOS/Linux 桌面不在本轮范围 |
 
 ### 数据与信任边界
 

@@ -1,13 +1,50 @@
-# Windows icon
+# Piton for Windows x64
 
-`zeron.ico` contains 16, 24, 32, 48, 64, 128, and 256 pixel PNG frames made from
-`../icon/zeron-solid-macos-Dark.png` by `scripts/make-app-icons.py`. An `.exe`'s
-icon can't follow the system's light or dark setting, and this one reads on
-either.
+Build on Windows with PowerShell 7, Rust's `x86_64-pc-windows-msvc` target,
+Visual Studio 2022 C++ tools and Windows SDK, CMake, and Inno Setup 6.
+The release workflow uses `windows-2022`.
 
-Both `apps/zgx/build.rs` (desktop app) and `apps/zeron/build.rs` (CLI/engine
-binary) compile `zeron.rc` into the Windows executable for debug and release
-builds. Resource ID 1 is the executable's first icon, used by the Windows
-taskbar, Explorer, and `zgx-desktop`'s `window_chrome`. No adjacent image file
-is needed at runtime; the installer (`zeron.iss`) uses the same `zeron.ico` for
-its own window and the uninstall entry.
+```powershell
+pwsh ./scripts/package-piton-windows.ps1
+# Or build and package separately:
+pwsh ./scripts/build-piton-windows.ps1
+pwsh ./scripts/package-piton-windows.ps1 -SkipBuild
+```
+
+Both scripts accept `-Version`, defaulting to the root workspace version.
+An optional `-beta.n` suffix must retain the same core version. Packaging
+checks both executable identities, versions and x64 architecture, and includes
+the Visual C++ runtime beside the app and engine for portable use.
+
+Artifacts are written to `target/piton/windows-package/`:
+
+- `piton-<version>-windows-x64.zip`
+- `piton-<version>-windows-x64-setup.exe`
+- `SHA256SUMS.txt`
+
+The installer is per user under `%LOCALAPPDATA%\Programs\Piton`. Its installer
+ID, `piton:` URL scheme, shortcuts, and `com.dcdyouget.piton` AppUserModelID
+are separate from Zeron. User data defaults to `%LOCALAPPDATA%\Piton`, with
+the same `PITON_DATA_DIR` override as the CLI. Uninstall does not delete user
+data. The bundled engine is `beta/<version>/engine/piton-engine.exe`.
+No self-update feed or downloader is shipped. These scripts build unsigned
+artifacts; they do not install, launch the UI, sign, or publish a release.
+
+Link credentials use files protected by a current-user-only Windows DACL,
+with parent ACL inheritance disabled. Shared credentials and reparse points
+are refused on reads. Credential writes set the private ACL before storing
+content. This uses Windows filesystem security APIs, not Credential Manager.
+The Windows-only Link tests cover writes under a shared parent, rejection of
+a broadened file ACL, rotation, and deletion.
+
+`piton.ico` contains 16, 24, 32, 48, 64, 128, and 256 pixel frames converted
+from `../macos/piton-icon-1024.png`. Both desktop and CLI/engine build scripts
+embed `piton.rc`, including the build version and Piton product identity.
+The installer uses the same icon. The old `zeron.*` resources and
+`scripts/package-windows.ps1` remain upstream reference material and are not
+used by the Piton pipeline.
+
+Local macOS static inspection is not a Windows build or runtime test. Windows
+CI must compile the target, run `cargo test --locked -p piton-link --lib`, and
+produce the packages. Installer launch and GUI smoke testing remain separate
+from successful artifact creation.

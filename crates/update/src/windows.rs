@@ -10,11 +10,11 @@ use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
 };
 
-const CONFIG: &str = "zeron-update.json";
+const CONFIG: &str = "piton-update.json";
 const BACKUP: &str = "piton.exe.old";
 const INCOMING: &str = ".piton-update-incoming.exe";
 const VERSION_FILE: &str = "piton-version";
-const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{AD5DEC34-E254-467B-8F24-8127EBAF4DA6}_is1";
+const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{3945E8D2-1AC0-48D3-B672-BAF1DBA36B25}_is1";
 const BETA: &str = "beta";
 const PACKAGE: &str = "package";
 const COMPLETING: &str = ".piton-completing.lock";

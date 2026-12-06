@@ -5,15 +5,15 @@ plugins {
 
 val NDK_VERSION = "29.0.14206865"
 val repoRoot = rootProject.projectDir.resolve("../..").canonicalFile
-val coreOut = repoRoot.resolve("target/android-core")
-val iconsOut = layout.buildDirectory.dir("generated/zeron-icons")
-val skipCore = providers.gradleProperty("zeronSkipCore").isPresent
+val coreOut = repoRoot.resolve("target/piton/android-core")
+val iconsOut = layout.buildDirectory.dir("generated/piton-icons")
+val skipCore = providers.gradleProperty("pitonSkipCore").isPresent
 
 val workspaceVersion = Regex("(?m)^version = \"([^\"]+)\"")
     .find(repoRoot.resolve("Cargo.toml").readText())?.groupValues?.get(1) ?: "0.0.0"
-val buildNumber = providers.gradleProperty("zeronVersionCode").orNull?.toInt() ?: 1
+val buildNumber = providers.gradleProperty("pitonVersionCode").orNull?.toInt() ?: 1
 
-val releaseKeystore = System.getenv("ZERON_ANDROID_KEYSTORE")?.takeIf { file(it).exists() }
+val releaseKeystore = System.getenv("PITON_ANDROID_KEYSTORE")?.takeIf { file(it).exists() }
 
 val buildCore by tasks.registering(Exec::class) {
     description = "Builds crates/mobile for Android and generates Kotlin bindings."
@@ -39,34 +39,35 @@ val genIcons by tasks.registering(Exec::class) {
 }
 
 android {
-    namespace = "sh.zeron.android"
+    namespace = "com.dcdyouget.piton"
     compileSdk = 37
     ndkVersion = NDK_VERSION
 
     defaultConfig {
-        applicationId = "sh.zeron.android"
+        applicationId = "com.dcdyouget.piton"
         minSdk = 29
         targetSdk = 37
         versionCode = buildNumber
         versionName = workspaceVersion
-        ndk { abiFilters += (System.getenv("ZERON_ANDROID_ABIS") ?: "arm64-v8a x86_64").split(" ").filter { it.isNotBlank() } }
+        ndk { abiFilters += (System.getenv("PITON_ANDROID_ABIS") ?: "arm64-v8a").split(" ").filter { it.isNotBlank() } }
     }
 
     signingConfigs {
         if (releaseKeystore != null) {
-            create("zeron") {
+            create("piton") {
                 storeFile = file(releaseKeystore)
-                storePassword = System.getenv("ZERON_ANDROID_KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("ZERON_ANDROID_KEY_ALIAS")
-                keyPassword = System.getenv("ZERON_ANDROID_KEY_PASSWORD")
+                storePassword = System.getenv("PITON_ANDROID_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("PITON_ANDROID_KEY_ALIAS")
+                keyPassword = System.getenv("PITON_ANDROID_KEY_PASSWORD")
             }
         }
     }
 
     buildTypes {
+        debug { applicationIdSuffix = ".debug" }
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.findByName("zeron") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("piton")
         }
     }
 
@@ -122,4 +123,10 @@ kotlin {
             "androidx.compose.material3.ExperimentalMaterial3ExpressiveApi",
         )
     }
+}
+
+// Release publishing requires an independent Piton key; never fall back to debug signing.
+if (gradle.startParameter.taskNames.any { it.endsWith("Release") }
+    && (releaseKeystore == null || listOf("PITON_ANDROID_KEYSTORE_PASSWORD", "PITON_ANDROID_KEY_ALIAS", "PITON_ANDROID_KEY_PASSWORD").any { System.getenv(it).isNullOrBlank() })) {
+    throw GradleException("Piton release signing requires PITON_ANDROID_KEYSTORE and its password/alias variables")
 }

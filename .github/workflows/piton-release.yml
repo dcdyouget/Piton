@@ -1,0 +1,316 @@
+name: Piton release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Optional exact Cargo workspace version (empty = current version)'
+        type: string
+        required: false
+        default: ''
+      publish:
+        description: 'Publish all three platforms to OSS after verification'
+        type: boolean
+        required: true
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: piton-release
+  cancel-in-progress: false
+
+env:
+  RUSTUP_TOOLCHAIN: 1.96.0
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      version: ${{ steps.source.outputs.version }}
+      commit: ${{ steps.source.outputs.commit }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Validate main, version and exact source commit
+        id: source
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+          SOURCE_COMMIT: ${{ github.sha }}
+          SOURCE_REF: ${{ github.ref }}
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync, appendFileSync } from 'node:fs';
+          import { execFileSync } from 'node:child_process';
+          if (process.env.SOURCE_REF !== 'refs/heads/main') throw new Error('Piton releases must run from main');
+          const source = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+          if (!/^[a-f0-9]{40}$/.test(source) || source !== process.env.SOURCE_COMMIT) throw new Error('Source SHA mismatch');
+          const manifest = readFileSync('Cargo.toml', 'utf8');
+          const section = manifest.match(/^\[workspace\.package\]\s*\n([\s\S]*?)(?=^\[|(?![\s\S]))/m)?.[1];
+          const version = section?.match(/^version\s*=\s*"([^"]+)"\s*$/m)?.[1];
+          if (!version || !/^\d+\.\d+\.\d+$/.test(version)) throw new Error('Workspace release version must be x.y.z');
+          const requested = process.env.REQUESTED_VERSION.trim();
+          if (requested && requested !== version) throw new Error('Requested version must exactly match Cargo workspace version');
+          appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\ncommit=${source}\n`);
+          appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Piton ${version}\n\nSource: \`${source}\`\n\nManual release from main; no version edits or GitHub Release creation.\n`);
+          JS
+      - name: Test OSS publication and HTTP verification
+        run: node --test scripts/release/*.test.mjs
+
+  oss_preflight:
+    needs: prepare
+    if: inputs.publish
+    runs-on: [self-hosted, Linux, X64, piton-oss-publisher]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Verify OSS configuration and isolated write/read/delete access
+        env:
+          OSS_BUCKET: ${{ vars.OSS_BUCKET }}
+          OSS_ENDPOINT: ${{ vars.OSS_ENDPOINT }}
+          OSS_PUBLIC_BASE: ${{ vars.OSS_PUBLIC_BASE }}
+          OSS_PREFIX: ${{ vars.OSS_PREFIX || 'piton' }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+        run: |
+          node --input-type=module -e 'for (const key of ["OSS_BUCKET", "OSS_ENDPOINT", "OSS_PUBLIC_BASE", "OSS_ACCESS_KEY_ID", "OSS_ACCESS_KEY_SECRET"]) if (!process.env[key]) throw new Error(`${key} is required`);'
+          node scripts/release/publish-oss.mjs preflight
+
+  macos:
+    needs: [prepare, oss_preflight]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.oss_preflight.result == 'success' || needs.oss_preflight.result == 'skipped') }}
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      PITON_VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
+      PITON_ENGINE_TARGET_DIR: ${{ github.workspace }}/target/piton/engine
+      PITON_APP_TARGET_DIR: ${{ github.workspace }}/target/piton/app
+      PITON_PACKAGE_KIND: release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Verify ARM64 and install Rust/CMake
+        run: |
+          test "$(uname -m)" = arm64
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
+          if ! command -v cmake >/dev/null; then brew install cmake; fi
+          cmake --version
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29
+        with:
+          version: 0.16.0
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+        with:
+          key: piton-release-macos-arm64
+          workspaces: |
+            . -> target/piton/engine
+            apps/zgx -> ../../target/piton/app
+      - name: Build and package macOS release
+        run: bash scripts/package-piton-macos.sh
+      - name: Verify release engine authentication in isolation
+        run: python3 scripts/test-piton-release-auth.py "$PITON_ENGINE_TARGET_DIR/release/piton-engine"
+      - name: Prepare verified macOS artifact metadata
+        run: |
+          root="$GITHUB_WORKSPACE/target/piton/release-artifacts"
+          installer="piton-$PITON_VERSION-macos-arm64.dmg"
+          archive="piton-$PITON_VERSION-macos-arm64-app.tar.gz"
+          mkdir -p "$root/macos-arm64"
+          cp "target/piton/package/$installer" "target/piton/package/$archive" "$root/macos-arm64/"
+          node scripts/release/publish-oss.mjs metadata --root "$root" --platform macos-arm64 --version "$PITON_VERSION" --commit "$RELEASE_COMMIT" --file "installer=$installer" --file "archive=$archive"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: macos-arm64
+          path: target/piton/release-artifacts/macos-arm64/
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+
+  windows:
+    needs: [prepare, oss_preflight]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.oss_preflight.result == 'success' || needs.oss_preflight.result == 'skipped') }}
+    runs-on: windows-2022
+    timeout-minutes: 180
+    env:
+      PITON_VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Prepare x64 release toolchain
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RUNNER_ARCH -ne 'X64') { throw 'Windows x64 runner required' }
+          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { throw 'Rust toolchain installation failed' }
+          foreach ($tool in @('cmake', 'clang')) {
+            if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "$tool is required on the Windows release runner" }
+          }
+          $env:LIBCLANG_PATH = 'C:/Program Files/LLVM/bin'
+          if (-not (Test-Path "$env:LIBCLANG_PATH/libclang.dll")) { throw 'LLVM libclang.dll is missing' }
+          "LIBCLANG_PATH=$env:LIBCLANG_PATH" >> $env:GITHUB_ENV
+          if (-not (Test-Path "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe")) {
+            choco install innosetup --version=6.4.3 --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+        with:
+          key: piton-release-windows-x64
+          workspaces: |
+            . -> target/piton/windows-engine
+            apps/zgx -> ../../target/piton/windows-app
+      - name: Test Windows credential ACLs with the release target
+        run: |
+          cargo test --locked --release -p piton-link --lib --target x86_64-pc-windows-msvc --target-dir target/piton/windows-engine
+          if ($LASTEXITCODE -ne 0) { throw 'Windows link and credential ACL tests failed' }
+      - name: Build and package Windows release
+        run: ./scripts/package-piton-windows.ps1 -Version $env:PITON_VERSION
+      - name: Prepare verified Windows artifact metadata
+        run: |
+          $root = Join-Path $env:GITHUB_WORKSPACE 'target/piton/release-artifacts'
+          $destination = Join-Path $root 'windows-x64'
+          $installer = "piton-$env:PITON_VERSION-windows-x64-setup.exe"
+          $archive = "piton-$env:PITON_VERSION-windows-x64.zip"
+          New-Item -ItemType Directory -Path $destination -Force | Out-Null
+          Copy-Item -LiteralPath "target/piton/windows-package/$installer", "target/piton/windows-package/$archive" -Destination $destination
+          node scripts/release/publish-oss.mjs metadata --root $root --platform windows-x64 --version $env:PITON_VERSION --commit $env:RELEASE_COMMIT --file "installer=$installer" --file "archive=$archive"
+          if ($LASTEXITCODE -ne 0) { throw 'Windows artifact metadata failed' }
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-x64
+          path: target/piton/release-artifacts/windows-x64/
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+
+  android:
+    needs: [prepare, oss_preflight]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.oss_preflight.result == 'success' || needs.oss_preflight.result == 'skipped') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      PITON_VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
+      NDK_VERSION: 29.0.14206865
+      PITON_ANDROID_ABIS: arm64-v8a
+      PITON_ANDROID_PROFILE: mobile-dist
+      PITON_ANDROID_VERSION_CODE: ${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd
+      - name: Install Android and native build tools
+        run: |
+          sdkmanager --install 'platforms;android-37.0' 'build-tools;37.0.0' "ndk;$NDK_VERSION"
+          printf 'ANDROID_NDK_HOME=%s/ndk/%s\n' "$ANDROID_HOME" "$NDK_VERSION" >> "$GITHUB_ENV"
+          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-linux-android
+          sudo apt-get update -q
+          sudo apt-get install -y -q cmake ninja-build librsvg2-bin
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+        with:
+          key: piton-release-android-arm64
+          workspaces: '. -> target'
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Build signed Android release
+        env:
+          PITON_ANDROID_KEYSTORE_BASE64: ${{ secrets.PITON_ANDROID_KEYSTORE_BASE64 }}
+          PITON_ANDROID_KEYSTORE_PASSWORD: ${{ secrets.PITON_ANDROID_KEYSTORE_PASSWORD }}
+          PITON_ANDROID_KEY_ALIAS: ${{ secrets.PITON_ANDROID_KEY_ALIAS }}
+          PITON_ANDROID_KEY_PASSWORD: ${{ secrets.PITON_ANDROID_KEY_PASSWORD }}
+        run: |
+          for name in PITON_ANDROID_KEYSTORE_BASE64 PITON_ANDROID_KEYSTORE_PASSWORD PITON_ANDROID_KEY_ALIAS PITON_ANDROID_KEY_PASSWORD; do
+            test -n "${!name}" || { echo "Required Android signing secret is missing: $name" >&2; exit 1; }
+          done
+          export PITON_ANDROID_KEYSTORE="$RUNNER_TEMP/piton-release-$GITHUB_RUN_ID.jks"
+          trap 'rm -f "$PITON_ANDROID_KEYSTORE"' EXIT
+          umask 077
+          printf '%s' "$PITON_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$PITON_ANDROID_KEYSTORE"
+          bash scripts/android/package-release.sh "$GITHUB_WORKSPACE/target/piton/release-artifacts/android-arm64"
+      - name: Prepare verified Android artifact metadata
+        run: |
+          root="$GITHUB_WORKSPACE/target/piton/release-artifacts"
+          apk="piton-$PITON_VERSION-android-arm64.apk"
+          node scripts/release/publish-oss.mjs metadata --root "$root" --platform android-arm64 --version "$PITON_VERSION" --commit "$RELEASE_COMMIT" --file "installer=$apk"
+      - name: Remove Android signing material
+        if: always()
+        run: rm -f "$RUNNER_TEMP/piton-release-$GITHUB_RUN_ID.jks"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: android-arm64
+          path: |
+            target/piton/release-artifacts/android-arm64/*.apk
+            target/piton/release-artifacts/android-arm64/manifest.json
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    needs: [prepare, oss_preflight, macos, windows, android]
+    if: ${{ !cancelled() && inputs.publish && needs.prepare.result == 'success' && needs.oss_preflight.result == 'success' && needs.macos.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success' }}
+    runs-on: [self-hosted, Linux, X64, piton-oss-publisher]
+    timeout-minutes: 60
+    env:
+      RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
+      RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: '*-arm64'
+          path: target/piton/release-artifacts
+          merge-multiple: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: windows-x64
+          path: target/piton/release-artifacts/windows-x64
+      - name: Verify all platforms, upload immutable release and update download catalog
+        env:
+          OSS_BUCKET: ${{ vars.OSS_BUCKET }}
+          OSS_ENDPOINT: ${{ vars.OSS_ENDPOINT }}
+          OSS_PUBLIC_BASE: ${{ vars.OSS_PUBLIC_BASE }}
+          OSS_PREFIX: ${{ vars.OSS_PREFIX || 'piton' }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+        run: node scripts/release/publish-oss.mjs publish --root target/piton/release-artifacts

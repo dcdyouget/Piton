@@ -78,7 +78,11 @@ impl Config {
                 .ok()
                 .filter(|v: &String| !v.trim().is_empty())
         };
-        let home = std::env::var_os("HOME")
+        let home = if cfg!(windows) {
+            std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME"))
+        } else {
+            std::env::var_os("HOME")
+        }
             .map(PathBuf::from)
             .unwrap_or_default();
         let exe = std::env::current_exe().ok();
@@ -120,12 +124,12 @@ impl Config {
         };
         let data_dir = zeron_cli::paths::try_resolve_data_dir(|key| match key {
             "HOME" => Some(home.as_os_str().to_owned()),
-            "PITON_DATA_DIR" => Some(
-                var("PITON_DATA_DIR")
-                    .map(PathBuf::from)
-                    .unwrap_or_else(|| home.join(".piton"))
-                    .into_os_string(),
-            ),
+            "USERPROFILE" if cfg!(windows) => Some(home.as_os_str().to_owned()),
+            "PITON_DATA_DIR" => var("PITON_DATA_DIR").map(Into::into).or_else(|| {
+                // Let the shared Windows resolver select LOCALAPPDATA/Piton,
+                // matching the CLI and preventing an empty HOME from using the CWD.
+                (!cfg!(windows)).then(|| home.join(".piton").into_os_string())
+            }),
             key => var(key).map(Into::into),
         })
         .map_err(|error| error.to_string())?;
@@ -477,9 +481,9 @@ mod tests {
         assert!(!staging.follows_bundle());
     }
 
-    #[cfg(feature = "beta")]
+    #[cfg(all(feature = "beta", target_os = "macos"))]
     #[test]
-    fn a_beta_build_manages_zeron_app_s_engine() {
+    fn a_beta_build_manages_piton_app_s_engine() {
         let dir = std::env::temp_dir().join(format!("zgx-beta-engine-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let macos = dir.join("Piton.app/Contents/MacOS");
@@ -526,6 +530,29 @@ mod tests {
         );
         assert!(config_of(&[], home, Some(&exe), "https://staging.piton.sh").is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(all(feature = "beta", windows))]
+    #[test]
+    fn windows_package_and_cli_use_the_same_private_data_root() {
+        let root = tempfile::tempdir().unwrap();
+        let exe = root.path().join("piton.exe");
+        let engine = root.path().join("piton-engine.exe");
+        std::fs::write(&engine, "").unwrap();
+        let home = root.path().join("home");
+        let local = root.path().join("local-app-data");
+        let local_text = local.to_str().unwrap();
+        let prod = crate::auth::production();
+        let packaged = config_of(&[("LOCALAPPDATA", local_text)], &home, Some(&exe), &prod.edge).unwrap();
+        let cli = zeron_cli::paths::resolve_data_dir(|key| match key {
+            "LOCALAPPDATA" => Some(local.as_os_str().to_owned()),
+            "USERPROFILE" => Some(home.as_os_str().to_owned()),
+            _ => None,
+        });
+        assert_eq!(packaged.data_dir, cli);
+        assert_eq!(packaged.data_dir, local.join("Piton"));
+        assert_eq!(packaged.port, 28654);
+        assert_eq!(packaged.startable(), Some(engine.as_path()));
     }
 
     #[cfg(unix)]

@@ -730,7 +730,7 @@ impl Client {
                     } else {
                         format!("{user_id}@{org_id}")
                     }),
-                    Credentials::Demo(_) => None,
+                    Credentials::Link { .. } | Credentials::Demo(_) => None,
                 };
                 crate::crash::maybe_spawn_startup_upload(
                     inner.config.data_dir.clone(),

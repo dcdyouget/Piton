@@ -18,6 +18,7 @@ required-features = ["bindgen"]
 bindgen = ["uniffi/cli"]
 
 [dependencies]
+piton-link = { path = "../link" }
 zeron-voice-session.workspace = true
 zeron-orb.workspace = true
 zeron-veil.workspace = true

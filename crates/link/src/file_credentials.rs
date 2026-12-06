@@ -9,6 +9,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Error, Result, Secrets, check_key, digest};
 
+#[cfg(windows)]
+#[path = "windows_permissions.rs"]
+mod windows_permissions;
+
 const DIRECTORY: &str = "link-credentials";
 
 // Deliberately no Debug implementation: diagnostics must never include the key.
@@ -46,6 +50,15 @@ impl<'a> Files<'a> {
         if !metadata.is_dir() || metadata.file_type().is_symlink() {
             return Err(Error::CredentialStorage);
         }
+        #[cfg(windows)]
+        {
+            windows_permissions::reject_reparse_point(&metadata)?;
+            if create {
+                windows_permissions::make_private(&path)?;
+            } else {
+                windows_permissions::require_private(&path)?;
+            }
+        }
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -68,6 +81,8 @@ impl<'a> Files<'a> {
         if !metadata.is_file() || metadata.file_type().is_symlink() {
             return Err(Error::CredentialStorage);
         }
+        #[cfg(windows)]
+        windows_permissions::reject_reparse_point(&metadata)?;
         Ok(metadata)
     }
 }
@@ -84,6 +99,8 @@ impl Secrets for Files<'_> {
     fn read(&self, account: &str) -> Result<String> {
         let path = Self::path(&self.directory(false)?, account);
         let metadata = Self::inspect(&path)?;
+        #[cfg(windows)]
+        windows_permissions::require_private(&path)?;
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
@@ -121,6 +138,8 @@ impl Secrets for Files<'_> {
             let mut file = options
                 .open(&temporary)
                 .map_err(|_| Error::CredentialStorage)?;
+            #[cfg(windows)]
+            windows_permissions::make_private(&temporary)?;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;
@@ -132,6 +151,7 @@ impl Secrets for Files<'_> {
             file.write_all(b"\n")
                 .map_err(|_| Error::CredentialStorage)?;
             file.sync_all().map_err(|_| Error::CredentialStorage)?;
+            drop(file);
             fs::rename(&temporary, &path).map_err(|_| Error::CredentialStorage)
         })();
         let _ = fs::remove_file(temporary);

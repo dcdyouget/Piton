@@ -266,7 +266,7 @@ fn base64url_decode(input: &str) -> Option<Vec<u8>> {
 
 enum Mode {
     Demo,
-    Dev {
+    StaticBearer {
         bearer: String,
     },
     WorkOs {
@@ -292,7 +292,8 @@ impl TokenProvider {
         use crate::config::Credentials;
         let mode = match credentials {
             Credentials::Demo(_) => Mode::Demo,
-            Credentials::Dev { user_id, org_id } => Mode::Dev {
+            Credentials::Link { key, .. } => Mode::StaticBearer { bearer: key.clone() },
+            Credentials::Dev { user_id, org_id } => Mode::StaticBearer {
                 bearer: if org_id.is_empty() {
                     user_id.clone()
                 } else {
@@ -325,7 +326,7 @@ impl TokenProvider {
             Mode::Demo => Err(ClientError::Auth(
                 "demo mode has no edge credentials".into(),
             )),
-            Mode::Dev { bearer } => Ok(bearer.clone()),
+            Mode::StaticBearer { bearer } => Ok(bearer.clone()),
             Mode::WorkOs {
                 edge_url,
                 org_id,
@@ -465,6 +466,23 @@ mod tests {
         fn on_event(&self, event: ClientEvent) {
             lock(&self.0).push(event);
         }
+    }
+
+    #[tokio::test]
+    async fn piton_link_bearer_does_not_derive_identity_or_refresh_workos() {
+        let collect = Arc::new(Collect(Mutex::new(Vec::new())));
+        let events = EventPump::new(collect);
+        let credentials = crate::config::Credentials::Link {
+            user_id: "stable-user".into(), org_id: "stable-space".into(),
+            key: "opaque-link-key".into(),
+        };
+        let provider = TokenProvider::new(&credentials, "https://must-not-be-contacted.invalid", events);
+        assert_eq!(credentials.user_id(), "stable-user");
+        assert_eq!(credentials.org_id(), "stable-space");
+        assert_eq!(provider.bearer().await.unwrap(), "opaque-link-key");
+        provider.update_tokens(AuthTokens { access_token: "other".into(), refresh_token: "other".into() });
+        assert_eq!(provider.bearer().await.unwrap(), "opaque-link-key");
+        assert!(!format!("{credentials:?}").contains("opaque-link-key"));
     }
 
     fn expired_jwt() -> String {

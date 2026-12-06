@@ -1,4 +1,6 @@
 mod cloud;
+mod link;
+pub use link::*;
 pub(crate) mod companions;
 mod providers;
 pub use providers::UsageWindowInfo;
@@ -70,6 +72,27 @@ impl CoreClient {
             credentials.into(),
             Arc::new(ListenerBridge(listener)),
         )?;
+        Ok(Arc::new(Self { client }))
+    }
+
+    #[uniffi::constructor]
+    pub fn new_linked(
+        config: CoreConfig,
+        identity: PitonLinkIdentity,
+        key: String,
+        listener: Arc<dyn ClientListener>,
+    ) -> CoreResult<Arc<Self>> {
+        let verified = identity.config()?;
+        if config.edge_url != verified.endpoint || key.is_empty() || key.len() > 4096
+            || !key.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(CoreError::InvalidArgument { message: "Invalid link configuration".into() });
+        }
+        let credentials = zc::Credentials::Link {
+            user_id: verified.identity.user_id,
+            org_id: verified.identity.org_id,
+            key,
+        };
+        let client = zc::Client::new(config.into(), credentials, Arc::new(ListenerBridge(listener)))?;
         Ok(Arc::new(Self { client }))
     }
 

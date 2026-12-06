@@ -6,7 +6,7 @@
 
 请在当前 Piton 仓库继续首期实现。先阅读 `docs/piton/PLAN.md`、`ARCHITECTURE.md`、`apps/zgx/README.md`，以及存在时的 `.local/HANDOFF.md` 和 `.local/SERVER_PREFLIGHT.md`，再核对当前源码、Git 状态和依赖。
 
-这是基于 Zeron 的个人衍生项目。首期实现已开始，核心切片与多项回归已完成；继续前先读 `docs/piton/IMPLEMENTATION.md`、`BUILD.md`、`E2E.md`、`STARTUP.md` 和 Git 状态，严格区分已完成、待验收与外部阻塞，避免重做或覆盖现有实现。用户决定直接使用原有空的 `dcdyouget/Piton` 仓库，保留 Zeron 的完整基线历史；`origin` 指向自己的仓库，`upstream` 指向原项目。主体功能和定位不变，首期只做 macOS 客户端与 Linux 云端中转；Windows/Android 等专项工作留到后续。
+这是基于 Zeron 的个人衍生项目。首期实现已开始，核心切片与多项回归已完成；继续前先读 `docs/piton/IMPLEMENTATION.md`、`BUILD.md`、`E2E.md`、`STARTUP.md`、`RELEASE.md` 和 Git 状态，严格区分已完成、待验收与外部阻塞，避免重做或覆盖现有实现。用户决定直接使用原有空的 `dcdyouget/Piton` 仓库，保留 Zeron 的完整基线历史；`origin` 指向自己的仓库，`upstream` 指向原项目。用户随后明确将发布范围扩展为 macOS arm64、Windows x64 和 Android arm64，加上已部署的 Linux 云端中转；iOS/Linux 桌面仍不在本轮范围。
 
 产品要求：
 
@@ -22,7 +22,7 @@
 工作边界：
 
 - 只修改当前 Piton checkout。旧 `/Users/gongshaojie/Project/zeron` 有未提交的代理/Antigravity 改动，已另存备份，不要复制、合并或提交进来；如确实需要移植，先独立评估并说明。
-- 当前 GitHub Actions 已暂停；先审查原版发布/部署工作流，完成 Piton 的 macOS 流程后再启用。
+- 发布改为 GitHub Actions 构建三个平台，再由局域网 219 的独立 Piton runner 上传 OSS；只使用 Piton 工作流，原版工作流归档且不得重新启用。实际启用与运行状态先看 RELEASE.md 和本机交接。
 - 服务器已完成首次 Piton 部署，入口 `https://dcdyouget.top:40014`，详情先读 DEPLOYMENT.md 与本机报告；不要重复初始化已有身份。现有网站、Caddy 和容器必须继续运行，升级前保留备份与回滚路径。需要认证时使用安全交互，不把服务器密码写入文档、代码、命令历史或 prompt。
 - 修改运行中的 profile/engine 时处理好现有任务；不操作原 Zeron 的进程或数据。不要为了方便在运行时热换已打开存储的身份。
 - 验证要覆盖本地启动、错误密钥、链接/断开/重连、稳定身份与隔离、Provider 回调、核心远程操作、云端恢复和 macOS 包。专门验证与 Zeron 并存，记录实际创建路径与运行端点，确认启动/更新/清理流程不触碰 Zeron 的自有数据和 engine；重置/卸载测试用隔离环境。实际执行什么就报告什么；单机模拟不冒充两台设备联测。
