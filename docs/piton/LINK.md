@@ -2,7 +2,7 @@
 
 ## 调用链和边界
 
-桌面设置 → `piton_link::verify(endpoint, key)` → HTTPS `GET /link/identity`，Authorization Bearer → 服务端稳定身份 → `LinkConfig::save(data_dir, key)` → 等待运行任务/终端安全退出后重启 engine。断开调用 `piton_link::disconnect(data_dir)`，同样只能在 engine 安全停止后切换 profile。链接动作不调用 LocalImporter。
+桌面设置 → `piton_link::verify(endpoint, key)` → HTTPS `GET /link/identity`，Authorization Bearer → 服务端稳定身份 → 拒绝忙碌切换，安全停止 engine 并取得独占锁 → `LinkConfig::save(data_dir, key)` → 重启 engine。断开调用 `piton_link::disconnect(data_dir)`，同样只能在 engine 安全停止后切换 profile。链接动作不调用 LocalImporter。
 
 Engine 启动 → `Engine::build_auth` 读取 link.json → `initial_workspace_scope` 固定 Local/Synced → `resolve_profile` → `EngineProfile::linked` → 原有 DocsStore、Registry、DeviceRoom、ChatRoom、RPC 传输。Provider OAuth 与本机终端回调保留。
 

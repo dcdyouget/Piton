@@ -33,7 +33,15 @@ node scripts/test-piton-e2e.mjs
 
 ## 当前文件凭据版本
 
-本轮已改为真实本地文件凭据，最新实际运行结果完成后记录于此；下方旧版 Keychain 证据不代替当前版本验证。
+**2026-12-06 10:40（Asia/Shanghai）：文件凭据版完整回归通过，退出码 0，13 组断言通过。** 证据为 `.local/piton-e2e-DM8C5g/result.json`，运行 checkout 为 `a3155c318137bd840342d6b0946e6262ab052295`；产品源码为 `6596fd4df`，之后的提交仅调整测试等待时序。
+
+- 真实 probe 将密钥写入 0700 目录内的 0600 JSON；独立真实 engine 进程读取并完成链接。普通 `link.json` 无密钥，不同数据根使用不同凭据文件名，换钥不改凭据文件名或 profile，断开后凭据目录为空。
+- 原有本地完整历史、远程文件/PTY/任务同步、忙碌停止拒绝、云端重启、撤销/轮换、断开恢复本地及重新链接恢复同步历史均通过；Agent 生成仍使用 mock harness。
+- 复核 `success=true`、13 项检查、`cleanedInstances=["A","B"]`、无 cleanupError；全部本轮 engine PID 已退出，两实例的 `link.json` 和凭据文件均已清理，递归日志密钥检查通过。workerd 端口为 54304，运行资源均在上述隔离目录内。
+- 实际 debug engine build ID 为 `0bef8d5920f6.1796524715`。其中 Git 前缀沿用此前缓存的 build script 输出；这次 debug 构建已包含本地文件代码，并由实际文件/权限/跨进程测试验证。正式构建重新触发 build script 记录固定产品提交；具体包与 build ID 见 BUILD.md。完整 13 组测试未冒充正式 release/TLS 验收。
+- 首轮 `.local/piton-e2e-Xu6kOQ/` 在 9 项通过后因仍有在途 RPC，`StopEngine` 正确返回 `link_busy`。两实例已清理。测试脚本在关闭阶段加入最多 15 秒的 busy 重试，再次运行全部通过；产品安全停止门禁未改变。
+
+`node --check scripts/test-piton-e2e.mjs` 通过。当前脚本已移除 Swift helper、Keychain fixture 和对应测试环境变量。
 
 ## 历史：已替换的 Keychain 版本
 

@@ -36,6 +36,12 @@
 - 固定源码 `9168110b1b024502cce172fec5287eb1bfb2990a` 的最终 release engine/app 均已构建，正式 `.app`、DMG 和 tar.gz 已生成。正式 engine 实测拒绝开发 bearer；严格代码签名、DMG checksum 和 arm64 架构校验通过。产物路径和 SHA-256 见 BUILD.md；目前为本地 ad-hoc 签名，未公证。
 - 最终正式 `.app` 也已隔离启动：数据根 `<checkout>/.local/release-smoke/data`、IPC `127.0.0.1:51900`，内置 engine 返回 `workspaceScope: local`，应用日志确认连接且无错误。原 Zeron 的 `27654` 监听保持运行。随后仅停止此次 app，通过自己的认证 IPC 发出 `StopEngine {onlyIfIdle:true}`，engine 日志记录停止请求，两个测试进程和监听端口均已退出。CUA 对正式包仍返回 `cgWindowNotFound`。
 
+## 用户决定后的文件凭据版本
+
+用户明确取消链接 Keychain，已按原版桌面 `session.json` 的本地私有 JSON 方式改造，产品源码提交为 `6596fd4df`。密钥单独保存在数据根的 `link-credentials/<hash>.json`（目录 0700、文件 0600），`link.json` 仍只保存非敏感身份。删去链接 Keychain 实现、直接依赖、测试选择器和 Swift helper；不访问或迁移旧 Keychain 条目。密钥、空间与历史的身份关系保持不变。
+
+本轮 `piton-link` 单测 12/12、engine link 集成 4/4、根和桌面 check 全部通过。新文件凭据版本的同机双 engine/workerd **13 组 E2E 全部通过**，证据 `.local/piton-e2e-DM8C5g/result.json`；覆盖文件权限、根目录隔离、跨进程恢复、换钥、断开清理与原有远程能力。首次关闭时遇到正在排空的 RPC，测试 runner 增加有界重试后通过，未修改产品 busy 保护（runner 提交 `a3155c318`）。本轮最终安装包及校验结果见 BUILD.md，替代上文旧 Keychain 版本产物。
+
 ## 验收限制与外部条件
 
 - CUA 能发现 Piton 应用，但读取该窗口返回 `cgWindowNotFound`，因此尚未验证真实窗口视觉、设置点击或桌面密钥输入。启动/IPC 正常不等于完成 UI 验收。

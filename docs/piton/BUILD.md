@@ -99,9 +99,9 @@ PITON_PACKAGE_KIND=development PITON_SKIP_BUILD=1 PITON_DMG=0 \
 - Keychain 最终串行 worker 改动后，再次构建 debug engine 通过（14.13 秒）、probe 已重编；`cargo test --locked -p piton-link --lib` 最终 11 通过 / 1 ignored（不触发默认 login Keychain 的人工交互测试）。真实独立 Keychain E2E 由运行验收文档另记。
 - 已读取开发 bundle 的实际 plist / helper 签名：`com.dcdyouget.piton`、主程序 `piton`、scheme `piton`、`PitonBuildKind=development`，helper `com.dcdyouget.piton.engine`，arm64 ad-hoc；无 TeamIdentifier。
 
-## 最终产物与固定源码验证（2026-12-06）
+## 历史 Keychain 版本产物与固定源码验证（2026-12-06）
 
-最终源码提交：`9168110b1b024502cce172fec5287eb1bfb2990a`。本节是构建完成后的验证记录；追加本节不改变以上二进制对应的源码提交。
+历史 Keychain 版本源码提交：`9168110b1b024502cce172fec5287eb1bfb2990a`。本节仅保留该版本的构建记录；下文私有 JSON 文件版本将替代该包，不应把本节校验值用于新的产物。
 
 - `scripts/build-piton-macos.sh` 最终增量 release 构建通过：engine 2 分 14 秒，桌面 app 1 分 41 秒。输出 `target/release/piton-engine` 和 `target/piton/app/release/piton-zgx`。
 - 实际执行 `python3 scripts/test-piton-release-auth.py "$PWD/target/release/piton-engine"`：通过。正式 engine 拒绝开发 bearer，固定诊断不回显凭据，不创建 profile/组织目录。
@@ -119,4 +119,34 @@ PITON_PACKAGE_KIND=development PITON_SKIP_BUILD=1 PITON_DMG=0 \
 | `piton-0.3.24-macos-arm64.dmg` | 99,302,727 | `6916f3e1a0ef39892956455a7fbe96871138465bd8a4d707b19c0675e7d24c02` |
 | `piton-0.3.24-macos-arm64-app.tar.gz` | 87,424,415 | `e25a9269925a42c157659829d2b3011955972578e4a239696438263a840f2cf4` |
 
-机器可读校验文件：`target/piton/package/piton-0.3.24-macos-arm64-SHA256SUMS.txt`。可在该目录运行 `shasum -a 256 -c piton-0.3.24-macos-arm64-SHA256SUMS.txt` 复核。
+该轮产物与校验文件已被下文新包覆盖；以上历史哈希不用于当前文件。
+
+
+## 私有 JSON 凭据版本验证（2026-12-06）
+
+本轮取消 Piton Link 的 macOS Keychain 存储，改用数据根目录内的私有 JSON 凭据文件；本轮 release 包已替代上文历史 Keychain 包。产品源码固定提交：`6596fd4df3c17c9ecf6ae0b47896a42b4f1b214c`，实际 release engine 构建输出确认 `PITON_GIT_COMMIT=6596fd4df3c1`。后续 `a3155c318` 只调整 E2E runner，不改变产品源码；构建后追加的验收文档也不改变产物对应源码。
+
+- 根与独立桌面 `Cargo.lock` 均只删除 `piton-link` 的原生 Keychain 依赖引用及不再使用的 `security-framework` / `security-framework-sys` 包，未升级依赖。
+- `cargo test --locked -p piton-link --lib`：12 通过、0 ignored；包括私有文件重载、轮换、断开、根目录与 Link 隔离、符号链接拒绝及失败回滚。
+- `cargo test --locked -p zeron-engine --test piton_link`：4 通过。
+- `cargo check --locked -p zeron --tests`：通过（36.73 秒）。
+- 独立桌面 `cargo check --locked --features beta --bin piton-zgx --target-dir ../../target/piton/app`：通过。仍有 120 条 warnings 与 `block 0.1.6` future-incompat 提示。
+- 本轮命令均通过 Bash source `scripts/piton-build-env.sh` 使用 checkout 本地 Zig/CMake 与缓存；日志为 `.local/piton-file-store-*.log`。
+- debug `cargo build --locked -p zeron --bin piton-engine` 与 `cargo build --locked -p piton-link --example probe`：通过（57.71 秒 / 1.09 秒）。
+- `scripts/build-piton-macos.sh`：release engine 2 分 49 秒、桌面 app 1 分 50 秒，均通过。
+- `python3 scripts/test-piton-release-auth.py "$PWD/target/release/piton-engine"`：通过；拒绝开发 bearer，不回显凭据，也不创建 profile。
+- `PITON_SKIP_BUILD=1 scripts/package-piton-macos.sh`：通过默认 release 静态门禁和版本检查，生成并替换正式本地产物；未使用 development 例外。
+- `.app` 与 helper 的 `codesign --verify --strict --verbose=2` 均通过，`hdiutil verify` 为 `VALID`，SHA-256 清单复核两项均 `OK`；app/helper 均为 `arm64`。
+- 实际 plist：bundle `com.dcdyouget.piton`、helper `com.dcdyouget.piton.engine`、主程序 `piton`、scheme `piton`、`PitonBuildKind=release`、版本 `0.3.24`、最低 macOS `13.0`。本地 ad-hoc 签名，无 TeamIdentifier。
+- 包内 app/helper 二进制均核对包含 `link-credentials`，不含旧 `app.piton.link`、`PITON_LINK_TEST_KEYCHAIN`、`PITON_LINK_ENGINE_EXECUTABLE` 标记及旧解锁 Keychain 错误文案。
+- 私有 JSON 文件版同机双 engine E2E：13/13 通过，运行目录 `.local/piton-e2e-DM8C5g/`；清理及运行细节见 `E2E.md`。本轮未启动 GUI、未安装到系统位置、未公证、未发布或上传。
+
+当前产物均位于 `target/piton/package/`，下列校验值替代历史 Keychain 包：
+
+| 产物 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| `Piton.app` | 目录 | app 与 helper 均已验严格代码签名 |
+| `piton-0.3.24-macos-arm64.dmg` | 99,600,799 | `a97ae2292eed3197fefc6f8dbc71abb757869d6ada1cb90e9c4635d35e71bfab` |
+| `piton-0.3.24-macos-arm64-app.tar.gz` | 87,370,262 | `829e239290f0d383f826c425233b2a3cbf268f8852beb636422d30f45f7246c2` |
+
+机器可读校验文件仍为 `target/piton/package/piton-0.3.24-macos-arm64-SHA256SUMS.txt`。可在该目录运行 `shasum -a 256 -c piton-0.3.24-macos-arm64-SHA256SUMS.txt` 复核本轮新包。完整打包与复核日志分别为 `.local/piton-file-store-package.log`、`.local/piton-file-store-package-verify.log`。
