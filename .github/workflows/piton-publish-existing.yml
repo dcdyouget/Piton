@@ -73,33 +73,15 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
-      - name: Download original macOS artifact
+      - name: Download the three original verified artifacts in parallel
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           run-id: ${{ needs.validate.outputs.source_run_id }}
-          artifact-ids: ${{ needs.validate.outputs.macos_id }}
-          path: target/piton/release-artifacts/macos-arm64
-          merge-multiple: true
-      - name: Download original Windows artifact
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          github-token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          run-id: ${{ needs.validate.outputs.source_run_id }}
-          artifact-ids: ${{ needs.validate.outputs.windows_id }}
-          path: target/piton/release-artifacts/windows-x64
-          merge-multiple: true
-      - name: Download original Android artifact
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          github-token: ${{ github.token }}
-          repository: ${{ github.repository }}
-          run-id: ${{ needs.validate.outputs.source_run_id }}
-          artifact-ids: ${{ needs.validate.outputs.android_id }}
-          path: target/piton/release-artifacts/android-arm64
-          merge-multiple: true
+          artifact-ids: ${{ needs.validate.outputs.macos_id }},${{ needs.validate.outputs.windows_id }},${{ needs.validate.outputs.android_id }}
+          path: target/piton/release-artifacts
+          merge-multiple: false
       - name: Test current publisher
         run: node --test scripts/release/*.test.mjs
       - name: Verify OSS and publish the original bytes with Android artifact metadata

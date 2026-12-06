@@ -1,6 +1,6 @@
 # Piton 三平台构建与打包
 
-当前范围为 macOS arm64、Windows x64 和 Android arm64。[GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 的三平台构建、打包、验证和 artifact 已全部成功，源提交 `faf12ba39c37e44e267c7722e7a7a82ae3c402bd`。原 publish 因 OSS 默认域名禁止 APK 下载而失败。用户已改定：4 个 macOS/Windows 文件通过 OSS 交付，Android 从本仓 Actions artifact ZIP 自用下载，登录 GitHub 后解压签名 APK；统一 OSS catalog 保存实际 URL 与 `expiresAt`。恢复发布尚待触发，不宣称清单已生成。具体记录以 RELEASE.md 为准。
+当前范围为 macOS arm64、Windows x64 和 Android arm64。[GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 的三平台构建、打包、验证和 artifact 已全部成功，源提交 `faf12ba39c37e44e267c7722e7a7a82ae3c402bd`。原 publish 因 OSS 默认域名禁止 APK 下载而失败。用户已改定：4 个 macOS/Windows 文件通过 OSS 交付，Android 从本仓 Actions artifact ZIP 自用下载，登录 GitHub 后解压签名 APK；统一 OSS catalog 保存实际 URL 与 `expiresAt`。[恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038) 已全部成功，[统一下载目录](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/channels/stable.json)与版本清单已在 2026-12-06 09:30 UTC 公开复查为一致的 200 响应。发布流程源码为 `5f32fb3181de994263d09c7aa3a40c14e80d5d4f`，应用产物仍来自原 `faf12ba39`；精确 5 文件下载、大小和哈希见 RELEASE.md。
 
 本页后半保留 2026-12-06 的历史本机 macOS 构建记录。其末尾“链接密钥提示修正”的哈希只覆盖当时本地产物（Rust 二进制为 `00be3228acd9`），不能用于本轮三平台 CI 产物。
 
@@ -83,7 +83,7 @@ PITON_SKIP_BUILD=1 PITON_DMG=0 scripts/package-piton-macos.sh
 
 ## CI 与发布前清单
 
-GitHub Actions 已启用。`.github/workflows/piton-release.yml` 用于新版本三平台构建；新增手动 `.github/workflows/piton-publish-existing.yml` 以 `source_run_id` 和 `version` 复用已有产物。恢复入口只接受本仓 main 的原生三平台 build 全部成功的源 run，避免重编并覆盖不可变版本。原版工作流仍在 `.github/upstream-workflows/*.disabled`。本次源 run `47618274676`、版本 `0.3.24`、源 SHA `faf12ba39c37e44e267c7722e7a7a82ae3c402bd` 的构建结果保持有效；旧 publish 失败后，4 个桌面 OSS 文件已验证可下载，统一清单恢复尚未完成。
+GitHub Actions 已启用。`.github/workflows/piton-release.yml` 用于新版本三平台构建；新增手动 `.github/workflows/piton-publish-existing.yml` 以 `source_run_id` 和 `version` 复用已有产物。恢复入口只接受本仓 main 的原生三平台 build 全部成功的源 run，避免重编并覆盖不可变版本。原版工作流仍在 `.github/upstream-workflows/*.disabled`。本次源 run `47618274676`、版本 `0.3.24`、源 SHA `faf12ba39c37e44e267c7722e7a7a82ae3c402bd` 的构建结果保持有效；旧 publish 的 APK 下载问题已由[恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038)恢复，4 个桌面 OSS 文件和统一清单已公开复查通过。全部 5 个文件仍保持原构建 SHA/version；没有重新构建。
 
 后续 Android artifact 保留 90 天，但本次旧 artifact `15975032471` 仍在 `2026-12-13T06:55:52Z`（北京时间 14:55:52）到期。下载入口是需 GitHub 登录的 ZIP，清单内 Android 大小与哈希对应解压 APK。此前 TXT/ICP 问题与 DNS/Caddy 下载路由计划已撤销；自用 Android 下载不再等待域名配置。详见 RELEASE.md。
 

@@ -321,15 +321,15 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ github.run_id }}
         run: python3 scripts/release/github-artifacts.py
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      - name: Download the three verified platform artifacts in parallel
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          pattern: '*-arm64'
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ github.run_id }}
+          artifact-ids: ${{ steps.artifacts.outputs.macos_arm64_id }},${{ steps.artifacts.outputs.windows_x64_id }},${{ steps.artifacts.outputs.android_arm64_id }}
           path: target/piton/release-artifacts
           merge-multiple: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: windows-x64
-          path: target/piton/release-artifacts/windows-x64
       - name: Verify all platforms, upload desktop files and update download catalog
         env:
           PITON_ANDROID_ARTIFACT_URL: ${{ steps.artifacts.outputs.android_url }}

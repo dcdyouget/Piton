@@ -2,12 +2,12 @@
 
 本仓库保留两个手动发布入口：`.github/workflows/piton-release.yml`（**Piton release**）构建新版本，`.github/workflows/piton-publish-existing.yml`（**Piton publish existing**）复用已有构建恢复发布。两者只接受 `workflow_dispatch`，先校验 `main`；恢复入口另行核验源 run 的仓库、分支及原生三平台构建结果。原上游工作流保存在 `.github/upstream-workflows/*.disabled`，不会触发原版云部署。
 
-仓库 GitHub Actions 已启用，三平台实现和发布工作流已推送并触发。[GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 的三平台构建、打包、验证与 artifact **全部成功**，源提交 `faf12ba39c37e44e267c7722e7a7a82ae3c402bd`。最终 publish job `145997463107` 因 APK 公共下载限制失败；产物已上传但版本 manifest 与 stable 尚未生成，**发布未完成**。用户随后决定 Android 仅供自用，改从本仓 GitHub Actions artifact 下载；不再解决 APK 域名分发。恢复发布尚待触发和验证，成功 run URL 与统一下载目录由发布操作者完成后补充。
+**0.3.24 已发布成功。** [恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038) 的 validate 与 publish 全部 success，发布流程源码为 `5f32fb3181de994263d09c7aa3a40c14e80d5d4f`。它复用了 [原构建 run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 的全部产物，应用构建源码仍为 `faf12ba39c37e44e267c7722e7a7a82ae3c402bd`，没有重编或覆盖同版本字节。[统一下载目录](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/channels/stable.json)与[0.3.24 版本清单](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/releases/0.3.24/manifest.json)已生效：4 个桌面文件由 OSS 交付，Android 从本仓 GitHub Actions artifact ZIP 自用下载。
 
 ## 当前结果与交付方式
 
-- 原失败发布已将版本 `0.3.24` 的 5 个文件上传 OSS；其中 4 个桌面文件公共 HEAD 返回 200、Range GET 返回 206。APK 在 OSS 默认域返回 `400 ApkDownloadForbidden`（`EC 0048-00000200`），该旧对象不作为新的 Android 下载入口。
-- [Publish job 145997463107](https://github.com/dcdyouget/Piton/actions/runs/47618274676/job/145997463107) 因此失败；版本 `manifest.json` 与 `channels/stable.json` 均返回 404，不能把已有对象视为完整发布。
+- 2026-12-06 **09:30 UTC** 独立公开 GET 确认 stable 与版本 manifest 均为 200、内容一致；4 个桌面文件 HEAD 的大小和 SHA-256 元数据与清单一致，Android URL、到期时间、APK 大小/哈希与原构建一致。本机回执为 `.local/release-setup/public-release-receipt.json`，完整目录副本为 `public-catalog.json`。发布 job 另已对全部 5 个本地文件及 4 个桌面公网下载字节完成 SHA-256 校验。
+- 历史：原 publish job `145997463107` 因 OSS 默认域的 `ApkDownloadForbidden` 失败，当时没有生成清单；改用 Android Actions artifact 后，[恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038) 已完成恢复。旧 OSS APK 对象不作为下载入口。
 - Android 正式 APK 大小 **40,183,900 bytes**，SHA-256 为 `c6152945f602012e8d02f4f4d52c26c7bd33990591873485eb72ea6446a7affe`。模拟器 release 链接、demo、会话、设置与重启均通过，本机回执 `.local/android-smoke/release-receipt.json`；真实手机与跨设备会话仍待验收。
 - Windows 的 12 项 Link 测试（含 1 项 ACL）、安装卸载和数据保留烟测均通过，本机回执 `.local/release-setup/windows-ci-receipt.json`。烟测不启动 GUI，不代表真实桌面交互或并存安装已验收。
 - 最新交付约定：macOS/Windows 的 4 个文件继续通过 OSS 下载；Android 使用本仓 `android-arm64` GitHub Actions artifact ZIP，登录 GitHub 后下载、解压并安装其中的正式签名 APK。统一 OSS catalog 记录 Android 实际 artifact URL 和 `expiresAt`，APK 大小与 SHA-256 描述解压后的 APK，不是外层 ZIP。
@@ -52,9 +52,9 @@ OSS 专用 runner 只接收预检、下载、校验与上传工作；不在小�
 
 单纯推送代码不会触发发布。已经写入 OSS 的版本不能用不同字节重新覆盖；不要为了修复发布脚本而重编同一版本。
 
-本次恢复使用手动 `piton-publish-existing.yml`，输入 `source_run_id=47618274676` 与 `version=0.3.24`。入口只接受本仓 `main` 的原生构建 run，要求 macOS、Windows、Android 三个 build job 均成功，版本及所有 artifact 的源 SHA 一致；旧 publish 失败可以恢复。它不执行原生构建、不签出其他仓库产物、不改写原 artifact，也不重新签名。通过验证后复用原 5 个文件，上传/校验 4 个桌面文件并写统一 catalog。当前仍待发布操作者触发及验证；不要把工作流准备完成记作发布成功。
+本次恢复使用手动 `piton-publish-existing.yml`，输入 `source_run_id=47618274676` 与 `version=0.3.24`。入口只接受本仓 `main` 的原生构建 run，要求 macOS、Windows、Android 三个 build job 均成功，版本及所有 artifact 的源 SHA 一致；旧 publish 失败可以恢复。它不执行原生构建、不签出其他仓库产物、不改写原 artifact，也不重新签名。通过验证后复用原 5 个文件，上传/校验 4 个桌面文件并写统一 catalog。本次已由[恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038)完成并经独立公开复查确认成功。
 
-恢复验证在 GitHub `ubuntu-24.04` 执行：源 run 必须已结束、来自同一仓库及 head repository、分支为 main、事件为 `workflow_dispatch`、workflow 路径精确为原 `piton-release.yml`；最新 attempt 中三个命名 build job 各有且仅有一个并均为 success。三份命名 artifact 也必须唯一、未过期、到期时间在未来，且其 run ID/head SHA 与源 run 一致。随后专用 219 runner 按 API 返回的实际 artifact ID 下载。发布脚本来自当前受信任 main，`RELEASE_COMMIT` 仍记录原 source SHA。
+恢复验证在 GitHub `ubuntu-24.04` 执行：源 run 必须已结束、来自同一仓库及 head repository、分支为 main、事件为 `workflow_dispatch`、workflow 路径精确为原 `piton-release.yml`；最新 attempt 中三个命名 build job 各有且仅有一个并均为 success。三份命名 artifact 也必须唯一、未过期、到期时间在未来，且其 run ID/head SHA 与源 run 一致。随后专用 219 runner 按 API 返回的实际 artifact ID 下载。发布脚本来自当前受信任 main，`RELEASE_COMMIT` 仍记录原 source SHA。本次成功 run 串行下载三份 artifacts；后续工作流配置改为按 3 个已核验的精确 artifact ID 并行下载，这项改进尚未由本次 run 实测，不改变已有产物。
 
 ## 仓库配置
 
@@ -112,6 +112,20 @@ GitHub artifact URL 是需登录的自用下载入口，不是永久公共 APK U
 - `node --test scripts/release/*.test.mjs` 本机运行 15 项通过（含两个 multipart 子测试）。
 - 实施阶段已配置仓库 variables/secrets 和 Android 签名材料；由发布操作者完成的真实 OSS 预检已验证 Piton 路径写入、读取与删除。工作流内预检仍会在每次发布前重新执行。
 - prepare 会执行 `node --test scripts/release/*.test.mjs`；macOS 打包后执行隔离的 release engine 认证测试；Windows 使用相同 release target 执行 `piton-link` 库测试（含凭据 ACL）。 Windows 打包后、生成 artifact manifest 前运行 `test-piton-windows-package.ps1`，仅在 GitHub 临时 runner 的独立目录验证 silent 安装、版本、资源、CRT、卸载及数据哨兵；不启动 GUI，也不代表 GUI 联测通过。
-- [GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 的三平台 job 均成功；macOS 正式打包和 release engine 认证通过，Windows 12 项 Link 测试（含 1 项 ACL）、安装卸载及数据保留通过，Android release APK 构建/签名与模拟器烟测通过。最终 publish 失败，尚未形成有效公共下载目录。
+- [GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 的三平台 job 均成功；macOS 正式打包和 release engine 认证通过，Windows 12 项 Link 测试（含 1 项 ACL）、安装卸载及数据保留通过，Android release APK 构建/签名与模拟器烟测通过。旧 publish 的下载限制已通过[恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038)恢复，当前统一目录有效。
 - 曾为旧 OSS APK 方案增加公共下载预检与相关回归（当时 19/19 通过）；用户最新决定已将 Android 交付改为 Actions artifact，不再以 OSS APK 探针、TXT 或域名配置作为发布前提。缓存及发布流程后续改动不改变本轮 `faf12ba39` 原生产物。
-- 恢复成功后由发布操作者补充：成功 publish/run URL、5 个文件的 SHA-256、统一 OSS catalog、桌面公网下载验证，以及 Android 实际 artifact URL/到期时间。当前不宣称恢复已成功。
+- [恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038) 的 validate/publish 全部成功；2026-12-06 09:30 UTC 的独立复查确认目录与桌面公共读取正常，Android 引用与原构建一致。精确产物如下。
+
+## 0.3.24 最终产物
+
+权威机器可读记录为[统一下载目录](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/channels/stable.json)和[0.3.24 版本清单](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/releases/0.3.24/manifest.json)；两者中的应用源码均为 `faf12ba39c37e44e267c7722e7a7a82ae3c402bd`。Android 链接下载的是需 GitHub 登录的 ZIP，以下字节数和 SHA-256 对应解压后的签名 APK。
+
+| 文件与下载入口 | 字节 | SHA-256 |
+| --- | ---: | --- |
+| [piton-0.3.24-macos-arm64.dmg](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/releases/0.3.24/macos-arm64/piton-0.3.24-macos-arm64.dmg) | 101,586,706 | `6f01b67b889ffb32dae0f3d30fea2b3c123c9f40df2df8000457d5bd019b155b` |
+| [piton-0.3.24-macos-arm64-app.tar.gz](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/releases/0.3.24/macos-arm64/piton-0.3.24-macos-arm64-app.tar.gz) | 88,143,802 | `ce48969de2763c21ca58598e29aedf512124b48e9704f0e5bbb6357a734deed9` |
+| [piton-0.3.24-windows-x64-setup.exe](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/releases/0.3.24/windows-x64/piton-0.3.24-windows-x64-setup.exe) | 59,784,590 | `65e872840428f0422236d28077f1b53cfa0bf86e30c75508a5cfe8a39d0e8bb9` |
+| [piton-0.3.24-windows-x64.zip](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/releases/0.3.24/windows-x64/piton-0.3.24-windows-x64.zip) | 87,693,441 | `14aa6aed10ce35756e97883216d078e1afd7312fc464876d3a9ca22609bbb38a` |
+| [piton-0.3.24-android-arm64.apk](https://github.com/dcdyouget/Piton/actions/runs/47618274676/artifacts/15975032471) | 40,183,900 | `c6152945f602012e8d02f4f4d52c26c7bd33990591873485eb72ea6446a7affe` |
+
+Android artifact `15975032471` 于 **2026-12-13T06:55:52Z（北京时间 14:55:52）**到期；本次没有延长它。后续新 Android artifact 使用 90 天保留设置。桌面包签名边界与上文一致，发布成功不代表新增了公证、Authenticode 或真实设备 GUI 验收。

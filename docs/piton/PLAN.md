@@ -4,13 +4,13 @@
 
 Piton 基于 Zeron，定位仍是本地优先的 coding agent 工作台与多设备协作工具。最初只做 macOS；用户随后明确扩展发布范围为 **macOS arm64、Windows x64 和 Android arm64**，要求由 GitHub Actions 固定提交构建。最新交付为 4 个 macOS/Windows 文件上传 OSS，Android 从本仓 Actions artifact ZIP 自用下载；登录 GitHub 后解压正式签名 APK，统一 OSS catalog 记录其实际 URL 与 `expiresAt`。iOS 和 Linux 桌面端仍留到后续。服务端继续采用已部署的 Linux 单机中转。
 
-2026-12-06 已完成主要实现、本机回归、macOS 打包，以及指定云端 40014 的首次部署。正式 macOS 引擎到真实 Linux 云端的链接、重连、身份稳定和云端重启恢复已验证。Windows x64 的身份隔离、凭据 DACL、安装器和 portable 打包，以及 Android arm64 的品牌/链接/私有凭据和签名 APK 构建路径也已实现；三平台 CI 构建、打包、验证和 artifact 已全部成功；Windows 临时 VM 安装卸载及数据保留、Android release 模拟器烟测已通过。原 publish 因 OSS 默认域名禁止 APK 下载失败，4 个桌面文件已验证可下载；新版交付不再依赖 APK 域名分发，恢复发布尚待执行，不能视为三平台已发布。两台真实 Mac、Android 跨设备操作、完整 Provider 与容量验收仍有待完成。此文件保留范围与验收约定，实际结果以 [IMPLEMENTATION.md](IMPLEMENTATION.md)、[DEPLOYMENT.md](DEPLOYMENT.md) 及其链接报告为准。
+2026-12-06 已完成主要实现、本机回归、macOS 打包，以及指定云端 40014 的首次部署。正式 macOS 引擎到真实 Linux 云端的链接、重连、身份稳定和云端重启恢复已验证。Windows x64 的身份隔离、凭据 DACL、安装器和 portable 打包，以及 Android arm64 的品牌/链接/私有凭据和签名 APK 构建路径也已实现；三平台 CI 构建、打包、验证和 artifact 已全部成功；Windows 临时 VM 安装卸载及数据保留、Android release 模拟器烟测已通过。原 publish 的 APK 下载限制已通过[恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038)恢复：validate/publish 全部成功，[统一下载目录](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/channels/stable.json)及版本清单在 2026-12-06 09:30 UTC 公开复查一致且可读，4 个桌面文件校验元数据与 Android artifact 引用均一致。三平台下载交付已完成，应用源码仍为原 `faf12ba39`，恢复流程源码为 `5f32fb31`。两台真实 Mac、Android 跨设备操作、完整 Provider 与容量验收仍有待完成。此文件保留范围与验收约定，实际结果以 [IMPLEMENTATION.md](IMPLEMENTATION.md)、[DEPLOYMENT.md](DEPLOYMENT.md) 及其链接报告为准。
 
 - 用户仓库：`https://github.com/dcdyouget/Piton`，沿用原有空仓库。
 - 上游：`https://github.com/zeronsh/zeron`，本地 remote 为 `upstream`。
 - 导入基线：`7ff659a123caef9a19a737b3aa3e34ba5dbab7ab`，2026-12-03。
 - 保留基线及其完整祖先历史；它在 GitHub 上是独立仓库，不显示 fork 关系。
-- 原版 GitHub Actions 已归档到 `.github/upstream-workflows/*.disabled`；仓库 Actions 已启用，新构建使用手动 `piton-release.yml`，恢复发布新增手动 `piton-publish-existing.yml`（`source_run_id` + `version`），仅复用本仓 main 原生三平台 build 均成功的源 run，不重编覆盖不可变版本。[GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 三平台 job 均成功，源提交 `faf12ba39`；publish job `145997463107` 失败于 APK 公共下载限制，尚未完成正式发布。
+- 原版 GitHub Actions 已归档到 `.github/upstream-workflows/*.disabled`；仓库 Actions 已启用，新构建使用手动 `piton-release.yml`，恢复发布新增手动 `piton-publish-existing.yml`（`source_run_id` + `version`），仅复用本仓 main 原生三平台 build 均成功的源 run，不重编覆盖不可变版本。[GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 三平台 job 均成功，源提交 `faf12ba39`；旧 publish job `145997463107` 曾失败于 APK 公共下载限制，现已由[恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038)成功恢复，不再是当前阻塞。
 
 - 新版交付仍在发布机本地校验三平台全部 5 个文件的同一 SHA/version、大小与哈希。后续 Android artifact 保留 90 天；现有 `15975032471` 仍在 `2026-12-13T06:55:52Z`（北京时间 14:55:52）到期，不追溯延长。
 - 用户已撤销 Android 域名分发、所有权 TXT/ICP 问题和 DNS/Caddy 下载路由计划；不把这些作为后续任务。云端 40014 已部署，2026-12-06 `/health` 200（`ok`、`piton`、`protocolVersion: 1`）、未带密钥 `/link/identity` 401，与 APK 交付问题无关。
