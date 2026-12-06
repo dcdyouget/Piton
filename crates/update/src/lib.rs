@@ -14,6 +14,7 @@ use tokio::sync::watch;
 #[cfg(windows)]
 pub mod windows;
 
+mod catalog;
 pub mod channel;
 pub mod desktop;
 pub mod transaction;
@@ -75,6 +76,8 @@ pub struct Manifest {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct FileMeta {
+    #[serde(default)]
+    pub size: u64,
     #[serde(default)]
     pub sha256: Option<String>,
 }
@@ -266,52 +269,29 @@ fn offer_given(
 }
 
 pub async fn fetch_latest(edge_url: &str) -> anyhow::Result<Manifest> {
-    fetch_latest_on(edge_url, channel::selected()).await
+    fetch_latest_on(edge_url, Channel::Stable).await
 }
 
-pub async fn fetch_latest_on(edge_url: &str, channel: Channel) -> anyhow::Result<Manifest> {
-    let mut manifest = fetch_latest_from(&channel.base(&release_base(edge_url)?)).await?;
-    manifest.channel = channel;
-    Ok(manifest)
+pub async fn fetch_latest_on(_edge_url: &str, channel: Channel) -> anyhow::Result<Manifest> {
+    anyhow::ensure!(channel == Channel::Stable, "Piton publishes desktop updates on Stable");
+    let platform = catalog::Platform::native();
+    #[cfg(test)]
+    let platform = platform.or(Some(catalog::Platform::MacArm64));
+    let platform = platform.context("Piton desktop updates support Apple silicon Macs and Windows x64")?;
+    let url = desktop::STABLE_CATALOG;
+    #[cfg(test)]
+    let fixture = fixture_origin(_edge_url).map(|base| format!("{base}/channels/stable.json"));
+    #[cfg(test)]
+    let url = fixture.as_deref().unwrap_or(url);
+    let response = fetch_release_metadata(&http_client()?, url).await?;
+    anyhow::ensure!(response.status.is_success(), "fetching the Piton catalog: HTTP {}", response.status);
+    catalog::parse(&response.body, platform)
 }
 
-async fn fetch_latest_from(base: &str) -> anyhow::Result<Manifest> {
-    let client = http_client()?;
-    let manifest_url = format!("{base}/manifest.json");
-    match fetch_release_metadata(&client, &manifest_url).await {
-        Ok(response) if response.status.is_success() => {
-            let manifest: Manifest =
-                serde_json::from_slice(&response.body).context("parsing manifest.json")?;
-            if manifest.version.trim().is_empty() {
-                bail!("manifest.json has an empty version");
-            }
-            return Ok(manifest);
-        }
-        Ok(response) => {
-            tracing::debug!(status = %response.status, "manifest.json unavailable; trying latest.txt")
-        }
-        Err(err) => tracing::debug!(error = %err, "manifest.json fetch failed; trying latest.txt"),
-    }
-    let latest_url = format!("{base}/latest.txt");
-    let response = fetch_release_metadata(&client, &latest_url)
-        .await
-        .context("fetching latest.txt")?;
-    anyhow::ensure!(
-        response.status.is_success(),
-        "fetching latest.txt: HTTP {}",
-        response.status
-    );
-    let version = std::str::from_utf8(&response.body)
-        .context("reading latest.txt as UTF-8")?
-        .trim()
-        .to_string();
-    if version.is_empty() {
-        bail!("latest.txt is empty");
-    }
-    Ok(Manifest {
-        version,
-        ..Manifest::default()
-    })
+#[cfg(test)]
+fn fixture_origin(value: &str) -> Option<&str> {
+    let url = reqwest::Url::parse(value).ok()?;
+    (url.scheme() == "http" && url.host_str() == Some("127.0.0.1")).then(|| value.trim_end_matches('/'))
 }
 
 #[derive(Debug)]
@@ -385,54 +365,14 @@ fn http_client_with_timeouts(connect: Duration, read: Duration) -> anyhow::Resul
         .connect_timeout(connect)
         .read_timeout(read)
         .user_agent(concat!("piton/", env!("CARGO_PKG_VERSION")))
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() >= 10 {
-                return attempt.error("too many update redirects");
-            }
-            if attempt.previous().iter().any(|url| url.scheme() == "https")
-                && attempt.url().scheme() != "https"
-            {
-                return attempt.error("update redirect would downgrade HTTPS");
-            }
-            attempt.follow()
-        }))
+        .redirect(reqwest::redirect::Policy::none())
         .build()
         .context("building http client")
-}
-
-fn validate_release_override(value: &str) -> anyhow::Result<String> {
-    let url = reqwest::Url::parse(value.trim()).context("invalid update feed URL")?;
-    let local_test_feed =
-        cfg!(debug_assertions) && url.scheme() == "http" && url.host_str() == Some("127.0.0.1");
-    anyhow::ensure!(
-        local_test_feed || (url.scheme() == "https" && url.host_str().is_some()),
-        "update feed must use HTTPS"
-    );
-    anyhow::ensure!(
-        url.username().is_empty()
-            && url.password().is_none()
-            && url.query().is_none()
-            && url.fragment().is_none(),
-        "update feed must be a base URL without credentials, query, or fragment"
-    );
-    Ok(url.as_str().trim_end_matches('/').to_owned())
 }
 
 pub const RELEASES_PAGE: &str = "https://github.com/dcdyouget/Piton/releases";
 
 pub const LATEST_RELEASE_PAGE: &str = "https://github.com/dcdyouget/Piton/releases/latest";
-
-fn release_base(edge_url: &str) -> anyhow::Result<String> {
-    // Only loopback fixtures are enabled in debug builds. A link endpoint is
-    // never an update authority, and no Piton release trust root exists yet.
-    if cfg!(debug_assertions) {
-        let url = reqwest::Url::parse(edge_url).context("invalid update test URL")?;
-        if url.scheme() == "http" && url.host_str() == Some("127.0.0.1") {
-            return Ok(format!("{}/releases", edge_url.trim_end_matches('/')));
-        }
-    }
-    bail!("Piton updates are disabled until a verified Piton release channel is configured")
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstallKind {
@@ -469,10 +409,10 @@ impl std::fmt::Display for UpdateBlocker {
 impl InstallKind {
     pub fn supports_desktop_update(&self) -> bool {
         match self {
-            Self::MacApp { .. } => true,
-            Self::Managed { .. } => cfg!(target_os = "linux"),
+            Self::MacApp { .. } => catalog::Platform::native() == Some(catalog::Platform::MacArm64),
+            Self::Managed { .. } => false,
             #[cfg(windows)]
-            Self::WindowsPortable { .. } => true,
+            Self::WindowsPortable { .. } => catalog::Platform::native() == Some(catalog::Platform::WindowsX64),
             Self::Unmanaged => false,
         }
     }
@@ -532,13 +472,11 @@ impl InstallKind {
         match self {
             Self::MacApp { bundle } => {
                 apply_mac_app(staged, bundle)?;
-                if let Some(version_dir) = staged.parent()
-                    && !process_runs_from(version_dir)
-                {
-                    let _ = std::fs::remove_dir_all(version_dir);
+                if let Some(data_dir) = staged.parent().and_then(Path::parent).and_then(Path::parent) {
+                    self.discard_staged(staged, data_dir);
                 }
                 if relaunch {
-                    relaunch_after_exit(Path::new("/usr/bin/open"), bundle);
+                    relaunch_after_exit(&bundle.join("Contents/MacOS/piton"), Path::new(""))?;
                 }
                 Ok(())
             }
@@ -550,7 +488,7 @@ impl InstallKind {
                 apply_headless(app_root, dir.strip_prefix("beta-").unwrap_or(dir))?;
                 if relaunch {
                     let binary = app_root.join("current").join("piton");
-                    relaunch_after_exit(&binary, Path::new(""));
+                    relaunch_after_exit(&binary, Path::new(""))?;
                 }
                 Ok(())
             }
@@ -713,13 +651,18 @@ impl UpdateAbility {
 
     pub fn current() -> Self {
         let kind = detect_install();
-        Self::decide(
+        let mut ability = Self::decide(
             &kind,
             std::env::consts::OS,
             running_as_installed_service(),
             MANAGED_RESTART.get().is_none(),
             kind.desktop_update_blocker(),
-        )
+        );
+        if ability.can_apply_remotely {
+            ability.can_apply_remotely = false;
+            ability.cannot_apply_reason = Some("Install updates from the Piton app on the device.".into());
+        }
+        ability
     }
 }
 
@@ -729,11 +672,16 @@ pub fn detect_install() -> InstallKind {
     static INSTALL: std::sync::OnceLock<InstallKind> = std::sync::OnceLock::new();
     INSTALL
         .get_or_init(|| {
+            #[cfg(any(target_os = "macos", windows))]
             if let Some(installed) = std::env::var_os(INSTALLED_AT_ENV).map(PathBuf::from) {
                 #[cfg(windows)]
-                return InstallKind::WindowsPortable { directory: installed };
-                #[cfg(not(windows))]
-                return InstallKind::MacApp { bundle: installed };
+                if windows::is_managed(&installed.join("piton.exe")) {
+                    return InstallKind::WindowsPortable { directory: installed };
+                }
+                #[cfg(target_os = "macos")]
+                if mac_release_bundle(&installed) {
+                    return InstallKind::MacApp { bundle: installed };
+                }
             }
             let Ok(exe) = std::env::current_exe() else {
                 return InstallKind::Unmanaged;
@@ -765,7 +713,8 @@ fn detect_install_from_for_os(exe: &Path, home: Option<&Path>, os: &str) -> Inst
         }
     }
     for ancestor in exe.ancestors() {
-        if ancestor.extension().is_some_and(|ext| ext == "app")
+        if os == "macos" && ancestor.extension().is_some_and(|ext| ext == "app")
+            && mac_release_bundle(ancestor)
             && exe.starts_with(ancestor.join("Contents").join("MacOS"))
         {
             return InstallKind::MacApp {
@@ -791,6 +740,15 @@ pub fn installed_version(kind: &InstallKind) -> Option<String> {
     parse_version(&version).map(|_| version)
 }
 
+fn mac_release_bundle(bundle: &Path) -> bool {
+    let Ok(plist) = std::fs::read_to_string(bundle.join("Contents/Info.plist")) else {
+        return false;
+    };
+    plist_string(&plist, "CFBundleIdentifier").as_deref() == Some("com.dcdyouget.piton")
+        && plist_string(&plist, "CFBundleExecutable").as_deref() == Some("piton")
+        && plist_string(&plist, "PitonBuildKind").as_deref() == Some("release")
+}
+
 pub fn bundle_engine_version(bundle: &Path) -> Option<String> {
     let plist = std::fs::read_to_string(bundle.join("Contents/Info.plist")).ok()?;
     plist_string(&plist, "PitonEngineVersion").or_else(|| plist_string(&plist, "CFBundleShortVersionString"))
@@ -809,58 +767,48 @@ fn plist_string(plist: &str, key: &str) -> Option<String> {
 }
 
 pub async fn download_release_file(
-    edge_url: &str,
+    _edge_url: &str,
     manifest: &Manifest,
     file: &str,
     dest: &Path,
 ) -> anyhow::Result<()> {
-    download_release_file_from(&manifest.channel.base(&release_base(edge_url)?), manifest, file, dest).await
-}
-
-pub(crate) async fn download_release_file_from(
-    base: &str,
-    manifest: &Manifest,
-    file: &str,
-    dest: &Path,
-) -> anyhow::Result<()> {
-    let url = format!("{base}/{file}");
-    let expected = manifest.files.get(file).and_then(|m| m.sha256.as_deref());
-    if expected.is_none() {
-        tracing::warn!(
-            file,
-            "no checksum in release metadata; skipping verification"
-        );
-    }
-    let partial = dest.with_extension("partial");
-    let resp = http_client()?
-        .get(&url)
-        .send()
-        .await
-        .with_context(|| format!("downloading {url}"))?
-        .error_for_status()
-        .with_context(|| format!("downloading {url}"))?;
-    let mut out = tokio::fs::File::create(&partial)
-        .await
-        .with_context(|| format!("creating {}", partial.display()))?;
+    let meta = manifest.files.get(file).context("no catalog entry for the requested archive")?;
+    let expected = meta.sha256.as_deref().filter(|value| catalog::valid_digest(value))
+        .context("Piton updates require a SHA-256 checksum")?;
+    anyhow::ensure!(meta.size > 0, "Piton updates require a positive archive size");
+    let url = || catalog::Platform::native().context("unsupported desktop platform")?
+        .archive_url(&manifest.version, file);
+    #[cfg(test)]
+    let url = if let Some(base) = fixture_origin(_edge_url) {
+        // Only unit tests can replace the network transport with a private fixture.
+        let platform = if file.ends_with(".zip") { "windows-x64" } else { "macos-arm64" };
+        format!("{base}/releases/{}/{platform}/{file}", manifest.version)
+    } else { url()? };
+    #[cfg(not(test))]
+    let url = url()?;
+    let resp = http_client()?.get(&url).send().await.with_context(|| format!("downloading {file}"))?;
+    anyhow::ensure!(resp.status().is_success(), "downloading {file}: HTTP {}", resp.status());
+    anyhow::ensure!(resp.content_length().is_none_or(|length| length == meta.size),
+        "size mismatch for {file}");
+    let directory = dest.parent().context("archive has no parent directory")?;
+    let (output, temporary) = tempfile::NamedTempFile::new_in(directory)?.into_parts();
+    let mut out = tokio::fs::File::from_std(output);
     let mut hasher = Sha256::new();
+    let mut size = 0u64;
     let mut stream = resp.bytes_stream();
     while let Some(chunk) = stream.next().await {
         let chunk = chunk.context("reading download stream")?;
+        size = size.checked_add(chunk.len() as u64).context("archive exceeds expected size")?;
+        anyhow::ensure!(size <= meta.size, "size mismatch for {file}");
         hasher.update(&chunk);
         out.write_all(&chunk).await.context("writing download")?;
     }
+    anyhow::ensure!(size == meta.size, "size mismatch for {file}");
+    anyhow::ensure!(format!("{:x}", hasher.finalize()).eq_ignore_ascii_case(expected),
+        "checksum mismatch for {file}");
     out.flush().await.context("flushing download")?;
     drop(out);
-    if let Some(expected) = expected {
-        let actual = format!("{:x}", hasher.finalize());
-        if !actual.eq_ignore_ascii_case(expected.trim()) {
-            tokio::fs::remove_file(&partial).await.ok();
-            bail!("checksum mismatch for {file}: expected {expected}, got {actual}");
-        }
-    }
-    tokio::fs::rename(&partial, dest)
-        .await
-        .with_context(|| format!("moving {} into place", dest.display()))?;
+    temporary.persist(dest).with_context(|| format!("moving {} into place", dest.display()))?;
     Ok(())
 }
 
@@ -880,7 +828,7 @@ fn run(program: &str, args: &[&str]) -> anyhow::Result<()> {
     Ok(())
 }
 
-async fn verify_staged_binary(binary: &Path, version: &str) -> anyhow::Result<()> {
+async fn verify_staged_binary(binary: &Path, identity: &str, version: &str) -> anyhow::Result<()> {
     let output = tokio::time::timeout(
         STAGED_VERSION_TIMEOUT,
         tokio::process::Command::new(binary)
@@ -894,8 +842,8 @@ async fn verify_staged_binary(binary: &Path, version: &str) -> anyhow::Result<()
     .with_context(|| format!("running {} --version", binary.display()))?;
     let reported = String::from_utf8_lossy(&output.stdout).trim().to_owned();
     anyhow::ensure!(
-        output.status.success() && reported == format!("piton {version}"),
-        "staged binary reported {reported:?} (exit {}), expected \"piton {version}\"",
+        output.status.success() && reported == format!("{identity} {version}"),
+        "staged binary reported {reported:?} (exit {}), expected \"{identity} {version}\"",
         output.status
     );
     Ok(())
@@ -947,7 +895,7 @@ async fn stage_headless_on(
         if !unpacked.join("piton").is_file() {
             bail!("tarball {file} did not contain a piton binary");
         }
-        verify_staged_binary(&unpacked.join("piton"), version).await?;
+        verify_staged_binary(&unpacked.join("piton"), "piton", version).await?;
         if cloud {
             strip_cloud_unused(&unpacked);
         }
@@ -1279,61 +1227,26 @@ pub async fn stage_mac_app(
 ) -> anyhow::Result<PathBuf> {
     require_mac_app_update_platform()?;
     let version = &manifest.version;
-    anyhow::ensure!(
-        parse_version(version).is_some(),
-        "invalid release version {version:?}"
-    );
-    let updates = data_dir.join("updates");
-    let dir = updates.join(version);
-    let staged = dir.join("Piton.app");
-    let staged_binary = staged.join("Contents/MacOS/piton");
-    if staged_binary.exists() && verify_staged_binary(&staged_binary, version).await.is_ok() {
-        return Ok(staged);
-    }
-    prune_stale_stages(&updates, version);
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let file = mac_app_artifact(version);
-    let tarball = dir.join(&file);
+    catalog::Platform::MacArm64.archive_url(version, &file)?;
+    let updates = data_dir.join("updates");
+    std::fs::create_dir_all(&updates)?;
+    let dir = desktop::stage_directory(&updates)?;
+    let tarball = dir.path().join(&file);
     download_release_file(edge_url, manifest, &file, &tarball).await?;
-    let unpack = dir.join(".unpack");
-    std::fs::create_dir_all(&unpack)?;
-    let unpacked = run(
-        "tar",
-        &[
-            "-xzf",
-            &tarball.to_string_lossy(),
-            "-C",
-            &unpack.to_string_lossy(),
-        ],
-    )
-    .map(|()| unpack.join("Piton.app"));
-    std::fs::remove_file(&tarball).ok();
-    let unpacked = unpacked?;
-    let unpacked_binary = unpacked.join("Contents/MacOS/piton");
-    if !unpacked_binary.exists() {
-        let _ = std::fs::remove_dir_all(&dir);
-        bail!("app tarball {file} did not contain Piton.app");
-    }
-    if let Err(err) = verify_staged_binary(&unpacked_binary, version).await {
-        let _ = std::fs::remove_dir_all(&dir);
-        return Err(err);
-    }
-    std::fs::rename(&unpacked, &staged)
-        .with_context(|| format!("moving {} into place", staged.display()))?;
-    let _ = std::fs::remove_dir_all(&unpack);
+    run("/usr/bin/tar", &["-xzf", &tarball.to_string_lossy(), "-C", &dir.path().to_string_lossy()])?;
+    std::fs::remove_file(tarball)?;
+    let staged = dir.path().join("Piton.app");
+    anyhow::ensure!(
+        mac_release_bundle(&staged) && bundle_app_version(&staged).as_ref() == Some(version)
+            && bundle_engine_version(&staged).as_ref() == Some(version)
+            && staged.join("Contents/MacOS/Piton Engine").is_file(),
+        "archive does not contain the expected Piton app and engine"
+    );
+    verify_staged_binary(&staged.join("Contents/MacOS/piton"), "piton", version).await?;
+    verify_staged_binary(&staged.join("Contents/MacOS/Piton Engine"), "piton-engine", version).await?;
+    let _ = dir.keep();
     Ok(staged)
-}
-
-fn prune_stale_stages(updates: &Path, keep: &str) {
-    let Ok(entries) = std::fs::read_dir(updates) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        if entry.file_name() != keep && !process_runs_from(&entry.path()) {
-            let _ = std::fs::remove_dir_all(entry.path());
-        }
-    }
 }
 
 pub fn process_runs_from(dir: &Path) -> bool {
@@ -1366,7 +1279,7 @@ pub fn prune_retired_mac_bundles(bundle: &Path) {
         return;
     };
     let name = name.to_string_lossy();
-    let (old, new) = (format!(".{name}.old-"), format!(".{name}.new-"));
+    let (old, new, copy) = (format!(".{name}.old-"), format!(".{name}.new-"), format!(".{name}.copy-"));
     let waiting = channel::data_dir()
         .and_then(transaction::read)
         .filter(|update| update.in_progress())
@@ -1380,7 +1293,10 @@ pub fn prune_retired_mac_bundles(bundle: &Path) {
     for entry in entries.flatten() {
         let file_name = entry.file_name();
         let file_name = file_name.to_string_lossy();
-        if (file_name.starts_with(&old) || file_name.starts_with(&new))
+        let abandoned_copy = file_name.strip_prefix(&copy)
+            .and_then(desktop::stage_pid)
+            .is_some_and(|pid| !transaction::process_running(pid));
+        if (file_name.starts_with(&old) || file_name.starts_with(&new) || abandoned_copy)
             && waiting.as_deref() != Some(entry.path().as_path())
             && !process_runs_from(&entry.path())
         {
@@ -1400,7 +1316,7 @@ pub(crate) fn swap_mac_bundles(incoming: &Path, bundle: &Path) -> anyhow::Result
         }
         let parent = bundle.parent().context("app bundle has no parent directory")?;
         let name = bundle.file_name().context("app bundle has no name")?.to_string_lossy();
-        let retired = parent.join(format!(".{name}.old-{}", std::process::id()));
+        let retired = parent.join(format!(".{name}.old-{}", transaction::new_id()));
         let _ = std::fs::rename(incoming, &retired);
         Ok(())
     }
@@ -1420,31 +1336,26 @@ pub fn apply_mac_app(staged: &Path, bundle: &Path) -> anyhow::Result<()> {
         .file_name()
         .context("app bundle has no name")?
         .to_string_lossy();
-    let pid = std::process::id();
-    let fresh = parent.join(format!(".{name}.new-{pid}"));
-    let old = parent.join(format!(".{name}.old-{pid}"));
-    let _ = std::fs::remove_dir_all(&fresh);
-    if let Err(err) = run(
-        "ditto",
-        &[&staged.to_string_lossy(), &fresh.to_string_lossy()],
-    ) {
-        let _ = std::fs::remove_dir_all(&fresh);
+    // Multiple data profiles can share an installation. The directory inode stays
+    // stable across the atomic exchange of the old and new application bundles.
+    let lock = std::fs::File::open(parent)?;
+    lock.try_lock().context("another update is installing in this directory")?;
+    let target = bundle_app_version(staged).context("missing staged Piton version")?;
+    let current = bundle_app_version(bundle).context("missing installed Piton version")?;
+    anyhow::ensure!(mac_release_bundle(bundle) && mac_release_bundle(staged), "expected a Piton release app");
+    anyhow::ensure!(version_newer(&target, &current), "Piton {current} is already installed");
+    let fresh = parent.join(format!(".{name}.copy-{}-{}", std::process::id(), transaction::new_id()));
+    let result = run("/usr/bin/ditto", &[&staged.to_string_lossy(), &fresh.to_string_lossy()])
+        .and_then(|()| swap_mac_bundles(&fresh, bundle));
+    if let Err(err) = result {
+        let _ = std::fs::remove_dir_all(fresh);
         return Err(err);
-    }
-    if let Err(err) = std::fs::rename(bundle, &old) {
-        let _ = std::fs::remove_dir_all(&fresh);
-        return Err(err).context("moving the current app aside");
-    }
-    if let Err(err) = std::fs::rename(&fresh, bundle) {
-        let _ = std::fs::rename(&old, bundle);
-        let _ = std::fs::remove_dir_all(&fresh);
-        return Err(err).context("installing the new app bundle");
     }
     prune_retired_mac_bundles(bundle);
     Ok(())
 }
 
-pub fn relaunch_after_exit(program: &Path, argument: &Path) {
+pub fn relaunch_after_exit(program: &Path, argument: &Path) -> anyhow::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt as _;
@@ -1463,12 +1374,11 @@ if [ -n "$3" ]; then exec "$2" "$3"; else exec "$2"; fi"#;
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .process_group(0);
-        if let Err(err) = command.spawn() {
-            tracing::error!(error = %err, "failed to spawn the relauncher");
-        }
+        command.spawn().context("starting the Piton relauncher")?;
     }
     #[cfg(not(unix))]
     let _ = (program, argument);
+    Ok(())
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -1543,7 +1453,7 @@ fn auto_update_enabled() -> bool {
 }
 
 pub fn desktop_auto_update_enabled() -> bool {
-    false
+    catalog::Platform::native().is_some() && detect_install().supports_desktop_update()
 }
 
 pub type QuiescentCheck = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -1579,6 +1489,9 @@ impl Updater {
     }
 
     fn spawn_role(edge_url: String, role: Role) -> Self {
+        if matches!(role, Role::Desktop) && let Some(data_dir) = channel::data_dir() {
+            detect_install().prune_abandoned_stages(data_dir);
+        }
         let initial_delay = match role {
             Role::Engine { .. } => ENGINE_INITIAL_DELAY,
             Role::Desktop => DESKTOP_INITIAL_DELAY,
@@ -1613,9 +1526,7 @@ impl Updater {
             shutdown_tx: Arc::new(shutdown_tx),
             check_task: Arc::new(std::sync::Mutex::new(None)),
         };
-        // There is no Piton release channel yet. Retain the checker only for
-        // unit-test fixtures; running apps never schedule update network traffic.
-        if cfg!(test) {
+        if cfg!(test) || (matches!(*updater.role, Role::Desktop) && desktop_auto_update_enabled()) {
             let wakes = updater.wake_tx.subscribe();
             let for_loop = updater.clone();
             let task = tokio::spawn(async move { for_loop.check_loop(wakes, initial_delay).await });
@@ -1690,6 +1601,7 @@ impl Updater {
     }
 
     pub async fn check(&self) -> anyhow::Result<UpdateStatus> {
+        anyhow::ensure!(matches!(*self.role, Role::Desktop), "Check for updates in the Piton desktop app");
         match fetch_latest(&self.edge_url).await {
             Ok(manifest) => {
                 self.publish(manifest);
@@ -1804,23 +1716,16 @@ impl Updater {
     }
 
     fn publish(&self, manifest: Manifest) {
-        let bundle = match detect_install() {
-            InstallKind::MacApp { bundle } => Some(bundle),
+        let install = detect_install();
+        let app_version = match &install {
+            InstallKind::MacApp { bundle } => bundle_app_version(bundle),
             _ => None,
         };
-        let running_engine = bundle.as_deref().and_then(bundle_engine_version);
-        let app_version = bundle.as_deref().and_then(bundle_app_version);
         let running = match &*self.role {
             Role::Engine { .. } => app_version.as_deref().unwrap_or(&self.version),
             Role::Desktop => &self.version,
         };
-        let offer = offer(
-            &manifest,
-            running,
-            manifest.channel,
-            running_engine.as_deref(),
-            channel::macos_version(),
-        );
+        let offer = desktop::offer_for_install(&manifest, &install, running);
         let status = UpdateStatus {
             current_version: self.version.to_string(),
             update_available: offer.installs(),
@@ -1895,6 +1800,7 @@ impl Updater {
     }
 
     pub async fn check_at_boot(&self) -> anyhow::Result<BootCheck> {
+        anyhow::ensure!(can_update_at_boot(), "Piton engine boot updates are disabled");
         let manifest = fetch_latest(&self.edge_url).await?;
         let data_dir = channel::data_dir().context("this engine has no data directory")?;
         let last = transaction::read(data_dir);
@@ -1918,6 +1824,7 @@ impl Updater {
         manifest: &Manifest,
         limit: Duration,
     ) -> anyhow::Result<PreparedBootUpdate> {
+        anyhow::ensure!(can_update_at_boot(), "Piton engine boot updates are disabled");
         let InstallKind::Managed { app_root } = detect_install() else {
             bail!("only a managed install updates itself at boot");
         };
@@ -2111,8 +2018,7 @@ async fn prepare_this_install(
                 Offer::Current => return Ok(None),
             }
             let parent = bundle.parent().context("app bundle has no parent directory")?;
-            let download = artifact_size(edge_url, manifest, &mac_app_artifact(&manifest.version))
-                .await
+            let download = artifact_size(manifest, &mac_app_artifact(&manifest.version))
                 .unwrap_or(transaction::UNKNOWN_ARTIFACT_BYTES);
             if let Err(why) = transaction::ensure_room(data_dir, parent, download.saturating_mul(2)) {
                 bail!(why);
@@ -2141,13 +2047,12 @@ async fn prepare_this_install(
             if !version_newer(&manifest.version, &from) {
                 return Ok(None);
             }
-            let download = artifact_size(edge_url, manifest, &windows::artifact(&manifest.version))
-                .await
+            let download = artifact_size(manifest, &windows::artifact(&manifest.version))
                 .unwrap_or(transaction::UNKNOWN_ARTIFACT_BYTES);
-            if let Err(why) = transaction::ensure_room(data_dir, &directory, download) {
+            if let Err(why) = transaction::ensure_room(data_dir, &directory, download.saturating_mul(3)) {
                 bail!(why);
             }
-            let incoming = windows::stage(edge_url, manifest, &directory).await?;
+            let incoming = windows::stage_trial(edge_url, manifest, &directory).await?;
             Ok(Some(PreparedInstall {
                 from,
                 layout: Some(transaction::Layout::WindowsFolder { directory, incoming }),
@@ -2306,8 +2211,7 @@ pub async fn prepare_install(
     let download = if app_root.join(&manifest.version).join("piton").exists() {
         0
     } else {
-        artifact_size(edge_url, manifest, &headless_artifact(&manifest.version))
-            .await
+        artifact_size(manifest, &headless_artifact(&manifest.version))
             .unwrap_or(transaction::UNKNOWN_ARTIFACT_BYTES)
     };
     if let Err(why) = transaction::ensure_room(data_dir, app_root, download) {
@@ -2317,11 +2221,8 @@ pub async fn prepare_install(
     Ok(())
 }
 
-async fn artifact_size(edge_url: &str, manifest: &Manifest, file: &str) -> Option<u64> {
-    let base = manifest.channel.base(&release_base(edge_url).ok()?);
-    let url = format!("{base}/{file}");
-    let response = http_client().ok()?.head(&url).send().await.ok()?;
-    response.status().is_success().then(|| response.content_length())?
+fn artifact_size(manifest: &Manifest, file: &str) -> Option<u64> {
+    manifest.files.get(file).map(|meta| meta.size).filter(|size| *size > 0)
 }
 
 #[derive(Debug, Default)]
@@ -2453,8 +2354,8 @@ mod tests {
 
     #[test]
     fn piton_never_updates_from_an_upstream_or_link_server() {
-        for endpoint in ["https://edge.zeron.sh", "https://zeron.sh", "https://my-link.example"] {
-            assert!(release_base(endpoint).is_err());
+        for endpoint in ["https://edge.zeron.sh", "https://my-link.example", "http://10.0.0.1"] {
+            assert!(fixture_origin(endpoint).is_none());
         }
         assert!(!auto_update_enabled());
         assert!(!desktop_auto_update_enabled());
@@ -2565,7 +2466,7 @@ mod tests {
         std::fs::create_dir_all(&app_root).unwrap();
         std::fs::create_dir_all(&data).unwrap();
         let (base, server) = serve_nothing().await;
-        let manifest = Manifest { version: "9.9.9".into(), ..Manifest::default() };
+        let manifest = Manifest { version: "9.9.9".into(), files: [(headless_artifact("9.9.9"), FileMeta { size: 1234, sha256: Some("a".repeat(64)) })].into(), ..Manifest::default() };
         let started = std::time::Instant::now();
         let error = install_release_within(&base, &manifest, &app_root, &data, Duration::from_millis(300))
             .await
@@ -2593,7 +2494,7 @@ mod tests {
             version: "9.9.9".into(),
             files: [(
                 headless_artifact("9.9.9"),
-                FileMeta { sha256: Some(format!("{:x}", Sha256::digest(bytes))) },
+                FileMeta { size: bytes.len() as u64, sha256: Some(format!("{:x}", Sha256::digest(bytes))) },
             )]
             .into(),
             ..Manifest::default()
@@ -2957,23 +2858,6 @@ mod tests {
     }
 
     #[test]
-    fn update_feed_override_requires_an_https_base_url() {
-        assert_eq!(
-            validate_release_override(" https://example.com/releases/ ").unwrap(),
-            "https://example.com/releases"
-        );
-        for url in [
-            "http://example.com/releases",
-            "file:///tmp/update",
-            "https://user:password@example.com",
-            "https://example.com?feed=x",
-            "https://example.com/#fragment",
-        ] {
-            assert!(validate_release_override(url).is_err(), "accepted {url}");
-        }
-    }
-
-    #[test]
     fn version_compare() {
         assert!(version_newer("0.1.1", "0.1.0"));
         assert!(version_newer("0.2.0", "0.1.9"));
@@ -2998,16 +2882,13 @@ mod tests {
                 app_root: PathBuf::from("/home/u/.piton/app")
             }
         );
-        assert_eq!(
-            detect_install_from_for_os(
-                Path::new("/Applications/Piton.app/Contents/MacOS/piton"),
-                Some(Path::new("/Users/u")),
-                "macos",
-            ),
-            InstallKind::MacApp {
-                bundle: PathBuf::from("/Applications/Piton.app")
-            }
-        );
+        let install = tempfile::tempdir().unwrap();
+        let bundle = install.path().join("Piton.app");
+        std::fs::create_dir_all(bundle.join("Contents")).unwrap();
+        let exe = bundle.join("Contents/MacOS/piton");
+        assert_eq!(detect_install_from_for_os(&exe, None, "macos"), InstallKind::Unmanaged);
+        std::fs::write(bundle.join("Contents/Info.plist"), catalog::tests::plist("1.0.0")).unwrap();
+        assert_eq!(detect_install_from_for_os(&exe, None, "macos"), InstallKind::MacApp { bundle });
         assert_eq!(
             detect_install_from_for_os(Path::new("/tmp/foo.app/piton"), None, "macos"),
             InstallKind::Unmanaged
@@ -3586,7 +3467,7 @@ mod tests {
 
     #[tokio::test]
     async fn desktop_checker_reports_a_newer_release_on_demand() {
-        let (base, server) = serve_forever(br#"{"version":"999.0.0","files":{}}"#.to_vec()).await;
+        let (base, server) = serve_forever(serde_json::to_vec(&catalog::tests::catalog("999.0.0", b"archive")).unwrap()).await;
         let updater = Updater::spawn_desktop(base);
         let status = updater.check().await.unwrap();
         assert!(status.update_available);
@@ -3632,6 +3513,7 @@ mod tests {
             files: [(
                 headless_artifact("9.9.9"),
                 FileMeta {
+                    size: bytes.len() as u64,
                     sha256: Some(format!("{:x}", Sha256::digest(bytes))),
                 },
             )]
@@ -3675,6 +3557,7 @@ mod tests {
             files: [(
                 headless_artifact("9.9.9"),
                 FileMeta {
+                    size: bytes.len() as u64,
                     sha256: Some(format!("{:x}", Sha256::digest(&bytes))),
                 },
             )]

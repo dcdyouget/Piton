@@ -265,7 +265,7 @@ impl Link {
         // No opened store ever changes identity. Busy engines remain untouched.
         self.status.set("restarting");
         self.publish();
-        let pause = engine::get().pause_for_link().map_err(switch_error)?;
+        let pause = engine::get().pause_supervision().map_err(switch_error)?;
         pause.stop_when_idle().await.map_err(switch_error)?;
         let config = next.as_ref().map(|(c, _)| c.clone());
         off_thread(move || {

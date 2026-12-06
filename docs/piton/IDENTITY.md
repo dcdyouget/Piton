@@ -14,8 +14,8 @@
 | 本机 MCP | proto AgentMcp env、harness 注册名、server/tool 名、grant 临时目录 | `piton` 注册名及工具命名空间；凭据仍按本机权限保护 |
 | 深链 | proto chat/invoke/annotation/file/image/attachment scheme | 全部 `piton-*:`；应用 scheme `piton://` |
 | 插件/模板/主题 | plugins 包名/manifest/SDK，theme 内建 ID；目录均从 data_dir 派生 | Piton 目录/包/manifest/主题 ID；SDK 内部 `zeron` API 可保留以维持内部调用 |
-| 日志/更新 | cli logs、update 安装检测/备份/临时路径/launchd重启 | Piton 前缀；不识别 Zeron 安装与服务；未建立发布渠道前拒绝生产更新 feed |
-| 官方网络 | CLI 默认 edge.zeron.sh + WorkOS ID；updater releases、crash 上传；hosted model list | 本地默认无官方服务，关闭 WorkOS 默认、自动更新与遥测 |
+| 日志/更新 | cli logs、update 安装检测/备份/临时路径/launchd重启 | Piton 前缀，安装包和稳定版目录均使用 Piton 身份 |
+| 官方网络 | CLI 默认 edge.zeron.sh + WorkOS ID；updater releases、crash 上传；hosted model list | 设备更新读取 Piton 自有目录，WorkOS 与上游遥测已关闭 |
 | 链接凭据 | 原版 engine 将 refresh token 写入 data_dir/session.json（0600）；Provider 的原生凭据逻辑另行保留 | Piton 链接改用自有数据根内私有 JSON 文件，不使用 Keychain，不读取或继承旧 Zeron 凭据 |
 
 ## 分工与保留边界
@@ -37,7 +37,7 @@
 - 正式 launchd/通知 fallback 为 `com.dcdyouget.piton`，debug 为 `com.dcdyouget.piton.staging`。bundle/安装脚本的最终检查由 macOS 打包任务记录。
 - 产品账户流程去除后不再需要固定的 WorkOS callback；Provider 自己的固定回调和动态 loopback listener 按原用途保留。没有将第三方 OAuth 的回调端口盲改。
 - 本机 MCP 使用 `piton` 注册名、`piton_discover` / `piton_call` 工具和 `PITON_*` run/token 环境。`piton://` 及 chat/invoke/annotation/file/image/attachment 子 scheme 已在共享 Rust 协议改名。
-- 产品默认不连接官方 edge/WorkOS。engine/client 遥测禁止启动；hosted commercial model list 不启动。Piton 没有发布信任根，生产更新 feed 全部拒绝，应用不创建周期更新任务，自动更新恒关闭；debug 单元测试允许自己的 loopback fixture。
+- 产品默认不连接官方 edge/WorkOS。engine/client 遥测禁止启动；hosted commercial model list 不启动。1.0.0 桌面应用从内置的 Piton OSS HTTPS 稳定版目录检查更新，下载时核验字节数与 SHA-256。用户配置的链接服务器仅用于设备连接。
 - 保留内部 `zeron_*` crate/type、Lua SDK `zeron.luau` / `zeron.*`、`zeron_version` manifest 字段以及内部 peer 协议 header/签名域；如 `x-zeron-sha256`、`x-zeron-caller-device` 与 `zeron-device-link:v1`，须与 edge 一致。这些不会选中 Zeron 数据或进程。上游主题来源/MIT 链接保留。
 
 ## 针对性验证进度

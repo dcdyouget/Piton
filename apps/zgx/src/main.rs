@@ -1,8 +1,6 @@
 #![cfg_attr(all(windows, feature = "beta"), windows_subsystem = "windows")]
 
 mod about;
-#[cfg(all(windows, feature = "beta"))]
-mod windows_install;
 mod acp_registry;
 mod agents;
 mod appshots;
@@ -175,7 +173,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     zeron_update::set_app_version(about::APP_VERSION);
     #[cfg(all(windows, feature = "beta"))]
     {
-        windows_install::complete_if_needed(&argv)?;
         if let Some(dir) = std::env::current_exe().ok().as_deref().and_then(zeron_update::windows::install_directory) {
             zeron_launch::set_full_app_engine(
                 zeron_update::windows::version_files(&dir, about::APP_VERSION).join("engine").join("piton-engine.exe"),
@@ -275,11 +272,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             links::open(url);
         }
     })?;
-    if !relaunch::asked() {
+    if !relaunch::asked() && !about::restarting() {
         quit_prompt::after_quit();
     }
     zeron_voice::release_models();
-    about::install_on_quit();
+    about::after_quit();
     relaunch::after_quit();
     Ok(())
 }

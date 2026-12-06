@@ -112,7 +112,8 @@ foreach ($name in @('LICENSE', 'THIRD_PARTY_NOTICES.md')) { Copy-Item -LiteralPa
 Copy-Item -Path (Join-Path $root 'assets/fonts/licenses/*'), (Join-Path $root 'apps/zgx/fonts/*-OFL.txt') -Destination $licenses
 Copy-Item -LiteralPath (Join-Path $root 'crates/voice/NOTICE.md') -Destination (Join-Path $stage 'licenses/speech-models.txt')
 Copy-Item -LiteralPath (Join-Path $root 'dist/macos/About.txt') -Destination (Join-Path $stage 'About.txt')
-# No upstream/self-update config or completion downloader is included.
+# Used as a fallback for installed-version detection if the PE resource is unavailable.
+[IO.File]::WriteAllText((Join-Path $stage 'piton-version'), $Version)
 Compress-Archive -Path (Join-Path $stage '*') -DestinationPath (Join-Path $out "$stem.zip") -Force
 & $iscc /Qp "/DAppVersion=$Version" "/DFileVersion=$(($Version -split '-')[0])" "/DPackageDir=$stage" "/DOutputDir=$out" (Join-Path $root 'dist/windows/piton.iss')
 if ($LASTEXITCODE -ne 0) { throw 'Piton installer build failed' }
@@ -124,4 +125,4 @@ $checksums = foreach ($name in $artifacts) {
 }
 $checksums | Set-Content -LiteralPath (Join-Path $out 'SHA256SUMS.txt') -Encoding utf8NoBOM
 Write-Host "Packaged: $out/$stem.zip and $out/$stem-setup.exe"
-Write-Host 'Unsigned local artifacts only; no installation, signing, publication or self-update feed.'
+Write-Host 'Unsigned local artifacts; publish separately to the Piton release catalog.'

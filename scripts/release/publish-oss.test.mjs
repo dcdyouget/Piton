@@ -140,7 +140,7 @@ test('three platforms validate but only four desktop files reach OSS before swit
   }
   assert(events.filter(e => !e.signed).every(e => ['GET', 'HEAD'].includes(e.method)));
   assert.match(await readFile(summaryFile, 'utf8'), /android-arm64/);
-  assert.match(await readFile(summaryFile, 'utf8'), /application auto-update is unchanged/);
+  assert.match(await readFile(summaryFile, 'utf8'), /stable catalog/);
 });
 
 test('same release is idempotent without re-uploading immutable objects; different content is refused', async t => {

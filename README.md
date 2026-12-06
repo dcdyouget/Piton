@@ -1,6 +1,6 @@
 # Piton
 
-Piton is a personal, local-first coding-agent workspace derived from [Zeron](https://github.com/zeronsh/zeron). It retains the upstream repository history and MIT license. The first release targets **macOS**, with an optional self-hosted Linux relay.
+Piton is a personal, local-first coding-agent workspace derived from [Zeron](https://github.com/zeronsh/zeron). It retains the upstream repository history and MIT license. Release packages are available for Apple Silicon Macs, Windows x64 and Android arm64, with an optional self-hosted Linux relay.
 
 Use local agents without a Piton account. To connect trusted devices, open **Settings → Link**, enter your own server domain and join key, and connect. Provider sign-ins (Claude, Codex and others) remain independent.
 
@@ -27,13 +27,17 @@ bash scripts/build-piton-macos.sh
 bash scripts/package-piton-macos.sh
 ```
 
-The macOS scripts build Piton only; they do not install over an existing application. Until a verified Piton release channel exists, application self-update is disabled.
+Install the first update-capable version (1.0.0) manually. For subsequent releases,
+open **Settings → About & updates** in the desktop app to download the verified archive and
+restart. Android Settings can check for a release and open its GitHub artifact.
+Download the ZIP, extract the signed APK and confirm installation on the phone.
 
 ## Self-hosting
 
 The relay uses open-source workerd with SQLite-backed Durable Objects. It reuses the upstream registry, chat and device protocols, with a separate authenticated Piton entry point and SQLite attachment storage. See [relay setup, backups and rollback](docs/piton/EDGE.md). Production endpoints require HTTPS. Join and management keys are separate.
 
-The original Cloudflare deployment and public installer are not Piton deployment paths. GitHub Actions remain disabled while the new macOS release process is validated.
+The manual **Piton release** GitHub Actions workflow builds the clients and
+publishes the stable download catalog. See the [release guide](docs/piton/RELEASE.md).
 
 ## Project notes
 

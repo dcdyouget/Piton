@@ -82,14 +82,29 @@ local function skip(list: { any })
 	}
 end
 
--- Application updates are disabled until Piton has its own reviewed channel.
-local function zeron_here(): any? return nil end
+local function piton_here(): any?
+	local a: any = about:get()
+	if not a or not a.self_updating or a.blocker then return nil end
+	local flow = a.flow or "idle"
+	if flow == "installed" or (flow == "idle" and (not a.available or a.held or a.error)) then
+		return nil
+	end
+	local phase = if flow == "idle" then "available" else flow
+	if phase == "failed" and not a.available then return nil end
+	return {
+		id = "here:piton", device = "", device_name = "", here = true, connected = true,
+		kind = "piton", installed = a.app_version, latest = a.flow_version or a.latest,
+		phase = phase, active = phase == "downloading" or phase == "installing",
+		message = if a.notice then locale.s(`settings.about.state.{a.notice}`) else a.flow_error,
+		action = if phase == "ready" then "restart" elseif phase == "failed" then "retry"
+			elseif phase == "available" then "update" else nil,
+	}
+end
 
 local rows = ui.computed(function(): { any }
 	local out: { any } = {}
 	local passed = skipped:get()
 	local function add(r: any)
-		if r.kind == "piton" or r.kind == "zeron" then return end
 		if r.kind == "agent" then
 			r = table.clone(r)
 			r.action = if r.phase == "available" then "steps" elseif r.phase == "failed" then "check" else nil
@@ -99,13 +114,13 @@ local rows = ui.computed(function(): { any }
 			table.insert(out, r)
 		end
 	end
-	local here = zeron_here()
+	local here = piton_here()
 	if here then
 		add(here)
 	end
 	local given: any = agents:get()
 	for _, r in (given and given.rows) or {} do
-		add(r)
+		if r.kind == "agent" then add(r) end
 	end
 	return out
 end)
@@ -213,10 +228,8 @@ local function line_of(r: any): string
 	elseif p == "verifying" then
 		return locale.s("shell.updates.verifying")
 	elseif p == "ready" then
-		local n = running_on("", true)
-		if n > 0 then
-			return locale.s("shell.updates.stops_chats", { n = n })
-		end
+		if r.message then return r.message end
+		if running_on("", true) > 0 then return locale.s("settings.about.state.busy") end
 		return locale.s("shell.updates.ready", { version = r.latest or "" })
 	elseif p == "updated" then
 		return if r.installed
@@ -245,6 +258,7 @@ end
 local function label_of(r: any): string
 	local a = r.action
 	if a == "update" then
+		if r.kind == "piton" and r.here then return locale.s("settings.about.state.download") end
 		if r.kind == "piton" and not r.here and running_on(r.device, false) > 0 then
 			return locale.s("shell.updates.update_anyway")
 		end
@@ -293,10 +307,15 @@ local function act(r: any, close: () -> ())
 			asked_this_run = true
 			restarted_from:set(about_now and about_now.app_version)
 		end
-		ui.call("about.apply", {}):after(function() end, function(err: any)
+		ui.call("about.apply", { action = if a == "restart" then "restart" else "download" }):after(function() end, function(err: any)
 			asked_this_run = false
 			restarted_from:set(nil)
-			failed(name, err)
+			local latest: any = about:peek()
+			if latest.notice then
+				failed(name, locale.s(`settings.about.state.{latest.notice}`))
+			else
+				failed(name, if type(err) == "table" then err.message else err)
+			end
 		end)
 	elseif r.kind == "piton" then
 		ui.call("updates.apply_zeron", { device = r.device }):after(function() end, function(err: any)

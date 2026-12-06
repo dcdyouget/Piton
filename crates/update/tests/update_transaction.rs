@@ -198,8 +198,20 @@ impl Rig {
         let exe = std::env::current_exe().unwrap();
         std::fs::copy(&exe, directory.join("piton.exe")).unwrap();
         std::fs::copy(&exe, incoming.join("piton.exe")).unwrap();
+        // A Windows transaction installs target resources side by side before trialling
+        // the new engine. The running desktop remains at the original path until commit.
+        use sha2::{Digest, Sha256};
+        let target = directory.join("beta/2.0.0");
+        std::fs::create_dir_all(target.join("engine")).unwrap();
+        std::fs::create_dir_all(target.join("ui")).unwrap();
+        std::fs::copy(&exe, target.join("engine/piton-engine.exe")).unwrap();
+        std::fs::write(target.join("engine/behavior"), behavior).unwrap();
+        std::fs::write(target.join("ui/app.luau"), "").unwrap();
+        std::fs::write(directory.join("piton-version"), "1.0.0").unwrap();
+        std::fs::write(incoming.join("from"), "1.0.0").unwrap();
+        std::fs::write(incoming.join(".engine-trial"), "").unwrap();
+        std::fs::write(incoming.join("sha256"), format!("{:x}", Sha256::digest(std::fs::read(&exe).unwrap()))).unwrap();
         std::fs::write(directory.join("behavior"), "ok").unwrap();
-        std::fs::write(incoming.join("behavior"), behavior).unwrap();
         rig.windows = Some((directory, incoming.join("piton.exe")));
         rig
     }
