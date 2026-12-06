@@ -49,7 +49,7 @@ pub(super) fn managed_directory(exe: &Path) -> Option<PathBuf> {
     }
     let engine = exe.parent()?;
     let folder = engine.parent()?.parent()?;
-    if exe.file_name()? != "piton.exe" || engine.file_name()? != "engine" || folder.file_name()? != BETA {
+    if exe.file_name()? != "piton-engine.exe" || engine.file_name()? != "engine" || folder.file_name()? != BETA {
         return None;
     }
     let directory = folder.parent()?;
@@ -154,7 +154,7 @@ async fn stage_package(
     std::fs::remove_file(&archive)?;
     ensure!(
         files_complete(&version_files(&unpacked, &manifest.version)) || !unpacked.join(BETA).exists(),
-        "the package has no {BETA}\\{}\\engine\\piton.exe",
+        "the package has no {BETA}\\{}\\engine\\piton-engine.exe",
         manifest.version
     );
     let staged = temporary.path().join("piton.exe");
@@ -189,7 +189,7 @@ fn install_version_files(staged: &Path, directory: &Path) -> anyhow::Result<()> 
 }
 
 fn files_complete(files: &Path) -> bool {
-    files.join("engine").join("piton.exe").is_file() && files.join("ui").join("app.luau").is_file()
+    files.join("engine").join("piton-engine.exe").is_file() && files.join("ui").join("app.luau").is_file()
 }
 
 fn remove_whole(dir: &Path) -> bool {
@@ -818,6 +818,9 @@ mod tests {
         std::fs::write(dir.path().join(CONFIG), "{}").unwrap();
         assert!(is_managed(&exe));
         assert!(!is_managed(&dir.path().join("another.exe")));
+        let engine = version_files(dir.path(), "0.2.139").join("engine").join("piton-engine.exe");
+        assert_eq!(managed_directory(&engine).as_deref(), Some(dir.path()));
+        assert_eq!(managed_directory(&engine.with_file_name("piton.exe")), None);
     }
 
     #[test]
@@ -862,7 +865,7 @@ mod tests {
         let incoming = stage.path().join(PACKAGE).join(BETA).join("0.2.139");
         std::fs::create_dir_all(incoming.join("engine")).unwrap();
         std::fs::create_dir_all(incoming.join("ui")).unwrap();
-        std::fs::write(incoming.join("engine").join("piton.exe"), "").unwrap();
+        std::fs::write(incoming.join("engine").join("piton-engine.exe"), "").unwrap();
         std::fs::write(incoming.join("ui").join("app.luau"), "").unwrap();
         install_version_files(&staged, install.path()).unwrap();
         let stable = version_files(install.path(), "0.2.139");
@@ -883,7 +886,7 @@ mod tests {
         std::fs::create_dir_all(running.join("engine")).unwrap();
         std::fs::create_dir_all(running.join("ui")).unwrap();
         std::fs::write(running.join("ui").join("app.luau"), "").unwrap();
-        let engine = running.join("engine").join("piton.exe");
+        let engine = running.join("engine").join("piton-engine.exe");
         std::fs::write(&engine, "").unwrap();
         let lock = NoDeleteHandle::open(&engine);
         remove_version_files(install.path(), Some("0.2.139"));
@@ -916,7 +919,7 @@ mod tests {
         std::fs::create_dir_all(files.join("ui")).unwrap();
         assert!(incomplete_install(&exe, "0.2.139").is_some());
         std::fs::create_dir_all(files.join("engine")).unwrap();
-        std::fs::write(files.join("engine").join("piton.exe"), "").unwrap();
+        std::fs::write(files.join("engine").join("piton-engine.exe"), "").unwrap();
         assert!(incomplete_install(&exe, "0.2.139").is_some());
         std::fs::write(files.join("ui").join("app.luau"), "").unwrap();
         assert_eq!(incomplete_install(&exe, "0.2.139"), None);

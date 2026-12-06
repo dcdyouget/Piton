@@ -13,6 +13,8 @@ import android.util.Log
 import kotlinx.coroutines.CompletableDeferred
 import com.dcdyouget.piton.design.Appearance
 import com.dcdyouget.piton.design.ThemeMode
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
@@ -137,7 +139,7 @@ class AppModel(private val app: Application) {
 
     private val profileKey get() = activeLink?.identity?.profileId ?: "unlinked"
     private val sessionSettings get() = app.getSharedPreferences("piton-session-$profileKey", 0)
-    val drafts = Drafts(app) { profileKey }
+    val drafts get() = Drafts(app, profileKey)
 
     private val persistsNewSession get() = !launch.demo
     private var volatileNewSessionText = ""
@@ -181,10 +183,14 @@ class AppModel(private val app: Application) {
     private var refreshScheduled = false
 
     private var clientGeneration = 0L
+    private var booted = false
+    private val linkAttempts = LinkAttemptGate()
+    private var linkJob: Job? = null
 
     fun boot(options: LaunchOptions) {
+        if (booted) return
+        booted = true
         launch = options
-        if (_client.value != null) return
         if (options.signedOut) credentials.clear()
         if (options.demo) lastDraft = NewSessionDraft()
         watchNetwork()
@@ -244,6 +250,7 @@ class AppModel(private val app: Application) {
             val client = if (demo) CoreClient(config, Credentials.Demo(demoOptions()), listener)
                 else CoreClient.newLinked(config, link!!.identity, link.key, listener)
             activeLink = link
+            freshSideChats = sessionSettings.getStringSet("freshSideChats", emptySet())!!.toSet()
             lastDraft = storedDraft()
             _client.value = client
             client.setNetworkOnline(networkPath.online)
@@ -256,7 +263,7 @@ class AppModel(private val app: Application) {
         }
     }
 
-    fun startDemo() { start(demo = true) }
+    fun startDemo() { cancelLink(); start(demo = true) }
     val edgeUrl: String get() = activeLink?.identity?.endpoint ?: credentials.stored()?.identity?.endpoint ?: "https://localhost.invalid"
 
     private val deviceId: String
@@ -271,27 +278,42 @@ class AppModel(private val app: Application) {
     private fun deviceName(): String =
         Settings.Global.getString(app.contentResolver, Settings.Global.DEVICE_NAME) ?: Build.MODEL
 
+    fun cancelLink() {
+        linkAttempts.cancel()
+        linkJob?.cancel()
+        linkJob = null
+        linking.value = false
+    }
+
     fun connectLink(endpoint: String, key: String) {
-        if (linking.value) return
+        cancelLink()
+        val attempt = linkAttempts.begin()
         linking.value = true
         signInError.value = null
-        scope.launch {
+        linkJob = scope.launch {
             try {
                 val identity = verifyPitonLink(endpoint.trim(), key)
+                if (!linkAttempts.isCurrent(attempt)) return@launch
                 val link = CredentialStore.StoredLink(identity, key)
-                // Verify before retiring the old client. Stop only this mobile viewport.
+                // No suspension after the fence: only this verified attempt may commit.
                 credentials.store(link)
                 signOutLocally(forget = false)
                 start(link = link)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
-                signInError.value = "Link failed. Check the HTTPS server address and key."
+                if (linkAttempts.isCurrent(attempt))
+                    signInError.value = "Link failed. Check the HTTPS server address and key."
             } finally {
-                linking.value = false
+                if (linkAttempts.isCurrent(attempt)) {
+                    linking.value = false
+                    linkJob = null
+                }
             }
         }
     }
 
-    fun signOut() = signOutLocally(forget = true)
+    fun signOut() { cancelLink(); signOutLocally(forget = true) }
 
     private fun signOutLocally(forget: Boolean) {
         clientGeneration++
@@ -308,6 +330,8 @@ class AppModel(private val app: Application) {
         if (!wasDemo) {
             if (forget) credentials.clear()
         }
+        openChats.clear()
+        composerSinks.clear()
         activeLink = null
         lastDraft = NewSessionDraft()
         newSessionText = ""
@@ -324,7 +348,7 @@ class AppModel(private val app: Application) {
             is ClientEvent.ComposerChanged -> _sessionEvents.tryEmit(event.chatId)
             is ClientEvent.ConnectivityChanged -> _connectivity.value = event.connectivity
             is ClientEvent.AuthRefreshed -> Unit
-            is ClientEvent.AuthExpired -> signOutLocally(forget = false)
+            is ClientEvent.AuthExpired -> { cancelLink(); signOutLocally(forget = false) }
         }
     }
 
@@ -475,7 +499,7 @@ class AppModel(private val app: Application) {
 
     val cloudOffered: Boolean get() = false
 
-    val terminals = TerminalStore(app) { _client.value }
+    val terminals = TerminalStore(app, { profileKey }) { _client.value }
 
     fun sideChats(chatId: String): List<SessionRow> =
         com.dcdyouget.piton.ui.sideChatsOf(_client.value?.childSessions(chatId).orEmpty())
@@ -502,10 +526,10 @@ class AppModel(private val app: Application) {
         return handle?.subagents().orEmpty()
     }
 
-    private var freshSideChats: Set<String> = settings.getStringSet("freshSideChats", emptySet())!!.toSet()
+    private var freshSideChats: Set<String> = sessionSettings.getStringSet("freshSideChats", emptySet())!!.toSet()
         set(value) {
             field = value
-            settings.edit().putStringSet("freshSideChats", value).apply()
+            sessionSettings.edit().putStringSet("freshSideChats", value).apply()
         }
 
     fun isFreshSideChat(id: String) = id in freshSideChats

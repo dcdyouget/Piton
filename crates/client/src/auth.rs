@@ -266,6 +266,12 @@ fn base64url_decode(input: &str) -> Option<Vec<u8>> {
 
 enum Mode {
     Demo,
+    Link {
+        config: piton_link::LinkConfig,
+        edge_url: String,
+        bearer: String,
+        gate: tokio::sync::Mutex<()>,
+    },
     StaticBearer {
         bearer: String,
     },
@@ -292,7 +298,10 @@ impl TokenProvider {
         use crate::config::Credentials;
         let mode = match credentials {
             Credentials::Demo(_) => Mode::Demo,
-            Credentials::Link { key, .. } => Mode::StaticBearer { bearer: key.clone() },
+            Credentials::Link { config, key } => Mode::Link {
+                config: config.clone(), edge_url: edge_url.to_owned(), bearer: key.clone(),
+                gate: tokio::sync::Mutex::new(()),
+            },
             Credentials::Dev { user_id, org_id } => Mode::StaticBearer {
                 bearer: if org_id.is_empty() {
                     user_id.clone()
@@ -327,6 +336,24 @@ impl TokenProvider {
                 "demo mode has no edge credentials".into(),
             )),
             Mode::StaticBearer { bearer } => Ok(bearer.clone()),
+            Mode::Link { config, edge_url, bearer, gate } => {
+                // Cached documents remain usable offline. Only network access needs
+                // a freshly verified identity; never attach a replacement server to
+                // this client's already-open store, including after a reconnect.
+                let _guard = gate.lock().await;
+                if self.expired.load(Ordering::Acquire) {
+                    return Err(ClientError::Auth("Reconnect in Link settings".into()));
+                }
+                if edge_url != &config.endpoint || config.validate().is_err() {
+                    return Err(self.expire_link("Invalid saved link identity"));
+                }
+                match piton_link::verify(edge_url, bearer).await {
+                    Ok(current) if &current == config => Ok(bearer.clone()),
+                    Ok(_) => Err(self.expire_link("The server identity changed; reconnect in Link settings")),
+                    Err(piton_link::Error::Unavailable) => Err(ClientError::Network("The link server is unavailable".into())),
+                    Err(_) => Err(self.expire_link("The link was rejected; reconnect in Link settings")),
+                }
+            }
             Mode::WorkOs {
                 edge_url,
                 org_id,
@@ -355,6 +382,13 @@ impl TokenProvider {
                 }
             }
         }
+    }
+
+    fn expire_link(&self, reason: &str) -> ClientError {
+        if !self.expired.swap(true, Ordering::AcqRel) {
+            self.events.ordered(ClientEvent::AuthExpired { reason: reason.into() });
+        }
+        ClientError::Auth(reason.into())
     }
 }
 
@@ -468,21 +502,140 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn piton_link_bearer_does_not_derive_identity_or_refresh_workos() {
-        let collect = Arc::new(Collect(Mutex::new(Vec::new())));
-        let events = EventPump::new(collect);
-        let credentials = crate::config::Credentials::Link {
-            user_id: "stable-user".into(), org_id: "stable-space".into(),
-            key: "opaque-link-key".into(),
+    // Run the HTTP development opt-in in a dedicated process, never mutate the
+    // environment of the parallel Rust test runner.
+    #[test]
+    fn piton_link_revalidates_identity_rotation_and_offline_cache() {
+        const CHILD: &str = "PITON_CLIENT_LINK_TEST_CHILD";
+        if std::env::var_os(CHILD).is_none() {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "auth::tests::piton_link_revalidates_identity_rotation_and_offline_cache", "--nocapture"])
+                .env(CHILD, "1").env("PITON_LINK_ALLOW_LOOPBACK_HTTP", "1")
+                .status().unwrap();
+            assert!(status.success());
+            return;
+        }
+        tokio::runtime::Runtime::new().unwrap().block_on(link_identity_regression());
+    }
+
+    async fn link_identity_regression() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use crate::config::Credentials;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let endpoint = format!("http://{}", listener.local_addr().unwrap());
+        let expected = piton_link::LinkConfig {
+            endpoint: endpoint.clone(), protocol_version: 1, server_id: "server-a".into(),
+            space_id: "stable-space".into(), identity: piton_link::Identity {
+                user_id: "stable-user".into(), org_id: "stable-space".into(),
+            },
         };
-        let provider = TokenProvider::new(&credentials, "https://must-not-be-contacted.invalid", events);
-        assert_eq!(credentials.user_id(), "stable-user");
-        assert_eq!(credentials.org_id(), "stable-space");
-        assert_eq!(provider.bearer().await.unwrap(), "opaque-link-key");
-        provider.update_tokens(AuthTokens { access_token: "other".into(), refresh_token: "other".into() });
-        assert_eq!(provider.bearer().await.unwrap(), "opaque-link-key");
-        assert!(!format!("{credentials:?}").contains("opaque-link-key"));
+        let state = Arc::new(Mutex::new((200u16, expected.clone())));
+        let allowed_key = Arc::new(Mutex::new("test-key-one".to_string()));
+        let requests = Arc::new(Mutex::new(Vec::<String>::new()));
+        let (server_state, seen) = (state.clone(), requests.clone());
+        let server_key = allowed_key.clone();
+        let server = tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut input = Vec::new();
+                loop {
+                    let mut part = [0u8; 1024];
+                    let n = socket.read(&mut part).await.unwrap();
+                    if n == 0 { break; }
+                    input.extend_from_slice(&part[..n]);
+                    if input.windows(4).any(|w| w == b"\r\n\r\n") { break; }
+                }
+                let request = String::from_utf8(input).unwrap();
+                let authorized = request.lines().any(|line| line.split_once(':').is_some_and(|(name, value)|
+                    name.eq_ignore_ascii_case("authorization") && value.trim() == format!("Bearer {}", lock(&server_key).as_str())));
+                lock(&seen).push(request);
+                let (status, identity) = lock(&server_state).clone();
+                let status = if authorized { status } else { 401 };
+                // The identity endpoint does not return its own endpoint field.
+                let body = serde_json::json!({"protocolVersion": identity.protocol_version,
+                    "serverId": identity.server_id, "spaceId": identity.space_id,
+                    "identity": identity.identity}).to_string();
+                let response = format!("HTTP/1.1 {status} Test\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+                let _ = socket.write_all(response.as_bytes()).await;
+            }
+        });
+        let make = |config: piton_link::LinkConfig, key: &str| {
+            let events = Arc::new(Collect(Mutex::new(Vec::new())));
+            let pump = EventPump::new(events.clone());
+            pump.start(tokio_util::sync::CancellationToken::new());
+            let credentials = Credentials::Link { config, key: key.into() };
+            (TokenProvider::new(&credentials, &endpoint, pump), events, credentials)
+        };
+        let (tokens, _, creds) = make(expected.clone(), "test-key-one");
+        assert_eq!(creds.user_id(), "stable-user");
+        assert_eq!(creds.org_id(), "stable-space");
+        assert!(!format!("{creds:?}").contains("test-key-one"));
+        assert_eq!(tokens.bearer().await.unwrap(), "test-key-one");
+        tokens.update_tokens(AuthTokens { access_token: "other".into(), refresh_token: "other".into() });
+        assert_eq!(tokens.bearer().await.unwrap(), "test-key-one");
+        *lock(&allowed_key) = "test-key-two".into();
+        assert!(matches!(tokens.bearer().await, Err(ClientError::Auth(_))), "rotated-away key is rejected");
+        let (rotated, _, rotated_creds) = make(expected.clone(), "test-key-two");
+        assert_eq!(rotated.bearer().await.unwrap(), "test-key-two");
+        assert_eq!(expected.profile_id(), match &rotated_creds {
+            Credentials::Link { config, .. } => config.profile_id(), _ => unreachable!(),
+        });
+        for field in ["server", "space", "org", "user", "protocol"] {
+            let (tokens, events, _) = make(expected.clone(), "test-key-two");
+            assert!(tokens.bearer().await.is_ok());
+            let mut changed = expected.clone();
+            match field {
+                "server" => changed.server_id = "replacement-server".into(),
+                "space" => changed.space_id = "replacement-space".into(),
+                "org" => changed.identity.org_id = "replacement-org".into(),
+                "user" => changed.identity.user_id = "replacement-user".into(),
+                _ => changed.protocol_version = 2,
+            }
+            *lock(&state) = (200, changed);
+            assert!(matches!(tokens.bearer().await, Err(ClientError::Auth(_))));
+            *lock(&state) = (200, expected.clone());
+            assert!(matches!(tokens.bearer().await, Err(ClientError::Auth(_))), "no hot identity reattachment");
+            tokio::time::timeout(Duration::from_secs(2), async {
+                while lock(&events.0).is_empty() { tokio::task::yield_now().await; }
+            }).await.unwrap();
+            assert_eq!(lock(&events.0).iter().filter(|e| matches!(e, ClientEvent::AuthExpired { .. })).count(), 1);
+        }
+        let (rejected, _, _) = make(expected.clone(), "test-key-two");
+        *lock(&state) = (401, expected.clone());
+        assert!(matches!(rejected.bearer().await, Err(ClientError::Auth(_))));
+        *lock(&state) = (503, expected.clone());
+        assert!(matches!(rotated.bearer().await, Err(ClientError::Network(_))));
+        assert!(!rotated.expired.load(Ordering::Acquire));
+        *lock(&state) = (200, expected.clone());
+        assert_eq!(rotated.bearer().await.unwrap(), "test-key-two", "transient outage permits retry");
+        let mut wrong_endpoint = expected.clone();
+        wrong_endpoint.endpoint = "https://different.invalid".into();
+        let (wrong, _, _) = make(wrong_endpoint, "test-key-two");
+        let count = lock(&requests).len();
+        assert!(matches!(wrong.bearer().await, Err(ClientError::Auth(_))));
+        assert_eq!(lock(&requests).len(), count, "endpoint mismatch must not send credentials");
+        for request in lock(&requests).iter() {
+            assert_eq!(request.lines().next().unwrap(), "GET /link/identity HTTP/1.1");
+            assert!(request.to_ascii_lowercase().contains("authorization: bearer test-key-"));
+        }
+        server.abort(); let _ = server.await;
+        assert!(matches!(rotated.bearer().await, Err(ClientError::Network(_))));
+        // Persist an actual registry before recreating an offline linked client.
+        let dir = tempfile::tempdir().unwrap();
+        let (store, mut registry) = crate::live::LiveBackend::open(dir.path(), "test-phone").unwrap();
+        registry.upsert_device(&zeron_proto::Device {
+            id: "cached-host".into(), name: "Cached offline host".into(), platform: "macos".into(),
+            last_seen_at: None, created_at: None, version: None, cursor_sdk_version: None,
+            capabilities: vec![],
+        }).unwrap();
+        store.save_snapshot(zeron_doc::REGISTRY_DOC_ID, &registry.to_bytes().unwrap()).unwrap();
+        drop(store);
+        let mut config = crate::config::ClientConfig::new(&endpoint, dir.path());
+        config.device_id = "test-phone".into();
+        let client = crate::Client::new(config, rotated_creds, Arc::new(crate::events::NullListener)).unwrap();
+        client.set_network_online(false);
+        assert!(client.workspace().devices.iter().any(|d| d.name == "Cached offline host"));
+        client.shutdown();
     }
 
     fn expired_jwt() -> String {

@@ -191,6 +191,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Windows link and credential ACL tests failed' }
       - name: Build and package Windows release
         run: ./scripts/package-piton-windows.ps1 -Version $env:PITON_VERSION
+      - name: Smoke test Windows installation and uninstall in the disposable runner
+        run: ./scripts/test-piton-windows-package.ps1 -Version $env:PITON_VERSION
       - name: Prepare verified Windows artifact metadata
         run: |
           $root = Join-Path $env:GITHUB_WORKSPACE 'target/piton/release-artifacts'

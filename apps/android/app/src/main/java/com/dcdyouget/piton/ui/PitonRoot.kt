@@ -78,8 +78,10 @@ fun PitonRoot(model: AppModel) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
             val client by model.client.collectAsState()
             Box(Modifier.fillMaxSize()) {
-                AnimatedContent(client != null, transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "root") { signedIn ->
-                    if (signedIn) MainNav(model) else SignInScreen(model)
+                // Each client owns its navigation, handles, effects and draft snapshots.
+                // Do not keep an outgoing client's screens alive for an animation.
+                key(client) {
+                    if (client != null) MainNav(model) else SignInScreen(model)
                 }
                 com.dcdyouget.piton.voice.VoiceHost(model.voice)
             }

@@ -73,11 +73,12 @@ fun NewSessionScreen(
 ) {
     val workspace by model.workspace.collectAsState()
     val client by model.client.collectAsState()
+    val owner = remember { model.client.value }
     var draft by remember { mutableStateOf(model.lastDraft) }
     val composer = remember { ComposerModel(model.newSessionText).apply { images.addAll(model.newSessionImages) } }
     var created by remember { mutableStateOf(false) }
     fun rememberDraft() {
-        if (created) return
+        if (created || model.client.value !== owner) return
         model.lastDraft = draft
         model.newSessionText = composer.text
         model.newSessionImages = composer.images.toList()
@@ -158,7 +159,7 @@ fun NewSessionScreen(
     LaunchedEffect(Unit) { if (focusOnAppear) focus.requestFocus() }
 
     fun createOnCloud() {
-        if (starting) return
+        if (starting || model.client.value !== owner) return
         fun outOfCredits() = scope.launch {
             if (snackbar.showSnackbar(com.dcdyouget.piton.core.CloudStore.OUT_OF_CREDITS, "Add credits") == androidx.compose.material3.SnackbarResult.ActionPerformed) onOpenBilling()
         }
@@ -170,6 +171,7 @@ fun NewSessionScreen(
         scope.launch {
             try {
                 val id = model.createCloudSession(draft.copy(model = draft.model ?: choice?.model?.id), composer.encoded(), composer.images.map { it.outgoing })
+                if (model.client.value !== owner) return@launch
                 created = true
                 model.newSessionText = ""
                 model.newSessionImages = emptyList()
@@ -183,6 +185,7 @@ fun NewSessionScreen(
     }
 
     fun create() {
+        if (model.client.value !== owner) return
         model.lastDraft = draft
         if (runsOnCloud) return createOnCloud()
         val id = model.createSession(draft.copy(model = draft.model ?: choice?.model?.id), composer.encoded(), composer.images.map { it.outgoing })

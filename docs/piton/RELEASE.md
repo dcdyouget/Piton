@@ -83,6 +83,6 @@ Android keystore 仅在签名步骤解码到 runner 临时目录，以 `0600` �
 - prepare 正常 main 输入通过；错误版本、非 main 分支、错误 SHA 三个反例均按预期拒绝。
 - `node --test scripts/release/*.test.mjs` 本机运行 15 项通过（含两个 multipart 子测试）。
 - 实施阶段已配置仓库 variables/secrets 和 Android 签名材料；由发布操作者完成的真实 OSS 预检已验证 Piton 路径写入、读取与删除。工作流内预检仍会在每次发布前重新执行。
-- prepare 会执行 `node --test scripts/release/*.test.mjs`；macOS 打包后执行隔离的 release engine 认证测试；Windows 使用相同 release target 执行 `piton-link` 库测试（含凭据 ACL）。
+- prepare 会执行 `node --test scripts/release/*.test.mjs`；macOS 打包后执行隔离的 release engine 认证测试；Windows 使用相同 release target 执行 `piton-link` 库测试（含凭据 ACL）。 Windows 打包后、生成 artifact manifest 前运行 `test-piton-windows-package.ps1`，仅在 GitHub 临时 runner 的独立目录验证 silent 安装、版本、资源、CRT、卸载及数据哨兵；不启动 GUI，也不代表 GUI 联测通过。
 - 三平台 GitHub 构建、产物安装和正式版本上传尚未记录为通过。
 - 首次成功运行后应补充：run URL、源 SHA、版本、三平台产物 SHA-256、实际 OSS 下载目录及安装验证结果。

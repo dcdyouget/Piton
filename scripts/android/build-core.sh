@@ -35,5 +35,5 @@ fi
 
 cargo build --locked -p zeron-mobile-bindgen --profile mobile
 "$ROOT/target/mobile/uniffi-bindgen" generate --library "$LIB" --language kotlin \
-  --no-format --out-dir "$OUT/kotlin"
+  --metadata-no-deps --no-format --out-dir "$OUT/kotlin"
 echo "kotlin bindings: $OUT/kotlin"

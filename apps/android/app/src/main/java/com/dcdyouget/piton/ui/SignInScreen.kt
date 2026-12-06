@@ -30,6 +30,7 @@ fun SignInScreen(model: AppModel) {
 
 @Composable
 fun LinkFields(model: AppModel) {
+    DisposableEffect(model) { onDispose { model.cancelLink() } }
     var endpoint by remember { mutableStateOf(model.credentials.stored()?.identity?.endpoint ?: "") }
     // Keep the key out of saved instance state and do not reveal a stored key.
     var key by remember { mutableStateOf("") }

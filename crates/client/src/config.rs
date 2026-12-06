@@ -43,7 +43,7 @@ pub enum Credentials {
         org_id: String,
         tokens: AuthTokens,
     },
-    Link { user_id: String, org_id: String, key: String },
+    Link { config: piton_link::LinkConfig, key: String },
     Dev { user_id: String, org_id: String },
     Demo(DemoOptions),
 }
@@ -51,7 +51,7 @@ pub enum Credentials {
 impl std::fmt::Debug for Credentials {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Link { user_id, org_id, .. } => f.debug_struct("Link").field("user_id", user_id).field("org_id", org_id).field("key", &"<redacted>").finish(),
+            Self::Link { config, .. } => f.debug_struct("Link").field("config", config).field("key", &"<redacted>").finish(),
             Self::WorkOs { user_id, org_id, .. } => f.debug_struct("WorkOs").field("user_id", user_id).field("org_id", org_id).field("tokens", &"<redacted>").finish(),
             Self::Dev { user_id, org_id } => f.debug_struct("Dev").field("user_id", user_id).field("org_id", org_id).finish(),
             Self::Demo(options) => f.debug_tuple("Demo").field(options).finish(),
@@ -66,14 +66,16 @@ impl Credentials {
 
     pub fn org_id(&self) -> &str {
         match self {
-            Credentials::WorkOs { org_id, .. } | Credentials::Link { org_id, .. } | Credentials::Dev { org_id, .. } => org_id,
+            Credentials::Link { config, .. } => &config.identity.org_id,
+            Credentials::WorkOs { org_id, .. } | Credentials::Dev { org_id, .. } => org_id,
             Credentials::Demo(_) => "demo",
         }
     }
 
     pub fn user_id(&self) -> &str {
         match self {
-            Credentials::WorkOs { user_id, .. } | Credentials::Link { user_id, .. } | Credentials::Dev { user_id, .. } => user_id,
+            Credentials::Link { config, .. } => &config.identity.user_id,
+            Credentials::WorkOs { user_id, .. } | Credentials::Dev { user_id, .. } => user_id,
             Credentials::Demo(_) => "demo",
         }
     }

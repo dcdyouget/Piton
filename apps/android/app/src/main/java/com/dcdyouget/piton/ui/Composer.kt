@@ -104,6 +104,7 @@ fun Composer(
     beforeSend: () -> Boolean = { true },
     openModelPicker: Boolean = false,
 ) {
+    val drafts = remember(client) { model.drafts }
     val scope = rememberCoroutineScope()
     var picker by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -208,7 +209,7 @@ fun Composer(
             )
             model.noteDeliveryActivity()
             draft.clear()
-            model.drafts.save(c.chatId, "")
+            drafts.save(c.chatId, "")
             error = null
             delivery = Delivery.Queue
             if (queued) transcript.expectQueuedTurn() else transcript.beginOwnTurn()
@@ -217,7 +218,7 @@ fun Composer(
         }
     }
 
-    fun saveDraft() = model.drafts.save(c.chatId, stash?.first ?: draft.text)
+    fun saveDraft() = drafts.save(c.chatId, stash?.first ?: draft.text)
     val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(c.chatId, lifecycle) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->

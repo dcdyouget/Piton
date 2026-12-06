@@ -2,8 +2,8 @@ package com.dcdyouget.piton.core
 
 import android.content.Context
 
-class Drafts(private val context: Context, private val profile: () -> String) {
-    private val prefs get() = context.getSharedPreferences("piton-drafts-${profile()}", Context.MODE_PRIVATE)
+class Drafts(private val context: Context, private val profile: String) {
+    private val prefs get() = context.getSharedPreferences("piton-drafts-$profile", Context.MODE_PRIVATE)
 
     fun load(key: String): String = prefs.getString(key, null) ?: ""
 

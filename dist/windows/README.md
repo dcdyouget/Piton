@@ -46,5 +46,12 @@ used by the Piton pipeline.
 
 Local macOS static inspection is not a Windows build or runtime test. Windows
 CI must compile the target, run `cargo test --locked -p piton-link --lib`, and
-produce the packages. Installer launch and GUI smoke testing remain separate
-from successful artifact creation.
+produce the packages. After packaging, the workflow runs
+`scripts/test-piton-windows-package.ps1`: it requires a GitHub-hosted temporary
+Windows VM and refuses any existing Piton installer registration, URL scheme,
+or shortcuts. It installs silently into a unique `RUNNER_TEMP` path containing
+spaces and Unicode, checks app/engine versions and package resources, and
+uninstalls in a `finally` block. Isolated data sentinels must survive uninstall.
+The fixture directory retains the install/uninstall logs and a JSON result
+until the temporary VM is discarded. Neither the GUI nor an engine service
+is started; GUI smoke testing remains separate.

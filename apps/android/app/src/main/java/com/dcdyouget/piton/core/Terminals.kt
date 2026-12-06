@@ -82,8 +82,9 @@ fun abbreviateHome(cwd: String): String {
     return if (cwd == "/root") "~" else cwd
 }
 
-class TerminalStore(context: Context, private val client: () -> CoreClient?) {
-    private val prefs = context.getSharedPreferences("terminals", 0)
+class TerminalStore(private val context: Context, private val profile: () -> String, private val client: () -> CoreClient?) {
+    private val prefs get() = context.getSharedPreferences("piton-terminals-${profile()}", 0)
+    private var generation = 0L
     private val tabs = HashMap<String, MutableList<TerminalTab>>()
     private val restored = HashSet<String>()
     private val _changes = MutableSharedFlow<String>(extraBufferCapacity = 64)
@@ -103,8 +104,10 @@ class TerminalStore(context: Context, private val client: () -> CoreClient?) {
         val client = client() ?: throw CoreException.Closed()
         restore(chatId)
         val ordinal = (tabs[chatId]?.maxOfOrNull { it.ordinal } ?: 0) + 1
+        val owner = generation
         val relay = ListenerRelay()
         val session = client.openTerminal(chatId, cols.toUShort(), rows.toUShort(), relay)
+        if (generation != owner) { session.detach(); throw CoreException.Closed() }
         val tab = adopt(chatId, session, ordinal, relay)
         persist(chatId)
         _changes.tryEmit(chatId)
@@ -112,11 +115,13 @@ class TerminalStore(context: Context, private val client: () -> CoreClient?) {
     }
 
     fun close(tab: TerminalTab) {
+        if (tabs[tab.chatId]?.contains(tab) != true) return
         tab.session.end()
         forget(tab)
     }
 
     fun forget(tab: TerminalTab) {
+        if (tabs[tab.chatId]?.contains(tab) != true) return
         tab.session.detach()
         tabs[tab.chatId]?.remove(tab)
         persist(tab.chatId)
@@ -126,8 +131,11 @@ class TerminalStore(context: Context, private val client: () -> CoreClient?) {
     private fun adopt(chatId: String, session: TerminalSession, ordinal: Int, relay: ListenerRelay): TerminalTab {
         val tab = TerminalTab(chatId, session, ordinal)
         relay.target = tab
+        val owner = generation
         tab.onPhaseChange = {
-            if (tab.phase is TerminalPhase.Gone) forget(tab) else _changes.tryEmit(chatId)
+            if (generation == owner) {
+                if (tab.phase is TerminalPhase.Gone) forget(tab) else _changes.tryEmit(chatId)
+            }
         }
         session.setDark(dark)
         tabs.getOrPut(chatId) { mutableListOf() }.add(tab)
@@ -168,10 +176,10 @@ class TerminalStore(context: Context, private val client: () -> CoreClient?) {
     }
 
     fun signOut() {
+        generation++
         tabs.values.flatten().forEach { it.session.detach() }
         tabs.clear()
         restored.clear()
-        prefs.edit().clear().apply()
     }
 
     private class ListenerRelay : TerminalListener {

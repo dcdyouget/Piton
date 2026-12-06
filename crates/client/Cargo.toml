@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+piton-link = { path = "../link" }
 zeron-voice-session.workspace = true
 zeron-proto.workspace = true
 zeron-doc.workspace = true

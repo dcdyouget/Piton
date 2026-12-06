@@ -1699,7 +1699,7 @@ mod tests {
         std::fs::create_dir_all(incoming.parent().unwrap()).unwrap();
         std::fs::write(&incoming, "").unwrap();
         let engine = |version: &str| {
-            let exe = crate::windows::version_files(&directory, version).join("engine").join("piton.exe");
+            let exe = crate::windows::version_files(&directory, version).join("engine").join("piton-engine.exe");
             std::fs::create_dir_all(exe.parent().unwrap()).unwrap();
             std::fs::write(&exe, "").unwrap();
             exe

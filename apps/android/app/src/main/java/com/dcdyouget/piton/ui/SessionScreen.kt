@@ -115,6 +115,7 @@ fun SessionScreen(
 ) {
     val client by model.client.collectAsState()
     val core = client ?: return
+    val drafts = remember(core) { model.drafts }
     val handle: SessionHandle = remember(chatId) { runCatching { core.openSession(chatId) }.getOrNull() } ?: run {
         LaunchedEffect(chatId) {
             model.toast("Couldn't open session. Try again.")
@@ -131,12 +132,13 @@ fun SessionScreen(
         model.markSeen(chatId)
         model.openChats.add(chatId)
         onDispose {
-            model.openChats.remove(chatId)
             handle.setViewAttached(false)
             transcript.close()
+            if (model.client.value !== core) return@onDispose
+            model.openChats.remove(chatId)
             model.markSeen(chatId)
             val unused = runCatching { handle.transcriptStatus().let { it.entryCount == 0u && it.pendingCount == 0u } && handle.composer().queue.isEmpty() }.getOrDefault(false)
-            if (model.isFreshSideChat(chatId) && unused && model.drafts.load(chatId).isEmpty() && model.row(chatId)?.preview == null) {
+            if (model.isFreshSideChat(chatId) && unused && drafts.load(chatId).isEmpty() && model.row(chatId)?.preview == null) {
                 model.forgetFreshSideChat(chatId)
                 model.delete(chatId)
             }
@@ -189,14 +191,14 @@ fun SessionScreen(
             act = { action -> if (action == "sign-in") signInTarget(model, chatId)?.let { onOpenAccounts(it, true) } },
         )
     }
-    val draft = remember(chatId) { ComposerModel(model.drafts.load(chatId)) }
+    val draft = remember(chatId) { ComposerModel(drafts.load(chatId)) }
     DisposableEffect(chatId) {
         model.composerSinks[chatId] = { text ->
             val current = draft.text
             draft.setText(if (current.isEmpty()) text else current + (if (current.endsWith("\n")) "" else "\n") + text)
-            model.drafts.save(chatId, draft.text)
+            drafts.save(chatId, draft.text)
         }
-        onDispose { model.composerSinks.remove(chatId) }
+        onDispose { if (model.client.value === core) model.composerSinks.remove(chatId) }
     }
 
     val parentId = row?.parentChatId

@@ -88,8 +88,7 @@ impl CoreClient {
             return Err(CoreError::InvalidArgument { message: "Invalid link configuration".into() });
         }
         let credentials = zc::Credentials::Link {
-            user_id: verified.identity.user_id,
-            org_id: verified.identity.org_id,
+            config: verified,
             key,
         };
         let client = zc::Client::new(config.into(), credentials, Arc::new(ListenerBridge(listener)))?;

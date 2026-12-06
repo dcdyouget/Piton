@@ -275,10 +275,10 @@ fun SettingsScreen(
     }
     if (showLink) {
         androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showLink = false },
+            onDismissRequest = { model.cancelLink(); showLink = false },
             title = { Text("Link") },
             text = { LinkFields(model) },
-            confirmButton = { androidx.compose.material3.TextButton(onClick = { showLink = false }) { Text("Close") } },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { model.cancelLink(); showLink = false }) { Text("Close") } },
         )
     }
     if (confirmSignOut) {
