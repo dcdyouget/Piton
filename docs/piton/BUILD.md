@@ -1,6 +1,6 @@
 # Piton 三平台构建与打包
 
-当前范围为 macOS arm64、Windows x64 和 Android arm64。[GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 的三平台构建、打包、验证和 artifact 已全部成功，源提交 `faf12ba39c37e44e267c7722e7a7a82ae3c402bd`。最终 publish 因 OSS 默认域名禁止 APK 下载而失败，版本 manifest 和 stable 尚未生成，发布未完成。发布配置与最终凭据以 RELEASE.md 为准。
+当前范围为 macOS arm64、Windows x64 和 Android arm64。[GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 的三平台构建、打包、验证和 artifact 已全部成功，源提交 `faf12ba39c37e44e267c7722e7a7a82ae3c402bd`。原 publish 因 OSS 默认域名禁止 APK 下载而失败。用户已改定：4 个 macOS/Windows 文件通过 OSS 交付，Android 从本仓 Actions artifact ZIP 自用下载，登录 GitHub 后解压签名 APK；统一 OSS catalog 保存实际 URL 与 `expiresAt`。恢复发布尚待触发，不宣称清单已生成。具体记录以 RELEASE.md 为准。
 
 本页后半保留 2026-12-06 的历史本机 macOS 构建记录。其末尾“链接密钥提示修正”的哈希只覆盖当时本地产物（Rust 二进制为 `00be3228acd9`），不能用于本轮三平台 CI 产物。
 
@@ -31,7 +31,7 @@
 
 Windows 安装路径为 `%LOCALAPPDATA%\Programs\Piton`，数据根为 `%LOCALAPPDATA%\Piton`，卸载保留用户数据；详见 `dist/windows/README.md`。Android 使用 `com.dcdyouget.piton`（debug 加 `.debug`）和独立应用沙箱，缺少正式签名材料会失败，详见 `apps/android/README.md`。手机端不运行本地 coding agent。
 
-GitHub workflow 使用统一版本与固定提交、三平台独立 GitHub artifact 和最终完整性校验。下文 macOS 的本地 `-beta.n` 手工打包选项不改变 CI 的约定：workflow 输入必须完全匹配根 Cargo 版本。
+GitHub workflow 使用统一版本与固定提交、三平台独立 GitHub artifact 和最终完整性校验：即使 Android 不再上传 OSS，仍须在发布机本地校验三平台共 5 个文件的版本、源 SHA、大小与 SHA-256。下文 macOS 的本地 `-beta.n` 手工打包选项不改变 CI 的约定：workflow 输入必须完全匹配根 Cargo 版本。
 
 本轮 Windows 本机回执为 `.local/release-setup/windows-ci-receipt.json`。Android 正式 APK 为 **40,183,900 bytes**，SHA-256：`c6152945f602012e8d02f4f4d52c26c7bd33990591873485eb72ea6446a7affe`；模拟器 release 链接、demo、会话、设置与重启烟测通过，回执为 `.local/android-smoke/release-receipt.json`。这些本机回执不包含在公开发布目录中。
 
@@ -83,7 +83,11 @@ PITON_SKIP_BUILD=1 PITON_DMG=0 scripts/package-piton-macos.sh
 
 ## CI 与发布前清单
 
-GitHub Actions 已启用，唯一活动工作流是 `.github/workflows/piton-release.yml`。原版工作流已移到 `.github/upstream-workflows/*.disabled`，旧 macOS 提案不是发布入口。[GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 三平台 job 均成功；publish job `145997463107` 上传 5 个文件后因 APK 公共下载限制失败，版本 manifest 和 stable 均为 404。完整发布仍受公共下载域名阻塞，详情见 RELEASE.md。
+GitHub Actions 已启用。`.github/workflows/piton-release.yml` 用于新版本三平台构建；新增手动 `.github/workflows/piton-publish-existing.yml` 以 `source_run_id` 和 `version` 复用已有产物。恢复入口只接受本仓 main 的原生三平台 build 全部成功的源 run，避免重编并覆盖不可变版本。原版工作流仍在 `.github/upstream-workflows/*.disabled`。本次源 run `47618274676`、版本 `0.3.24`、源 SHA `faf12ba39c37e44e267c7722e7a7a82ae3c402bd` 的构建结果保持有效；旧 publish 失败后，4 个桌面 OSS 文件已验证可下载，统一清单恢复尚未完成。
+
+后续 Android artifact 保留 90 天，但本次旧 artifact `15975032471` 仍在 `2026-12-13T06:55:52Z`（北京时间 14:55:52）到期。下载入口是需 GitHub 登录的 ZIP，清单内 Android 大小与哈希对应解压 APK。此前 TXT/ICP 问题与 DNS/Caddy 下载路由计划已撤销；自用 Android 下载不再等待域名配置。详见 RELEASE.md。
+
+2026-12-06 云端复查：`https://dcdyouget.top:40014/health` 返回 200（`ok`、`piton`、`protocolVersion: 1`），无密钥 `/link/identity` 返回 401；已部署云端不受 APK 发布阻塞影响。219 发布 runner 访问 GitHub 仍依赖提供局域网代理的 Mac，OSS 直连；本次不改变其网络。macOS 为 ad-hoc/未公证，Windows 未 Authenticode 签名，Android 为正式 release key 签名。
 
 历史本机 macOS engine/app 编译、打包身份静态门禁、隔离本地启动和端口共存检查已完成，详见下文产物与实施记录；这些结果不代替新源码的三平台 CI 结果。对外发布前仍需完成真实桌面深链、Provider 回调、跨机终端、签名升级、公证及干净机器安装/卸载验收，并补足运行时官方更新/遥测不可达检查。当前打包脚本不部署服务器；Linux 服务已完成首次部署，升级、凭据与数据备份由云端工作项处理。Windows CI 安装卸载和 Android 模拟器安装已通过；桌面 GUI、Android 真机与真实跨设备验收仍需分别完成。
 

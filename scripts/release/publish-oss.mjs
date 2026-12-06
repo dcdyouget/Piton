@@ -111,10 +111,24 @@ export function configFromEnv(env = process.env) {
     ...(env.OSS_SECURITY_TOKEN ? { securityToken: env.OSS_SECURITY_TOKEN } : {}) };
 }
 
-export function catalogFor(release, client, prefix) {
+export function validateAndroidArtifact({ url, expiresAt } = {}) {
+  check(typeof url === 'string' && !/\s/.test(url) && /^https:\/\/github\.com\/dcdyouget\/Piton\/actions\/runs\/[1-9]\d*\/artifacts\/[1-9]\d*$/.test(url),
+    'PITON_ANDROID_ARTIFACT_URL must identify a GitHub Actions artifact in dcdyouget/Piton');
+  check(typeof expiresAt === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(expiresAt),
+    'PITON_ANDROID_ARTIFACT_EXPIRES_AT must be a UTC ISO timestamp');
+  const expiry = new Date(expiresAt);
+  check(Number.isFinite(expiry.getTime()) && expiry.toISOString().replace('.000Z', 'Z') === expiresAt.replace('.000Z', 'Z'),
+    'PITON_ANDROID_ARTIFACT_EXPIRES_AT is not a valid calendar date');
+  check(expiry.getTime() > Date.now(), 'Android GitHub Actions artifact has expired');
+  return { url, expiresAt: expiry.toISOString() };
+}
+
+export function catalogFor(release, client, prefix, androidArtifact) {
   return { schema: 1, product: 'piton', purpose: 'downloads', version: release.version, commit: release.commit,
     artifacts: release.artifacts.map(({ platform, kind, file, size, sha256 }) => ({ platform, kind, file, size, sha256,
-      url: client.url(`${prefix}/releases/${release.version}/${platform}/${file}`, true).href })) };
+      ...(platform === 'android-arm64'
+        ? { delivery: 'github-actions-artifact', downloadFormat: 'zip', ...androidArtifact }
+        : { delivery: 'oss', url: client.url(`${prefix}/releases/${release.version}/${platform}/${file}`, true).href }) })) };
 }
 
 async function allowStable(client, key, catalog) {
@@ -127,15 +141,16 @@ async function allowStable(client, key, catalog) {
   if (order === 0) check(jsonBytes(value).equals(jsonBytes(catalog)), 'Same version has different release contents');
 }
 
-export async function publish({ root, client, prefix = 'piton', version, commit, summaryFile }) {
+export async function publish({ root, client, prefix = 'piton', version, commit, summaryFile, androidArtifact }) {
   // Complete local validation before the first network request or upload.
+  const android = validateAndroidArtifact(androidArtifact);
   const release = await loadArtifacts(root, { version, commit });
-  const catalog = catalogFor(release, client, prefix), bytes = jsonBytes(catalog);
+  const catalog = catalogFor(release, client, prefix, android), bytes = jsonBytes(catalog);
   const versionKey = `${prefix}/releases/${release.version}/manifest.json`, stableKey = `${prefix}/channels/stable.json`;
   await allowStable(client, stableKey, catalog);
   const priorVersion = await client.publicRead(versionKey);
   if (priorVersion) check(priorVersion.body.equals(bytes), 'Immutable version manifest has different contents');
-  for (const file of release.artifacts) {
+  for (const file of release.artifacts.filter(file => file.platform !== 'android-arm64')) {
     await client.putFile(`${prefix}/releases/${release.version}/${file.platform}/${file.file}`, file);
   }
   await client.putBuffer(versionKey, bytes, { immutable: true, contentType: 'application/json; charset=utf-8' });
@@ -144,7 +159,8 @@ export async function publish({ root, client, prefix = 'piton', version, commit,
   await client.putBuffer(stableKey, bytes, { immutable: false, contentType: 'application/json; charset=utf-8' });
   if (summaryFile) {
     const lines = [`## Piton ${release.version}`, '', `Source: \`${release.commit}\``, '',
-      'Download catalog only; application auto-update is unchanged.', '', '| Platform | Download | Bytes | SHA-256 |', '| --- | --- | ---: | --- |',
+      'Download catalog only; application auto-update is unchanged.', '',
+      `Android is a GitHub Actions artifact ZIP (GitHub sign-in may be required), expires ${android.expiresAt}. Android size and SHA-256 below describe the extracted signed APK, not the ZIP.`, '', '| Platform | Download | Bytes | SHA-256 |', '| --- | --- | ---: | --- |',
       ...catalog.artifacts.map(file => `| ${file.platform} | [${file.file}](${file.url}) | ${file.size} | \`${file.sha256}\` |`), '',
       `[Version manifest](${client.url(versionKey, true)}) · [Stable downloads](${client.url(stableKey, true)})`, ''];
     await appendFile(summaryFile, lines.join('\n'));
@@ -153,9 +169,7 @@ export async function publish({ root, client, prefix = 'piton', version, commit,
 }
 
 export async function preflight(client, prefix = 'piton') {
-  // APK public reads can be forbidden on OSS default domains even when other
-  // extensions work. Exercise that policy before any platform build/upload.
-  const key = `${prefix}/ci-check/${randomUUID()}/probe.apk`;
+  const key = `${prefix}/ci-check/${randomUUID()}/probe.txt`;
   try { await client.putBuffer(key, Buffer.from('Piton OSS write/read verification\n')); }
   finally { await client.signed('DELETE', key); }
 }
@@ -184,7 +198,8 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   if (command === 'preflight') { check(args.length === 0, 'preflight accepts no arguments'); await preflight(client, config.prefix); console.log('OSS preflight passed'); return; }
   const input = options(args); check(input.root && args.length === 2, 'publish requires only --root');
   const catalog = await publish({ root: input.root, client, prefix: config.prefix, version: env.RELEASE_VERSION,
-    commit: env.RELEASE_COMMIT, summaryFile: env.GITHUB_STEP_SUMMARY });
+    commit: env.RELEASE_COMMIT, summaryFile: env.GITHUB_STEP_SUMMARY,
+    androidArtifact: { url: env.PITON_ANDROID_ARTIFACT_URL, expiresAt: env.PITON_ANDROID_ARTIFACT_EXPIRES_AT } });
   console.log(`Published Piton ${catalog.version}: ${client.url(`${config.prefix}/channels/stable.json`, true)}`);
 }
 

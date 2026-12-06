@@ -8,10 +8,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { once } from 'node:events';
 import { OssClient, signingString, authorization, queryString, sha256, wireRequest } from './oss-client.mjs';
-import { platforms, makeMetadata, loadArtifacts, publish, preflight, compareVersions, configFromEnv } from './publish-oss.mjs';
+import { platforms, makeMetadata, loadArtifacts, publish, preflight, compareVersions, configFromEnv, main } from './publish-oss.mjs';
 
 const credentials = { accessKeyId: 'fixture-id', accessKeySecret: 'fixture-secret' };
 const commit = 'a'.repeat(40);
+const androidArtifact = { url: 'https://github.com/dcdyouget/Piton/actions/runs/123/artifacts/456', expiresAt: '2999-01-01T00:00:00Z' };
 async function artifacts(t, version = '1.2.3') {
   const root = await mkdtemp(path.join(tmpdir(), 'piton-publish-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -53,14 +54,14 @@ async function service(t, faults = {}) {
         if (faults.redirect) { res.writeHead(302, { Location: '/redirect-must-not-be-followed' }); res.end(); return; }
         const object = objects.get(key);
         if (!object) { res.writeHead(404); res.end(); return; }
-        if (key.endsWith('.apk') && faults.apkForbidden === method) {
+        if (faults.publicForbidden === method) {
           const code = faults.unsafeErrorFields ? credentials.accessKeySecret : 'ApkDownloadForbidden';
           const ec = faults.unsafeErrorFields ? '0048-00000200\nunsafe-field' : '0048-00000200';
           res.writeHead(400, { 'x-fixture-secret': 'do-not-log-header-token' });
           res.end(`<Error><Code>${code}</Code><EC>${ec}</EC><Message>do-not-log-fixture-secret</Message><Token>fixture-token</Token></Error>`);
           return;
         }
-        const data = faults.corruptGet && method === 'GET' && key.endsWith('.apk') ? Buffer.alloc(object.body.length, 90) : object.body;
+        const data = faults.corruptGet && method === 'GET' && key.endsWith('.dmg') ? Buffer.alloc(object.body.length, 90) : object.body;
         res.writeHead(200, { 'Content-Length': data.length, ...(object.sha256 ? { 'x-oss-meta-sha256': object.sha256 } : {}) });
         res.end(method === 'GET' ? data : undefined); return;
       }
@@ -115,14 +116,24 @@ test('V1 signature has a fixed independent HMAC vector and decoded multipart sub
   assert.equal(queryString(request.query), 'partNumber=2&uploadId=fixture%2F%2B%3D');
 });
 
-test('all three platforms publish through real HTTP, verify bytes, then switch stable and produce links', async t => {
+test('three platforms validate but only four desktop files reach OSS before switching stable', async t => {
   const root = await artifacts(t), { client, objects, events, uploads } = await service(t);
   const summaryFile = path.join(root, 'summary.md');
-  const catalog = await publish({ root, client, summaryFile });
+  const catalog = await publish({ androidArtifact, root, client, summaryFile });
   assert.equal(catalog.artifacts.length, 5); assert.equal(uploads.size, 0);
-  assert.equal(objects.size, 7);
+  assert.equal(objects.size, 6);
+  assert(!events.some(event => event.key.endsWith('.apk')));
   const stablePut = events.findIndex(e => e.method === 'PUT' && e.key === 'piton/channels/stable.json');
   for (const artifact of catalog.artifacts) {
+    if (artifact.platform === 'android-arm64') {
+      assert.equal(artifact.delivery, 'github-actions-artifact');
+      assert.equal(artifact.downloadFormat, 'zip');
+      assert.equal(artifact.url, androidArtifact.url);
+      assert.equal(artifact.expiresAt, '2999-01-01T00:00:00.000Z');
+      assert.equal(sha256(await readFile(path.join(root, artifact.platform, artifact.file))), artifact.sha256);
+      continue;
+    }
+    assert.equal(artifact.delivery, 'oss');
     const key = `piton/releases/1.2.3/${artifact.platform}/${artifact.file}`;
     assert.equal(sha256(objects.get(key).body), artifact.sha256);
     assert(events.some((event, index) => index < stablePut && event.method === 'GET' && event.key === key && !event.signed));
@@ -134,36 +145,57 @@ test('all three platforms publish through real HTTP, verify bytes, then switch s
 
 test('same release is idempotent without re-uploading immutable objects; different content is refused', async t => {
   const root = await artifacts(t), { client, events, objects } = await service(t);
-  await publish({ root, client });
+  await publish({ androidArtifact, root, client });
   const initialUploads = events.filter(e => e.query.includes('uploads') || e.method === 'PUT' && e.key.includes('/releases/')).length;
-  await publish({ root, client });
+  await publish({ androidArtifact, root, client });
   assert.equal(events.filter(e => e.query.includes('uploads') || e.method === 'PUT' && e.key.includes('/releases/')).length, initialUploads);
+  await assert.rejects(publish({ root, client, androidArtifact: { ...androidArtifact, url: androidArtifact.url.replace('/456', '/789') } }), /Same version has different/);
   const platform = 'android-arm64', file = 'piton-1.2.3-android-arm64.apk';
   const stable = objects.get('piton/channels/stable.json').body;
   await writeFile(path.join(root, platform, file), 'different valid build');
   await makeMetadata({ root, platform, version: '1.2.3', commit, files: [{ kind: 'installer', file }] });
-  await assert.rejects(publish({ root, client }), /Same version has different/);
+  await assert.rejects(publish({ androidArtifact, root, client }), /Same version has different/);
   assert.deepEqual(objects.get('piton/channels/stable.json').body, stable);
+});
+
+test('missing, malformed, foreign or expired Android references cause zero OSS requests', async t => {
+  const root = await artifacts(t), { client, events } = await service(t);
+  const invalid = [undefined, {}, { url: androidArtifact.url }, { expiresAt: androidArtifact.expiresAt },
+    ...['http://github.com/dcdyouget/Piton/actions/runs/123/artifacts/456',
+      'https://github.com/other/Piton/actions/runs/123/artifacts/456',
+      `${androidArtifact.url}?token=secret`, `${androidArtifact.url}#fragment`, `${androidArtifact.url}\n`,
+      'https://github.com@evil.example/dcdyouget/Piton/actions/runs/123/artifacts/456',
+      'https://github.com/dcdyouget/Piton/actions/runs/123/artifacts/../456',
+      'https://github.com/dcdyouget/Piton/actions/runs/no/artifacts/456'].map(url => ({ ...androidArtifact, url })),
+    ...['not-a-date', '2020-01-01T00:00:00Z', '2999-02-30T00:00:00Z', '2999-01-01T24:00:00Z',
+      '2999-01-01T00:00:00', '2999-13-01T00:00:00Z'].map(expiresAt => ({ ...androidArtifact, expiresAt }))];
+  for (const reference of invalid) {
+    await assert.rejects(publish({ root, client, androidArtifact: reference }), /PITON_ANDROID_ARTIFACT_|artifact has expired/);
+  }
+  assert.equal(events.length, 0);
+  await assert.rejects(main(['publish', '--root', root], { OSS_ACCESS_KEY_ID: 'fixture', OSS_ACCESS_KEY_SECRET: 'fixture' }), /PITON_ANDROID_ARTIFACT_URL/);
+  await assert.rejects(main(['publish', '--root', root], { OSS_ACCESS_KEY_ID: 'fixture', OSS_ACCESS_KEY_SECRET: 'fixture',
+    PITON_ANDROID_ARTIFACT_URL: androidArtifact.url, PITON_ANDROID_ARTIFACT_EXPIRES_AT: 'invalid' }), /PITON_ANDROID_ARTIFACT_EXPIRES_AT/);
 });
 
 test('missing platform, corrupt local bytes, or symlink input cause zero network requests', async t => {
   const root = await artifacts(t), { client, events } = await service(t);
   const manifest = path.join(root, 'android-arm64/manifest.json'), original = await readFile(manifest);
   await rm(manifest);
-  await assert.rejects(publish({ root, client })); assert.equal(events.length, 0);
+  await assert.rejects(publish({ androidArtifact, root, client })); assert.equal(events.length, 0);
   await writeFile(manifest, original);
   const file = path.join(root, 'android-arm64/piton-1.2.3-android-arm64.apk'), bytes = await readFile(file);
   await writeFile(file, 'tampered');
-  await assert.rejects(publish({ root, client }), /integrity mismatch/); assert.equal(events.length, 0);
+  await assert.rejects(publish({ androidArtifact, root, client }), /integrity mismatch/); assert.equal(events.length, 0);
   await rm(file); const actual = path.join(root, 'outside.apk'); await writeFile(actual, bytes); await symlink(actual, file);
-  await assert.rejects(publish({ root, client }), /regular files/); assert.equal(events.length, 0);
+  await assert.rejects(publish({ androidArtifact, root, client }), /regular files/); assert.equal(events.length, 0);
 });
 
 test('multipart part and HTTP-200 completion errors abort uploads and never publish stable', async t => {
   for (const failure of ['partError', 'completeError']) {
     await t.test(failure, async t => {
       const root = await artifacts(t), fixture = await service(t, { [failure]: true });
-      await assert.rejects(publish({ root, client: fixture.client }), error => !error.message.includes('do-not-log-fixture-secret'));
+      await assert.rejects(publish({ androidArtifact, root, client: fixture.client }), error => !error.message.includes('do-not-log-fixture-secret'));
       assert.equal(fixture.uploads.size, 0);
       assert(fixture.events.some(e => e.method === 'DELETE' && e.query.includes('uploadId')));
       assert(!fixture.objects.has('piton/channels/stable.json'));
@@ -177,7 +209,7 @@ test('mixed source commits are rejected before uploading any platform', async t 
   const metadata = JSON.parse(await readFile(filename, 'utf8'));
   metadata.commit = 'b'.repeat(40);
   await writeFile(filename, JSON.stringify(metadata));
-  await assert.rejects(publish({ root, client }), /source commits differ/);
+  await assert.rejects(publish({ androidArtifact, root, client }), /source commits differ/);
   assert.equal(events.length, 0);
 });
 
@@ -193,7 +225,7 @@ test('multipart hashes the transmitted bytes before committing a changed local f
 
 test('public GET hash failure blocks stable even when HEAD size and metadata match', async t => {
   const root = await artifacts(t), { client, objects } = await service(t, { corruptGet: true });
-  await assert.rejects(publish({ root, client }), /Public SHA-256 mismatch/);
+  await assert.rejects(publish({ androidArtifact, root, client }), /Public SHA-256 mismatch/);
   assert(!objects.has('piton/channels/stable.json'));
 });
 
@@ -201,7 +233,7 @@ test('existing immutable object with different bytes is never overwritten', asyn
   const root = await artifacts(t), { client, objects, events } = await service(t);
   const key = 'piton/releases/1.2.3/macos-arm64/piton-1.2.3-macos-arm64.dmg';
   objects.set(key, { body: Buffer.from('old release'), sha256: sha256('old release') });
-  await assert.rejects(publish({ root, client }), /Public size mismatch/);
+  await assert.rejects(publish({ androidArtifact, root, client }), /Public size mismatch/);
   assert.equal(objects.get(key).body.toString(), 'old release');
   assert(!events.some(e => e.signed));
 });
@@ -212,16 +244,16 @@ test('preflight exercises signed PUT, unauthenticated public SHA verification, a
   assert.equal(objects.size, 0);
   assert(events.some(e => e.method === 'PUT' && e.signed));
   assert(events.some(e => e.method === 'GET' && !e.signed));
-  assert(events.every(e => /^piton\/ci-check\/[a-f0-9-]+\/probe\.apk$/.test(e.key)));
+  assert(events.every(e => /^piton\/ci-check\/[a-f0-9-]+\/probe\.txt$/.test(e.key)));
   assert.equal(events.at(-1).method, 'DELETE');
 });
 
-test('APK download restrictions fail preflight and delete its probe without exposing response secrets', async t => {
+test('public read failures delete the preflight probe without exposing response secrets', async t => {
   for (const method of ['HEAD', 'GET']) {
     await t.test(method, async t => {
-      const { client, objects, events } = await service(t, { apkForbidden: method });
+      const { client, objects, events } = await service(t, { publicForbidden: method });
       await assert.rejects(preflight(client), error => {
-        assert.match(error.message, new RegExp(`Public OSS ${method} piton/ci-check/[a-f0-9-]+/probe\\.apk: HTTP 400`));
+        assert.match(error.message, new RegExp(`Public OSS ${method} piton/ci-check/[a-f0-9-]+/probe\\.txt: HTTP 400`));
         if (method === 'GET') assert.match(error.message, /OSS ApkDownloadForbidden, EC 0048-00000200$/);
         else assert.match(error.message, /OSS Unknown$/); // HTTP HEAD has no response body.
         for (const secret of [credentials.accessKeyId, credentials.accessKeySecret, 'fixture-token', 'do-not-log-fixture-secret', 'do-not-log-header-token']) {
@@ -234,15 +266,15 @@ test('APK download restrictions fail preflight and delete its probe without expo
       assert(events.some(e => e.method === 'PUT' && e.signed));
       assert.equal(events.at(-1).method, 'DELETE');
       assert(events.at(-1).signed);
-      assert(events.every(e => e.key.startsWith('piton/ci-check/') && e.key.endsWith('/probe.apk')));
+      assert(events.every(e => e.key.startsWith('piton/ci-check/') && e.key.endsWith('/probe.txt')));
     });
   }
 });
 
 test('public error fields reject reflected credentials and unsafe XML values', async t => {
-  const { client, objects, events } = await service(t, { apkForbidden: 'GET', unsafeErrorFields: true });
+  const { client, objects, events } = await service(t, { publicForbidden: 'GET', unsafeErrorFields: true });
   await assert.rejects(preflight(client), error => {
-    assert.match(error.message, /probe\.apk: HTTP 400, OSS Unknown$/);
+    assert.match(error.message, /probe\.txt: HTTP 400, OSS Unknown$/);
     assert(!error.message.includes(credentials.accessKeySecret));
     assert(!error.message.includes('unsafe-field'));
     assert(!error.message.includes('fixture-token'));
@@ -268,7 +300,7 @@ test('configuration stays in piton namespace, rejects insecure endpoints, and Se
   assert(compareVersions('1.0.0', '1.0.0-beta.10') > 0);
   const root = await artifacts(t), { client, objects } = await service(t);
   objects.set('piton/channels/stable.json', { body: Buffer.from(JSON.stringify({ schema: 1, product: 'piton', purpose: 'downloads', version: '9.0.0' })) });
-  await assert.rejects(publish({ root, client }), /downgrade/);
+  await assert.rejects(publish({ androidArtifact, root, client }), /downgrade/);
   assert.equal(objects.size, 1);
 });
 

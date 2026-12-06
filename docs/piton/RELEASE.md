@@ -1,25 +1,27 @@
 # Piton 三平台发布
 
-本仓库唯一的活动发布定义为 `.github/workflows/piton-release.yml`，名称 **Piton release**。它只接受手动 `workflow_dispatch`；prepare 在执行任何自托管任务或构建前验证分支为 `main`。原上游工作流保存在 `.github/upstream-workflows/*.disabled`，不会触发原版云部署。
+本仓库保留两个手动发布入口：`.github/workflows/piton-release.yml`（**Piton release**）构建新版本，`.github/workflows/piton-publish-existing.yml`（**Piton publish existing**）复用已有构建恢复发布。两者只接受 `workflow_dispatch`，先校验 `main`；恢复入口另行核验源 run 的仓库、分支及原生三平台构建结果。原上游工作流保存在 `.github/upstream-workflows/*.disabled`，不会触发原版云部署。
 
-仓库 GitHub Actions 已启用，三平台实现和发布工作流已推送并触发。[GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 的三平台构建、打包、验证与 artifact **全部成功**，源提交 `faf12ba39c37e44e267c7722e7a7a82ae3c402bd`。最终 publish job `145997463107` 因 APK 公共下载限制失败；产物已上传但版本 manifest 与 stable 尚未生成，**发布未完成**。当前证据与外部阻塞见下节，最终公开下载目录由发布操作者验证后补充。
+仓库 GitHub Actions 已启用，三平台实现和发布工作流已推送并触发。[GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 的三平台构建、打包、验证与 artifact **全部成功**，源提交 `faf12ba39c37e44e267c7722e7a7a82ae3c402bd`。最终 publish job `145997463107` 因 APK 公共下载限制失败；产物已上传但版本 manifest 与 stable 尚未生成，**发布未完成**。用户随后决定 Android 仅供自用，改从本仓 GitHub Actions artifact 下载；不再解决 APK 域名分发。恢复发布尚待触发和验证，成功 run URL 与统一下载目录由发布操作者完成后补充。
 
-## 当前结果与发布阻塞
+## 当前结果与交付方式
 
-- 版本 `0.3.24` 的 5 个文件已上传 OSS；4 个桌面文件公共 HEAD 返回 200、Range GET 返回 206。APK 在 OSS 默认域返回 `400 ApkDownloadForbidden`，错误码 `EC 0048-00000200`。
+- 原失败发布已将版本 `0.3.24` 的 5 个文件上传 OSS；其中 4 个桌面文件公共 HEAD 返回 200、Range GET 返回 206。APK 在 OSS 默认域返回 `400 ApkDownloadForbidden`（`EC 0048-00000200`），该旧对象不作为新的 Android 下载入口。
 - [Publish job 145997463107](https://github.com/dcdyouget/Piton/actions/runs/47618274676/job/145997463107) 因此失败；版本 `manifest.json` 与 `channels/stable.json` 均返回 404，不能把已有对象视为完整发布。
 - Android 正式 APK 大小 **40,183,900 bytes**，SHA-256 为 `c6152945f602012e8d02f4f4d52c26c7bd33990591873485eb72ea6446a7affe`。模拟器 release 链接、demo、会话、设置与重启均通过，本机回执 `.local/android-smoke/release-receipt.json`；真实手机与跨设备会话仍待验收。
 - Windows 的 12 项 Link 测试（含 1 项 ACL）、安装卸载和数据保留烟测均通过，本机回执 `.local/release-setup/windows-ci-receipt.json`。烟测不启动 GUI，不代表真实桌面交互或并存安装已验收。
-- 已尝试绑定 `dcdyouget.top`，OSS 返回 `NeedVerifyDomainOwnership`；现有 DNS 身份返回 `Forbidden.RAM`。已请求用户添加所有权 TXT 并确认 ICP 备案。验证 token 仅保存于本机私有文件，不进入公开文档。
-- 候选方案是复用 `40014` HTTPS 和 Caddy 的只读下载路径；只有完成域名绑定、配置及公网 HEAD/Range/APK 下载验证后，才能将其列为可用下载入口。当前没有已验证的替代公开 catalog。
+- 最新交付约定：macOS/Windows 的 4 个文件继续通过 OSS 下载；Android 使用本仓 `android-arm64` GitHub Actions artifact ZIP，登录 GitHub 后下载、解压并安装其中的正式签名 APK。统一 OSS catalog 记录 Android 实际 artifact URL 和 `expiresAt`，APK 大小与 SHA-256 描述解压后的 APK，不是外层 ZIP。
+- 后续 Android artifact 配置保留 **90 天**；这不会延长已存在的 artifact。本次源 run 的 Android artifact ID 为 `15975032471`，到期时间仍为 **2026-12-13T06:55:52Z（北京时间 14:55:52）**。应在到期前下载保存；过期后不能把目录中的旧链接视为可用。
+- 此前要求添加所有权 TXT、确认 ICP 备案，以及域名绑定、DNS/Caddy 下载路由方案均已撤销，不是后续待办或发布前置条件。本轮不继续更改 DNS、Caddy 或已有网站。
+- 云端中转已部署且不受 APK 发布问题影响：2026-12-06 复查 `https://dcdyouget.top:40014/health` 返回 200（`ok`、`piton`、`protocolVersion: 1`），未携带密钥访问 `/link/identity` 返回 401。
 
 ## 输入与固定源代码
 
 - `version` 可留空，表示使用根 `Cargo.toml` 的 `[workspace.package].version`。填写时必须完全一致；当前是 `0.3.24`，不接受通过输入临时覆盖版本或添加 beta 后缀。
 - `publish` 默认 `true`。设为 `false` 时只构建并保留 GitHub artifacts，跳过 OSS 预检和发布；Android 仍使用正式签名，不生成 debug fallback 包。
-- 所有 job checkout 同一个 `${{ github.sha }}`。prepare 验证实际 HEAD，后续平台 manifest 写入该完整 SHA 和统一版本。
+- 新版本的所有构建 job checkout 同一个 `${{ github.sha }}`，prepare 核对实际 HEAD；三平台 manifest 写入该完整 SHA 和统一版本。恢复发布的脚本可来自更新后的 main，但只接受原 source run 的 5 个文件，并保持它们的原始构建 SHA/version。
 - 不自动修改版本、创建 tag 或 GitHub Release；不启用应用内更新。OSS `stable.json` 是下载目录，不是应用自动更新源。
-- 工作流只授予 `contents: read`，checkout 不保留 Git 凭据。`concurrency: piton-release` 且 `cancel-in-progress: false`，防止两个正在运行的发布交叉更新下载目录。GitHub 的 concurrency 只保留一个 pending run；不要一次排入多个待发布版本。
+- 全局权限为 `contents: read`，调用 Actions API/下载 artifact 的 job 额外授予 `actions: read`，使用短期 `github.token`；checkout 不保留 Git 凭据。两个工作流共享 `concurrency: piton-release` 且 `cancel-in-progress: false`，防止正在运行的发布交叉更新下载目录。GitHub 的 concurrency 只保留一个 pending run；不要一次排入多个待发布版本。
 
 ## Runner 与构建
 
@@ -30,13 +32,13 @@
 | macos | GitHub `macos-15` ARM64 | Rust 1.96.0、Zig 0.16.0、CMake；`scripts/package-piton-macos.sh` | DMG、app tar.gz |
 | windows | GitHub `windows-2022` x64 | Rust 1.96.0 MSVC、VS 2022 C++/SDK、CMake、LLVM、Inno Setup 6；`scripts/package-piton-windows.ps1` | setup.exe、portable zip |
 | android | GitHub `ubuntu-24.04` | Rust 1.96.0、JDK 21、SDK 37、build-tools 37.0.0、NDK 29.0.14206865、cargo-ndk 4.1.2；`scripts/android/package-release.sh` | arm64-v8a 签名 APK |
-| publish | 同上专用自托管 runner | 下载本次 run 的三份 artifacts；`publish-oss.mjs publish --root …` | OSS 版本目录与 stable 下载目录 |
+| publish | 同上专用自托管 runner | 下载并校验源 run 的三份 artifacts；`publish-oss.mjs publish --root …` | 4 个桌面 OSS 文件及含 Android artifact 链接的统一目录 |
 
 macOS job 额外检查 `uname -m == arm64`。GitHub 当前将 `macos-15` 列为 ARM64 标准 runner；名称和体系结构对应关系参见 [GitHub runner 文档](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)。
 
 Rust 的两个桌面 workspace 分开缓存目标目录。后续工作流改进为三个平台的 Rust cache 启用 `cache-on-failure: true`，让主分支手动发布在后续步骤失败时仍可保留已编译依赖。同一改进还为 macOS 缓存 `.local/cache/ghostty` 和 `.local/cache/zig`；独立缓存键包含 runner OS/架构、Zig 0.16.0 以及 `apps/zgx/Cargo.lock`、`scripts/piton-build-env.sh` 的联合哈希，使用精确匹配，不跨锁文件或工具版本回退。独立 native cache 在成功 job 结束后保存。这项缓存改进仅影响包含该工作流改动的后续 run，不改变本轮 `faf12ba39` 产物。
 
-Ghostty 的静态库已由 `zgx-ghostty-sys` 打包进 rlib；检查当前 release rlib 证实 native archive 的全部 226 个成员都已包含。完整 Rust cache 命中而 native cache 缺失时不额外 `cargo clean`；需要重跑 native build 时由原 build.rs 检测 `.a` 并生成，避免每次缓存缺失都强制重编。没有降低 Windows release 的优化或关闭正常 release LTO。Android 使用 `mobile-dist`，仅构建 arm64。各 GitHub artifact 保存 **7 天**，名称分别为 `macos-arm64`、`windows-x64`、`android-arm64`，包含安装文件与 `manifest.json`。包本身已压缩，因此 artifact 不再额外压缩。
+Ghostty 的静态库已由 `zgx-ghostty-sys` 打包进 rlib；检查当前 release rlib 证实 native archive 的全部 226 个成员都已包含。完整 Rust cache 命中而 native cache 缺失时不额外 `cargo clean`；需要重跑 native build 时由原 build.rs 检测 `.a` 并生成，避免每次缓存缺失都强制重编。没有降低 Windows release 的优化或关闭正常 release LTO。Android 使用 `mobile-dist`，仅构建 arm64。GitHub artifact 名称分别为 `macos-arm64`、`windows-x64`、`android-arm64`，包含安装文件与 `manifest.json`。后续桌面 artifact 仍保存 7 天，Android artifact 改为 90 天；实际到期时间以 API 的 `expires_at` 为准，恢复入口不会重新上传 artifact 或延长原 artifact 保留期。包本身已压缩，因此 artifact 不再额外压缩。
 
 OSS 专用 runner 只接收预检、下载、校验与上传工作；不在小服务器上编译三平台。它使用独立标签，不修改或接管 Buddy runner。构建 job 不接触 OSS 密钥。
 
@@ -46,9 +48,13 @@ OSS 专用 runner 只接收预检、下载、校验与上传工作；不在小�
 
 1. 完成代码修改，将根 `Cargo.toml` 的 `[workspace.package].version` 增加到新的 `x.y.z`，同步必要的锁文件和版本记录，提交并推送到 `main`。
 2. 在 GitHub 的 **Actions → Piton release → Run workflow** 选择 `main`，`version` 留空或填写该精确版本，保持 `publish=true`。也可在已认证的 CLI 执行 `gh workflow run piton-release.yml --repo dcdyouget/Piton --ref main -f version=<版本> -f publish=true`。
-3. 等待三平台构建、检查和最终 `publish` 全部成功，再从 run summary 或 `piton/channels/stable.json` 获取下载链接。以版本清单中的源 SHA、大小和 SHA-256 确认本次发布。
+3. 等待三平台构建、检查和最终 `publish` 全部成功，再从 run summary 或 `piton/channels/stable.json` 获取下载链接。桌面链接直接下载 OSS 文件；Android 链接需登录 GitHub 下载 artifact ZIP，解压后核对 APK。以目录中的源 SHA、大小、SHA-256 和 Android `expiresAt` 确认本次交付。
 
-单纯推送代码不会触发发布。已经写入 OSS 的版本不能用不同字节重新覆盖；只重试上传时应重跑同一 run 的失败 job，沿用现有构建产物。
+单纯推送代码不会触发发布。已经写入 OSS 的版本不能用不同字节重新覆盖；不要为了修复发布脚本而重编同一版本。
+
+本次恢复使用手动 `piton-publish-existing.yml`，输入 `source_run_id=47618274676` 与 `version=0.3.24`。入口只接受本仓 `main` 的原生构建 run，要求 macOS、Windows、Android 三个 build job 均成功，版本及所有 artifact 的源 SHA 一致；旧 publish 失败可以恢复。它不执行原生构建、不签出其他仓库产物、不改写原 artifact，也不重新签名。通过验证后复用原 5 个文件，上传/校验 4 个桌面文件并写统一 catalog。当前仍待发布操作者触发及验证；不要把工作流准备完成记作发布成功。
+
+恢复验证在 GitHub `ubuntu-24.04` 执行：源 run 必须已结束、来自同一仓库及 head repository、分支为 main、事件为 `workflow_dispatch`、workflow 路径精确为原 `piton-release.yml`；最新 attempt 中三个命名 build job 各有且仅有一个并均为 success。三份命名 artifact 也必须唯一、未过期、到期时间在未来，且其 run ID/head SHA 与源 run 一致。随后专用 219 runner 按 API 返回的实际 artifact ID 下载。发布脚本来自当前受信任 main，`RELEASE_COMMIT` 仍记录原 source SHA。
 
 ## 仓库配置
 
@@ -58,7 +64,7 @@ OSS 专用 runner 只接收预检、下载、校验与上传工作；不在小�
 | --- | --- |
 | `OSS_BUCKET` | 已有 OSS bucket 名 |
 | `OSS_ENDPOINT` | bucket 的 OSS HTTPS endpoint |
-| `OSS_PUBLIC_BASE` | 可直接读取产物的 HTTPS 公共地址或域名 |
+| `OSS_PUBLIC_BASE` | 可直接读取桌面产物与 catalog 的 OSS HTTPS 公共地址 |
 | `OSS_PREFIX` | 默认 `piton`；发布脚本限定在 Piton 命名空间内 |
 
 在 Actions secrets 中配置：
@@ -72,7 +78,7 @@ OSS 专用 runner 只接收预检、下载、校验与上传工作；不在小�
 | `PITON_ANDROID_KEY_ALIAS` | 签名别名 |
 | `PITON_ANDROID_KEY_PASSWORD` | 签名私钥密码 |
 
-OSS 身份需要 Piton 前缀内的产物写入、读取/校验和 `ci-check` 探针删除权限；无需更改 bucket 策略或访问 Buddy 前缀。公共下载配置由 OSS 管理者预先提供。预检缺少必需配置或读写失败会阻止三平台构建。
+OSS 身份需要 Piton 前缀内的产物写入、读取/校验和 `ci-check` 探针删除权限；无需更改 bucket 策略或访问 Buddy 前缀。桌面产物使用现有 OSS 公共读取配置，Android 交付不要求 OSS APK 公共下载或域名变更。预检缺少必需配置或读写失败会阻止三平台构建。
 
 Android keystore 仅在签名步骤解码到 runner 临时目录，以 `0600` 等效权限创建，步骤退出和 always-cleanup 都会删除；密码不写入 `$GITHUB_ENV` 或 artifact。`versionCode` 取本工作流的 `github.run_number`，重跑同一个 run 保持相同值。后续若重建工作流或迁移仓库，应先核对已安装版本的 versionCode，避免数字回退。
 
@@ -80,7 +86,7 @@ Android keystore 仅在签名步骤解码到 runner 临时目录，以 `0600` �
 
 ## 发布布局与完整性
 
-每个平台先在 `target/piton/release-artifacts/<platform>/` 准备文件，再调用 metadata 子命令记录文件名、大小、SHA-256、版本和源提交。最终 job 下载本次 run 的 artifacts，形成相同目录结构。
+每个平台先在 `target/piton/release-artifacts/<platform>/` 准备文件，再调用 metadata 子命令记录文件名、大小、SHA-256、版本和源提交。最终 job 下载源 run 的三份 artifacts，形成相同目录结构；恢复发布也必须下载并校验 Android APK，不能只凭 URL 跳过第五个文件。
 
 ```text
 <OSS_PREFIX>/releases/<version>/
@@ -89,11 +95,12 @@ Android keystore 仅在签名步骤解码到 runner 临时目录，以 `0600` �
   macos-arm64/piton-<version>-macos-arm64-app.tar.gz
   windows-x64/piton-<version>-windows-x64-setup.exe
   windows-x64/piton-<version>-windows-x64.zip
-  android-arm64/piton-<version>-android-arm64.apk
 <OSS_PREFIX>/channels/stable.json
 ```
 
-发布脚本在第一个网络上传前验证三平台齐全、文件类型、所有大小与 SHA-256、版本以及源 SHA 一致。全部文件上传并校验后，写入版本 manifest，再更新 stable 下载目录。run summary 会列出下载地址、大小、SHA-256 和源提交。
+发布脚本在第一个网络上传前验证三平台共 5 个文件齐全、文件类型、所有大小与 SHA-256、版本以及源 SHA 一致。仅上传并公网校验 4 个桌面文件；Android 仍保留原签名 APK，在 catalog 中标记 `delivery: "github-actions-artifact"`、`downloadFormat: "zip"`，保存从同一源 run 的 GitHub API 取得的实际 `url` 与 `expiresAt`。其 `file`、`size`、`sha256` 均对应 ZIP 内的 APK。桌面条目标记 `delivery: "oss"`。完成检查后先写版本 manifest，再更新 stable；run summary 展示三平台链接与校验值。
+
+GitHub artifact URL 是需登录的自用下载入口，不是永久公共 APK URL。恢复应保持同一源 artifact URL/到期时间，避免改变不可覆盖版本的 manifest；artifact 过期后需按新版本重新交付，不能静默修改旧 catalog。
 
 相同版本不允许发布不同内容，stable 不允许降级。若首次发布失败但留下部分对象，应检查失败点和已有内容；不要通过手工覆盖已发布版本消除冲突。需要不同产物时先在源码中正式增加版本，再从 main 新建发布 run。构建是正式 release 编译，但并不承诺不同 run 的产物逐字节可复现。
 
@@ -106,5 +113,5 @@ Android keystore 仅在签名步骤解码到 runner 临时目录，以 `0600` �
 - 实施阶段已配置仓库 variables/secrets 和 Android 签名材料；由发布操作者完成的真实 OSS 预检已验证 Piton 路径写入、读取与删除。工作流内预检仍会在每次发布前重新执行。
 - prepare 会执行 `node --test scripts/release/*.test.mjs`；macOS 打包后执行隔离的 release engine 认证测试；Windows 使用相同 release target 执行 `piton-link` 库测试（含凭据 ACL）。 Windows 打包后、生成 artifact manifest 前运行 `test-piton-windows-package.ps1`，仅在 GitHub 临时 runner 的独立目录验证 silent 安装、版本、资源、CRT、卸载及数据哨兵；不启动 GUI，也不代表 GUI 联测通过。
 - [GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 的三平台 job 均成功；macOS 正式打包和 release engine 认证通过，Windows 12 项 Link 测试（含 1 项 ACL）、安装卸载及数据保留通过，Android release APK 构建/签名与模拟器烟测通过。最终 publish 失败，尚未形成有效公共下载目录。
-- 新增 APK 公共下载预检与相关回归本机 19/19 通过，连同缓存改进保存在后续源码中；这些后续修复不改变本轮 `faf12ba39` 产物，也不能替代当前公共下载链路验收。
-- 首次成功发布后应补充：成功 publish/run URL、完整三平台产物 SHA-256、实际公共下载目录及公网下载验证结果。
+- 曾为旧 OSS APK 方案增加公共下载预检与相关回归（当时 19/19 通过）；用户最新决定已将 Android 交付改为 Actions artifact，不再以 OSS APK 探针、TXT 或域名配置作为发布前提。缓存及发布流程后续改动不改变本轮 `faf12ba39` 原生产物。
+- 恢复成功后由发布操作者补充：成功 publish/run URL、5 个文件的 SHA-256、统一 OSS catalog、桌面公网下载验证，以及 Android 实际 artifact URL/到期时间。当前不宣称恢复已成功。

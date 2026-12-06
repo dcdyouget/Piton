@@ -1,0 +1,115 @@
+name: Piton publish existing
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: 'Completed original Piton release run with three successful builds'
+        type: string
+        required: true
+      version:
+        description: 'Exact version already present in the original artifacts'
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: piton-release
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      version: ${{ steps.source.outputs.version }}
+      source_run_id: ${{ steps.source.outputs.source_run_id }}
+      android_url: ${{ steps.source.outputs.android_url }}
+      android_expires_at: ${{ steps.source.outputs.android_expires_at }}
+      macos_id: ${{ steps.source.outputs.macos_arm64_id }}
+      windows_id: ${{ steps.source.outputs.windows_x64_id }}
+      android_id: ${{ steps.source.outputs.android_arm64_id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Test source metadata validation
+        run: python3 -m unittest discover -s scripts/release -p 'test_github_artifacts.py'
+      - name: Validate original main build run and existing artifacts
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+          RELEASE_VERSION: ${{ inputs.version }}
+        run: python3 scripts/release/github-artifacts.py --recovery
+
+  publish:
+    needs: validate
+    runs-on: [self-hosted, Linux, X64, piton-oss-publisher]
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    env:
+      RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+      RELEASE_COMMIT: ${{ needs.validate.outputs.commit }}
+      PITON_ANDROID_ARTIFACT_URL: ${{ needs.validate.outputs.android_url }}
+      PITON_ANDROID_ARTIFACT_EXPIRES_AT: ${{ needs.validate.outputs.android_expires_at }}
+    steps:
+      # Use the trusted current publisher; all release identity comes from the
+      # original build run and its unchanged, independently verified manifests.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Download original macOS artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ needs.validate.outputs.source_run_id }}
+          artifact-ids: ${{ needs.validate.outputs.macos_id }}
+          path: target/piton/release-artifacts/macos-arm64
+          merge-multiple: true
+      - name: Download original Windows artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ needs.validate.outputs.source_run_id }}
+          artifact-ids: ${{ needs.validate.outputs.windows_id }}
+          path: target/piton/release-artifacts/windows-x64
+          merge-multiple: true
+      - name: Download original Android artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          github-token: ${{ github.token }}
+          repository: ${{ github.repository }}
+          run-id: ${{ needs.validate.outputs.source_run_id }}
+          artifact-ids: ${{ needs.validate.outputs.android_id }}
+          path: target/piton/release-artifacts/android-arm64
+          merge-multiple: true
+      - name: Test current publisher
+        run: node --test scripts/release/*.test.mjs
+      - name: Verify OSS and publish the original bytes with Android artifact metadata
+        env:
+          OSS_BUCKET: ${{ vars.OSS_BUCKET }}
+          OSS_ENDPOINT: ${{ vars.OSS_ENDPOINT }}
+          OSS_PUBLIC_BASE: ${{ vars.OSS_PUBLIC_BASE }}
+          OSS_PREFIX: ${{ vars.OSS_PREFIX || 'piton' }}
+          OSS_ACCESS_KEY_ID: ${{ secrets.OSS_ACCESS_KEY_ID }}
+          OSS_ACCESS_KEY_SECRET: ${{ secrets.OSS_ACCESS_KEY_SECRET }}
+        run: |
+          node scripts/release/publish-oss.mjs preflight
+          node scripts/release/publish-oss.mjs publish --root target/piton/release-artifacts

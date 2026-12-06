@@ -17,7 +17,10 @@
 - Windows：独立安装身份与数据根、当前用户私有 DACL、portable zip 和 Inno Setup 安装器、随包 CRT。CI 的 12 项 Link 测试（含 1 项 ACL）和临时 Windows VM 安装、版本、资源、CRT、卸载及数据保留烟测已通过，本机回执 `.local/release-setup/windows-ci-receipt.json`。未启动 GUI，尚不能据此认定真实桌面交互通过。
 - Android：独立 application ID、链接入口、应用私有凭据文件、server/space profile 隔离、身份重新验证、离线缓存与换钥边界；提供正式签名 arm64 APK 构建入口。它控制已链接桌面的 agent，不在手机托管本地 coding agent。正式 APK 已构建并通过签名验证；release APK 的模拟器链接、demo、会话、设置及重启烟测通过，本机回执 `.local/android-smoke/release-receipt.json`。真机安装、真实跨设备会话和终端仍需另行验收。
 - Actions 已启用，原工作流已归档，Piton 使用固定源提交构建三平台并由专用 runner 上传 OSS。仓库配置、签名材料和真实 OSS 写读删预检已完成；[GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 三平台构建、打包、验证与 artifact 均已成功，macOS 正式包与 release engine 认证测试通过；源提交为 `faf12ba39c37e44e267c7722e7a7a82ae3c402bd`。publish job `145997463107` 失败：5 个文件已上传，4 个桌面文件 HEAD 200 / Range 206，APK 在 OSS 默认域返回 `400 ApkDownloadForbidden`（`EC 0048-00000200`）；版本 manifest 和 stable 均为 404，发布未完成。
-- 后续新增的 Ghostty/Zig、失败 Rust cache 及 APK 下载预检改进（19/19 测试通过）只影响后续包含改动的运行，不改变本轮 `faf12ba39` 产物。公共下载域名所有权仍待用户完成验证，详细阻塞与候选方案见 RELEASE.md。
+- 用户最新决定 Android 仅自用：4 个 macOS/Windows 文件继续由 OSS 交付；Android 使用本仓 `android-arm64` Actions artifact ZIP，登录 GitHub 下载并解压正式签名 APK。统一 OSS catalog 保存实际 artifact URL 与 `expiresAt`，Android 大小/哈希描述解压后的 APK。三平台全部 5 个文件仍在发布机本地核对同一 SHA/version、大小与 SHA-256。
+- 恢复入口为新增手动 `piton-publish-existing.yml`，输入 `source_run_id` 和 `version`，只接受本仓 main 原生三平台 build 均 success 的源 run；复用本次 `47618274676` 的原产物，避免重编覆盖 immutable 版本。当前恢复尚待触发/验证，最终成功 run URL 和 catalog 由发布操作者补充。
+- 后续 Android artifact 保留 90 天；本次旧 artifact `15975032471` 仍于 `2026-12-13T06:55:52Z`（北京时间 14:55:52）到期。此前所有权 TXT、ICP 备案问题、域名绑定和 DNS/Caddy 下载路由候选方案均已撤销，不再作为发布前置条件或待办。
+- Ghostty/Zig 和失败 Rust cache 改进只影响后续运行，不改变本轮 `faf12ba39` 产物；旧 APK 公共下载预检（当时 19/19 回归通过）属于已撤销的 OSS APK 交付方案。219 专用 runner 访问 GitHub 仍依赖 Mac 局域网代理，OSS 直连。macOS ad-hoc/未公证、Windows 未 Authenticode 签名、Android 正式 release key 的边界保持不变，详见 RELEASE.md。
 
 ## 分工与详细映射
 
@@ -61,5 +64,5 @@
 
 - 早期 CUA 窗口检查曾受 `cgWindowNotFound` 阻塞；本轮最终包已实际打开并读取账号引导页可访问性树。完整界面视觉、设置点击与桌面密钥输入仍未完成验收，不能把启动检查等同于完整 UI 验收。
 - 用户已决定取消链接 Keychain，改用原版桌面的本地私有 JSON 凭据方式。登录 Keychain 解锁不再是链接验收或部署的前置条件；不迁移、读取或删除此前 Keychain 条目，已有旧版链接需重新输入密钥一次。Provider 自己的原生登录凭据流程保持原样。
-- 用户随后授权密码 SSH 登录，并指定公网 40014。已部署独立 Linux 服务及 `https://dcdyouget.top:40014`，复用现有 Caddy TLS，原网站/容器保持正常；公网认证、WSS、正式 macOS 引擎两次连接和云端重启恢复均通过。完整范围、运行包、备份与剩余项目见 [DEPLOYMENT.md](DEPLOYMENT.md)。不再依赖新子域名 DNS；服务器登录密码未保存。
+- 用户随后授权密码 SSH 登录，并指定公网 40014。已部署独立 Linux 服务及 `https://dcdyouget.top:40014`，复用现有 Caddy TLS，原网站/容器保持正常；公网认证、WSS、正式 macOS 引擎两次连接和云端重启恢复均通过。完整范围、运行包、备份与剩余项目见 [DEPLOYMENT.md](DEPLOYMENT.md)。不再依赖新子域名 DNS；服务器登录密码未保存。2026-12-06 再次只读复查 `/health` 返回 200（`ok`、`piton`、`protocolVersion: 1`），未带密钥的 `/link/identity` 返回 401；云端已部署且不受 APK 发布问题影响，本轮不为下载修改 DNS/Caddy。
 - 两台真实桌面设备（含跨机交互终端）、Windows GUI/真实并存安装、Android 真机安装与跨设备操作、真实 Provider OAuth、Linux 压力/容量测试、签名升级及安装/卸载并存验收仍需完成。现有同机双 engine 的远程 PTY 测试已通过，但不冒充跨设备网络验收。

@@ -9,7 +9,7 @@ on:
         required: false
         default: ''
       publish:
-        description: 'Publish all three platforms to OSS after verification'
+        description: 'Publish desktop files to OSS and Android artifact download metadata'
         type: boolean
         required: true
         default: true
@@ -62,6 +62,8 @@ jobs:
           appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\ncommit=${source}\n`);
           appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Piton ${version}\n\nSource: \`${source}\`\n\nManual release from main; no version edits or GitHub Release creation.\n`);
           JS
+      - name: Test trusted GitHub artifact metadata
+        run: python3 -m unittest discover -s scripts/release -p 'test_github_artifacts.py'
       - name: Test OSS publication and HTTP verification
         run: node --test scripts/release/*.test.mjs
 
@@ -290,7 +292,7 @@ jobs:
           path: |
             target/piton/release-artifacts/android-arm64/*.apk
             target/piton/release-artifacts/android-arm64/manifest.json
-          retention-days: 7
+          retention-days: 90
           if-no-files-found: error
           compression-level: 0
 
@@ -299,6 +301,9 @@ jobs:
     if: ${{ !cancelled() && inputs.publish && needs.prepare.result == 'success' && needs.oss_preflight.result == 'success' && needs.macos.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success' }}
     runs-on: [self-hosted, Linux, X64, piton-oss-publisher]
     timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
     env:
       RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
@@ -310,6 +315,12 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
+      - name: Resolve original Android artifact download and expiry
+        id: artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.run_id }}
+        run: python3 scripts/release/github-artifacts.py
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           pattern: '*-arm64'
@@ -319,8 +330,10 @@ jobs:
         with:
           name: windows-x64
           path: target/piton/release-artifacts/windows-x64
-      - name: Verify all platforms, upload immutable release and update download catalog
+      - name: Verify all platforms, upload desktop files and update download catalog
         env:
+          PITON_ANDROID_ARTIFACT_URL: ${{ steps.artifacts.outputs.android_url }}
+          PITON_ANDROID_ARTIFACT_EXPIRES_AT: ${{ steps.artifacts.outputs.android_expires_at }}
           OSS_BUCKET: ${{ vars.OSS_BUCKET }}
           OSS_ENDPOINT: ${{ vars.OSS_ENDPOINT }}
           OSS_PUBLIC_BASE: ${{ vars.OSS_PUBLIC_BASE }}
