@@ -1,5 +1,12 @@
 # Piton 三平台发布
 
+## 从 1.0.0 开始更新
+
+0.3.24 用户需要手动安装一次 1.0.0。下一个补丁版本为 1.0.1，按下文「后续发版」发布。
+发布成功后，已安装的 1.0.0 桌面客户端可以从「设置 → 关于与更新」检查更新，下载对应平台的归档包并重启。
+客户端只通过内置的 Piton OSS HTTPS 地址读取稳定版目录，使用目录中的大小和 SHA-256 校验下载内容。
+Android 从设置里打开对应版本的 GitHub Actions 下载页，登录后下载 ZIP，解压签名 APK 并覆盖安装。
+
 本仓库保留两个手动发布入口：`.github/workflows/piton-release.yml`（**Piton release**）构建新版本，`.github/workflows/piton-publish-existing.yml`（**Piton publish existing**）复用已有构建恢复发布。两者只接受 `workflow_dispatch`，先校验 `main`；恢复入口另行核验源 run 的仓库、分支及原生三平台构建结果。原上游工作流保存在 `.github/upstream-workflows/*.disabled`，不会触发原版云部署。
 
 **0.3.24 已发布成功。** [恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038) 的 validate 与 publish 全部 success，发布流程源码为 `5f32fb3181de994263d09c7aa3a40c14e80d5d4f`。它复用了 [原构建 run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 的全部产物，应用构建源码仍为 `faf12ba39c37e44e267c7722e7a7a82ae3c402bd`，没有重编或覆盖同版本字节。[统一下载目录](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/channels/stable.json)与[0.3.24 版本清单](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/releases/0.3.24/manifest.json)已生效：4 个桌面文件由 OSS 交付，Android 从本仓 GitHub Actions artifact ZIP 自用下载。
@@ -20,7 +27,7 @@
 - `version` 可留空，表示使用根 `Cargo.toml` 的 `[workspace.package].version`。填写时必须完全一致；当前是 `0.3.24`，不接受通过输入临时覆盖版本或添加 beta 后缀。
 - `publish` 默认 `true`。设为 `false` 时只构建并保留 GitHub artifacts，跳过 OSS 预检和发布；Android 仍使用正式签名，不生成 debug fallback 包。
 - 新版本的所有构建 job checkout 同一个 `${{ github.sha }}`，prepare 核对实际 HEAD；三平台 manifest 写入该完整 SHA 和统一版本。恢复发布的脚本可来自更新后的 main，但只接受原 source run 的 5 个文件，并保持它们的原始构建 SHA/version。
-- 不自动修改版本、创建 tag 或 GitHub Release；不启用应用内更新。OSS `stable.json` 是下载目录，不是应用自动更新源。
+- 版本由仓库维护。工作流发布 OSS `stable.json` 供客户端发现更新，Git 标签可独立创建。
 - 全局权限为 `contents: read`，调用 Actions API/下载 artifact 的 job 额外授予 `actions: read`，使用短期 `github.token`；checkout 不保留 Git 凭据。两个工作流共享 `concurrency: piton-release` 且 `cancel-in-progress: false`，防止正在运行的发布交叉更新下载目录。GitHub 的 concurrency 只保留一个 pending run；不要一次排入多个待发布版本。
 
 ## Runner 与构建

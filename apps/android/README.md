@@ -38,6 +38,14 @@ The build produces Android libraries and Kotlin bindings in
 explicitly install its Rust target. Native library and UniFFI names remain
 internal compatibility identifiers, not application IDs or storage namespaces.
 
+## Checking for updates
+
+Open **Settings → About → Check for updates**. Piton compares the installed app
+version with the public stable download catalog. For a newer Android release,
+tap **Open GitHub**, sign in, download the artifact ZIP and extract the signed
+APK. Open the APK to start the Android package installer. An expired artifact
+requires a fresh download from a later publication.
+
 ## Signed release
 
 Provide an independent Piton keystore and these environment variables through a

@@ -107,7 +107,7 @@ impl Drop for Supervising {
     }
 }
 
-/// Holds the supervisor stopped while the caller changes startup identity.
+/// Holds the supervisor stopped across reconfiguration or an application update.
 /// Dropping this guard always restores ordinary engine supervision.
 pub struct PausedEngine(Rc<Engine>);
 impl Drop for PausedEngine {
@@ -149,7 +149,7 @@ impl PausedEngine {
 }
 
 impl Engine {
-    pub fn pause_for_link(self: &Rc<Self>) -> Result<PausedEngine, String> {
+    pub fn pause_supervision(self: &Rc<Self>) -> Result<PausedEngine, String> {
         if self.paused.replace(true) {
             return Err("link_busy".into());
         }

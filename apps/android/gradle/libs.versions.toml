@@ -14,8 +14,10 @@ coreSplashscreen = "1.2.0"
 # Google WebRTC M150 (same milestone as the iOS stasel/WebRTC 150 pin), audio only.
 webrtc = "150.7871.01"
 junit = "4.13.2"
+gson = "2.11.0"
 
 [libraries]
+gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }

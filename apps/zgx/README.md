@@ -2,7 +2,7 @@
 
 Piton uses the upstream [ZGX](https://github.com/zeronsh/zgx) Rust host and Luau UI. This directory remains a separate Cargo workspace so ZGX's winit/wgpu/accessibility patches do not affect the engine workspace. Internal package names remain `zeron-zgx`; the executable is `piton-zgx`.
 
-The first release targets macOS only. See [current build requirements and results](../../docs/piton/BUILD.md), [implementation status](../../docs/piton/IMPLEMENTATION.md), and [scope](../../docs/piton/PLAN.md).
+The desktop release targets macOS arm64 and Windows x64. See [current build requirements and results](../../docs/piton/BUILD.md), [implementation status](../../docs/piton/IMPLEMENTATION.md), and [scope](../../docs/piton/PLAN.md).
 
 ## Running it
 
@@ -297,4 +297,4 @@ piton template list|use <id>|create <id> [--from F]|status <id>|delete <id>
 
 ## Packaging and updates
 
-Only the macOS Piton scripts are in the first-release path. `scripts/package-piton-macos.sh` bundles `Piton.app/Contents/MacOS/{piton,Piton Engine}` and UI/plugin resources, checks identity/version, and creates local artifacts. See BUILD.md for signing and validation status. Application self-update and upstream publishing are disabled; Provider CLI updates remain available.
+Installed macOS arm64 and Windows x64 packages check the Piton stable catalog. Open **Settings → About & updates** or choose **Check for Updates…** from the application menu. Download the offered version and choose **Restart to update** after active chats, commands and terminals finish. Development builds use manual installation. Provider CLI updates remain available in Settings → Providers.

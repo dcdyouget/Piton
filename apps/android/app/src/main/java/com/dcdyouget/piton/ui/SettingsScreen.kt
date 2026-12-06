@@ -45,12 +45,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.dcdyouget.piton.BuildConfig
 import com.dcdyouget.piton.core.AppModel
 import com.dcdyouget.piton.design.ThemeMode
 import com.dcdyouget.piton.design.ZIcon
 import com.dcdyouget.piton.design.ZIcons
-import uniffi.zeron_core.coreVersion
 import kotlinx.coroutines.launch
+import uniffi.zeron_core.coreVersion
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -66,6 +67,7 @@ fun SettingsScreen(
     val appearance by model.appearance.collectAsState()
     val groupByProject by model.groupByProject.collectAsState()
     var showLink by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var showUpdates by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     var confirmSignOut by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val workspace by model.workspace.collectAsState()
     val devices = workspace?.devices.orEmpty()
@@ -256,12 +258,12 @@ fun SettingsScreen(
         item {
             Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
                 SegmentedListItem(
-                    onClick = {},
+                    onClick = { showUpdates = true },
                     shapes = segmentedShapes(0, 2),
                     colors = ListItemDefaults.segmentedColors(containerColor = cardColor()),
                     leadingContent = { IconTile(ZIcons.Info) },
-                    supportingContent = { Text("Piton for Android · core ${coreVersion()}") },
-                ) { Text("Version") }
+                    supportingContent = { Text("Installed version ${BuildConfig.VERSION_NAME} · core ${coreVersion()}") },
+                ) { Text("Check for updates") }
                 SegmentedListItem(
                     onClick = { if (model.isDemo) model.signOut() else confirmSignOut = true },
                     shapes = segmentedShapes(1, 2),
@@ -273,6 +275,7 @@ fun SettingsScreen(
     }
     StatusBarScrim(list)
     }
+    if (showUpdates) AppUpdateDialog(onClose = { showUpdates = false })
     if (showLink) {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { model.cancelLink(); showLink = false },

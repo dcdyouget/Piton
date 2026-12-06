@@ -1,7 +1,10 @@
 # Piton OSS download publication
 
-These dependency-free Node.js scripts publish downloadable packages. The catalog
-is **not** an application auto-update feed, and does not enable client updates.
+These dependency-free Node.js scripts publish downloadable packages. Starting with
+1.0.0, Piton clients read `piton/channels/stable.json` at the built-in HTTPS
+origin `buddy-release.oss-cn-beijing.aliyuncs.com`. Desktop updates use the
+platform archive, its size and SHA-256. Android opens the catalog's GitHub
+artifact link. Changing the public origin or prefix requires a client change.
 macOS and Windows packages are distributed through OSS. Android is for personal
 download through the original GitHub Actions artifact ZIP containing the signed
 APK; the publisher never uploads or reads an APK object on OSS.

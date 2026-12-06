@@ -90,27 +90,9 @@ pub async fn update(edge_url: &str, check_only: bool) -> anyhow::Result<()> {
             }
             Ok(())
         }
-        InstallKind::MacApp { bundle } => {
-            println!(
-                "downloading {}…",
-                zeron_update::mac_app_artifact(&manifest.version)
-            );
-            let data_dir = super::paths::data_dir();
-            let staged = zeron_update::stage_mac_app(edge_url, &manifest, &data_dir).await?;
-            zeron_update::apply_mac_app(&staged, &bundle)?;
-            println!("updated {} — relaunch Piton to finish.", bundle.display());
-            Ok(())
-        }
+        InstallKind::MacApp { .. } => install_from_desktop(),
         #[cfg(windows)]
-        InstallKind::WindowsPortable { directory } => {
-            let staged = zeron_update::windows::stage(edge_url, &manifest, &directory).await?;
-            zeron_update::windows::apply(&staged, &directory, false)?;
-            println!(
-                "updated to {} — relaunch Piton to finish.",
-                manifest.version
-            );
-            Ok(())
-        }
+        InstallKind::WindowsPortable { .. } => install_from_desktop(),
         InstallKind::Unmanaged => {
             bail!(
                 "this binary is not update-managed (source build or hand-copied).\n\
@@ -121,6 +103,10 @@ pub async fn update(edge_url: &str, check_only: bool) -> anyhow::Result<()> {
             )
         }
     }
+}
+
+fn install_from_desktop() -> anyhow::Result<()> {
+    bail!("Open Piton → Settings → About & updates to install the update. The app checks for active work before restarting.")
 }
 
 fn service_running() -> bool {

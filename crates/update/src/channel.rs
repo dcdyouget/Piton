@@ -198,20 +198,7 @@ pub fn macos_at_least(system: &str, minimum: &str) -> bool {
 }
 
 pub fn beta_unavailable() -> Option<String> {
-    let install = crate::detect_install();
-    if !install.follows_channels() {
-        return Some("Beta updates are for the Piton app on a Mac.".into());
-    }
-    if !matches!(install, crate::InstallKind::MacApp { .. }) {
-        return None;
-    }
-    match macos_version() {
-        Some(version) if macos_at_least(version, BETA_MINIMUM_MACOS) => None,
-        Some(version) => Some(format!(
-            "Piton beta needs macOS {BETA_MINIMUM_MACOS} or later. This Mac has macOS {version}."
-        )),
-        None => Some(format!("Piton beta needs macOS {BETA_MINIMUM_MACOS} or later.")),
-    }
+    Some("The Piton app publishes desktop updates on Stable.".into())
 }
 
 #[cfg(test)]

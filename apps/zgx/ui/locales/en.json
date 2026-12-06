@@ -1889,6 +1889,13 @@
       },
       "state": {
         "checking": "Checking for updates…",
+        "download": "Download update",
+        "installing": "Installing update…",
+        "installing_line": "Piton will reopen when installation finishes.",
+        "busy": "Finish active chats and commands, close open terminals, and finish any provider sign-in before restarting.",
+        "stop_failed": "Piton could not stop the engine safely. Try restarting again.",
+        "unchecked": "Updates have not been checked yet",
+        "failed": "Couldn’t install or download Piton {version}",
         "checking_line": "Asking for the newest release.",
         "updating": "Updating the engine…",
         "updating_line": "Downloading Piton {version} and putting it in place.",
@@ -1914,7 +1921,7 @@
         "downloading": "Downloading Piton {version}…",
         "downloading_line": "You can keep working.",
         "ready": "Piton {version} is ready",
-        "ready_line": "Restart to finish. If you don't, it installs when you quit Piton.",
+        "ready_line": "Restart to install the downloaded update.",
         "restart": "Restart to update",
         "download_failed": "Couldn't download Piton {version}",
         "held": "Piton {version} can't be installed yet",
@@ -1944,7 +1951,7 @@
       },
       "updates_description": "Updates go to the engine on this computer, as the Piton app's do. This app isn't packaged yet, so it isn't updated here.",
       "manual_updates": "Manual updates",
-      "manual_updates_hint": "Install a reviewed Piton release manually. Automatic updates are not configured.",
+      "manual_updates_hint": "In-app updates are available in the installed macOS and Windows desktop packages.",
       "engine_label": "Engine"
     },
     "archived": {

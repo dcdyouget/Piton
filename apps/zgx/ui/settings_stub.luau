@@ -368,7 +368,7 @@ local function detail(arg: any): string
 	if type(arg) == "string" then
 		return arg
 	elseif type(arg) == "table" then
-		return arg.id or arg.method or arg.name or arg.path or ""
+		return arg.id or arg.method or arg.name or arg.path or arg.action or ""
 	end
 	return ""
 end

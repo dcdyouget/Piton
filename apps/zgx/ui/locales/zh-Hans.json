@@ -1889,6 +1889,13 @@
       },
       "state": {
         "checking": "正在检查更新…",
+        "download": "下载更新",
+        "installing": "正在安装更新…",
+        "installing_line": "安装完成后，Piton 会重新打开。",
+        "busy": "请等待进行中的对话和命令完成，关闭终端并完成服务商登录后再重启。",
+        "stop_failed": "Piton 暂时无法安全停止引擎，请稍后重试。",
+        "unchecked": "尚未检查更新",
+        "failed": "无法下载或安装 Piton {version}",
         "checking_line": "正在查询最新版本。",
         "updating": "正在更新引擎…",
         "updating_line": "正在下载并安装 Piton {version}。",
@@ -1914,7 +1921,7 @@
         "downloading": "正在下载 Piton {version}…",
         "downloading_line": "可以继续工作。",
         "ready": "Piton {version} 已准备好",
-        "ready_line": "重新启动即可完成。如果不重新启动，退出 Piton 时会自动安装。",
+        "ready_line": "重新启动 Piton 即可安装已下载的更新。",
         "restart": "重新启动以更新",
         "download_failed": "无法下载 Piton {version}",
         "held": "暂时无法安装 Piton {version}",
@@ -1944,7 +1951,7 @@
       },
       "updates_description": "更新会应用到此电脑上的引擎，与 Piton App 的更新一样。此 App 尚未打包，因此不会在此更新。",
       "manual_updates": "手动更新",
-      "manual_updates_hint": "请手动安装已核实的 Piton 版本。自动更新尚未配置。",
+      "manual_updates_hint": "安装 macOS 或 Windows 桌面版后，即可在应用内更新。",
       "engine_label": "引擎"
     },
     "archived": {

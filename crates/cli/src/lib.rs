@@ -113,7 +113,7 @@ enum Command {
         command: DaemonCommand,
     },
     #[command(
-        about = "Check for a newer release and apply it (download → verify → swap → service restart). `--check` only reports (exits 1 when one is available)."
+        about = "Check for a newer Piton release. Desktop installations update through Settings → About & updates. `--check` exits 1 when a newer release is available."
     )]
     Update {
         #[arg(long)]

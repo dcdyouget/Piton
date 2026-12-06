@@ -10,37 +10,25 @@ use windows_sys::Win32::System::Threading::{
     CREATE_NO_WINDOW, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject,
 };
 
-const CONFIG: &str = "piton-update.json";
 const BACKUP: &str = "piton.exe.old";
 const INCOMING: &str = ".piton-update-incoming.exe";
 const VERSION_FILE: &str = "piton-version";
 const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{3945E8D2-1AC0-48D3-B672-BAF1DBA36B25}_is1";
 const BETA: &str = "beta";
-const PACKAGE: &str = "package";
 const COMPLETING: &str = ".piton-completing.lock";
-
-static PACKAGED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-pub fn set_packaged() {
-    PACKAGED.store(true, std::sync::atomic::Ordering::SeqCst);
-}
-
-fn packaged() -> bool {
-    PACKAGED.load(std::sync::atomic::Ordering::SeqCst)
-}
 
 pub fn version_files(directory: &Path, version: &str) -> PathBuf {
     directory.join(BETA).join(version)
 }
 
-#[derive(serde::Deserialize)]
-struct Config {
-    releases_url: String,
-}
-
 pub(super) fn is_managed(exe: &Path) -> bool {
-    exe.file_name().is_some_and(|name| name == "piton.exe")
-        && exe.parent().is_some_and(|dir| dir.join(CONFIG).is_file())
+    exe.file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case("piton.exe"))
+        && exe.is_file()
+        && exe.parent().is_some_and(|directory| {
+            installed_version(directory)
+                .is_some_and(|version| files_complete(&version_files(directory, &version)))
+        })
 }
 
 pub(super) fn managed_directory(exe: &Path) -> Option<PathBuf> {
@@ -48,36 +36,22 @@ pub(super) fn managed_directory(exe: &Path) -> Option<PathBuf> {
         return exe.parent().map(Path::to_path_buf);
     }
     let engine = exe.parent()?;
-    let folder = engine.parent()?.parent()?;
-    if exe.file_name()? != "piton-engine.exe" || engine.file_name()? != "engine" || folder.file_name()? != BETA {
+    let version = engine.parent()?;
+    let folder = version.parent()?;
+    if exe.file_name()? != "piton-engine.exe"
+        || engine.file_name()? != "engine"
+        || folder.file_name()? != BETA
+        || !valid_version(version.file_name()?.to_str()?)
+        || !files_complete(version)
+    {
         return None;
     }
     let directory = folder.parent()?;
     is_managed(&directory.join("piton.exe")).then(|| directory.to_path_buf())
 }
 
-pub(super) fn release_url() -> anyhow::Result<Option<String>> {
-    let exe = match std::env::var_os(super::INSTALLED_AT_ENV) {
-        Some(directory) => PathBuf::from(directory).join("piton.exe"),
-        None => match managed_directory(&std::env::current_exe()?) {
-            Some(directory) => directory.join("piton.exe"),
-            None => return Ok(None),
-        },
-    };
-    if !is_managed(&exe) {
-        return Ok(None);
-    }
-    let config: Config = serde_json::from_slice(&std::fs::read(exe.with_file_name(CONFIG))?)
-        .context("reading Windows update configuration")?;
-    super::validate_release_override(&config.releases_url).map(Some)
-}
-
 pub fn artifact(version: &str) -> String {
-    format!("piton-{version}-windows-{}.exe", std::env::consts::ARCH)
-}
-
-fn package(version: &str) -> String {
-    format!("piton-{version}-windows-{}.zip", std::env::consts::ARCH)
+    format!("piton-{version}-windows-x64.zip")
 }
 
 fn valid_version(version: &str) -> bool {
@@ -86,7 +60,7 @@ fn valid_version(version: &str) -> bool {
         Some((core, beta)) => (core, Some(beta)),
         None => (version, None),
     };
-    core.split('.').all(digits) && beta.is_none_or(digits)
+    core.split('.').count() == 3 && core.split('.').all(digits) && beta.is_none_or(digits)
 }
 
 fn expected_checksum<'a>(manifest: &'a super::Manifest, file: &str) -> anyhow::Result<&'a str> {
@@ -102,7 +76,7 @@ fn expected_checksum<'a>(manifest: &'a super::Manifest, file: &str) -> anyhow::R
     Ok(expected)
 }
 
-async fn verify_staged_version(staged: &Path, version: &str) -> anyhow::Result<()> {
+async fn verify_staged_version(staged: &Path, identity: &str, version: &str) -> anyhow::Result<()> {
     let output = tokio::time::timeout(
         std::time::Duration::from_secs(15),
         tokio::process::Command::new(staged)
@@ -115,125 +89,10 @@ async fn verify_staged_version(staged: &Path, version: &str) -> anyhow::Result<(
     .context("staged executable version check timed out")??;
     ensure!(
         output.status.success()
-            && String::from_utf8_lossy(&output.stdout).trim() == format!("piton {version}"),
-        "staged executable has the wrong version or cannot run"
+            && String::from_utf8_lossy(&output.stdout).trim() == format!("{identity} {version}"),
+        "staged {identity} has the wrong version or cannot run"
     );
     Ok(())
-}
-
-async fn stage_package(
-    base: &str,
-    manifest: &super::Manifest,
-    directory: &Path,
-) -> anyhow::Result<PathBuf> {
-    let file = package(&manifest.version);
-    expected_checksum(manifest, &file)?;
-    let temporary = tempfile::Builder::new()
-        .prefix(".piton-update-")
-        .tempdir_in(directory)?;
-    let archive = temporary.path().join(&file);
-    super::download_release_file_from(base, manifest, &file, &archive).await?;
-    let unpacked = temporary.path().join(PACKAGE);
-    std::fs::create_dir(&unpacked)?;
-    let system = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
-    let output = tokio::process::Command::new(system.join(r"System32\tar.exe"))
-        .arg("-xf")
-        .arg(&archive)
-        .arg("-C")
-        .arg(&unpacked)
-        .creation_flags(CREATE_NO_WINDOW)
-        .kill_on_drop(true)
-        .output()
-        .await
-        .context("unpacking the update")?;
-    ensure!(
-        output.status.success(),
-        "unpacking the update failed: {}",
-        String::from_utf8_lossy(&output.stderr).trim()
-    );
-    std::fs::remove_file(&archive)?;
-    ensure!(
-        files_complete(&version_files(&unpacked, &manifest.version)) || !unpacked.join(BETA).exists(),
-        "the package has no {BETA}\\{}\\engine\\piton-engine.exe",
-        manifest.version
-    );
-    let staged = temporary.path().join("piton.exe");
-    std::fs::rename(unpacked.join("piton.exe"), &staged).context("the package has no piton.exe")?;
-    std::fs::write(temporary.path().join("sha256"), digest(&staged)?)?;
-    std::fs::write(temporary.path().join("version"), &manifest.version)?;
-    verify_staged_version(&staged, &manifest.version).await?;
-    let _ = temporary.keep();
-    Ok(staged)
-}
-
-fn install_version_files(staged: &Path, directory: &Path) -> anyhow::Result<()> {
-    let incoming = staged.with_file_name(PACKAGE).join(BETA);
-    if !incoming.is_dir() {
-        return Ok(());
-    }
-    let installed = directory.join(BETA);
-    std::fs::create_dir_all(&installed)?;
-    for entry in std::fs::read_dir(&incoming)? {
-        let entry = entry?;
-        let target = installed.join(entry.file_name());
-        if target.exists() {
-            if files_complete(&target) {
-                continue;
-            }
-            ensure!(remove_whole(&target), "{} is in use and incomplete", target.display());
-        }
-        std::fs::rename(entry.path(), &target)
-            .with_context(|| format!("moving {} into place", target.display()))?;
-    }
-    Ok(())
-}
-
-fn files_complete(files: &Path) -> bool {
-    files.join("engine").join("piton-engine.exe").is_file() && files.join("ui").join("app.luau").is_file()
-}
-
-fn remove_whole(dir: &Path) -> bool {
-    let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else {
-        return false;
-    };
-    let aside = parent.join(format!(".{}.removing-{}", name.to_string_lossy(), std::process::id()));
-    if std::fs::rename(dir, &aside).is_err() {
-        return false;
-    }
-    let _ = std::fs::remove_dir_all(&aside);
-    true
-}
-
-fn leave_github_feed(directory: &Path) {
-    let config = directory.join(CONFIG);
-    let on_github = std::fs::read(&config)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Config>(&bytes).ok())
-        .is_some_and(|c| c.releases_url.trim().trim_end_matches('/') == GITHUB_LATEST);
-    if !on_github {
-        return;
-    }
-    let new = directory.join(format!(".{CONFIG}.new"));
-    let json = serde_json::json!({ "releases_url": EDGE_FEED }).to_string();
-    if std::fs::write(&new, json).and_then(|()| std::fs::rename(&new, &config)).is_err() {
-        let _ = std::fs::remove_file(&new);
-    }
-}
-
-fn remove_version_files(directory: &Path, keep: Option<&str>) {
-    let installed = directory.join(BETA);
-    let Ok(entries) = std::fs::read_dir(&installed) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        if name.to_string_lossy().starts_with('.') {
-            let _ = std::fs::remove_dir_all(entry.path());
-        } else if keep.is_none_or(|keep| name != keep) {
-            remove_whole(&entry.path());
-        }
-    }
-    let _ = std::fs::remove_dir(&installed);
 }
 
 pub async fn stage(
@@ -245,40 +104,182 @@ pub async fn stage(
         valid_version(&manifest.version),
         "invalid Windows release version"
     );
-    if manifest.channel == super::Channel::Beta
-        || packaged()
-        || version_files(directory, super::app_version()).is_dir()
-    {
-        let base = manifest.channel.base(&super::release_base(edge_url)?);
-        return stage_package(&base, manifest, directory).await;
-    }
     let file = artifact(&manifest.version);
-    let expected = expected_checksum(manifest, &file)?;
-    let temporary = tempfile::Builder::new()
-        .prefix(".piton-update-")
-        .tempdir_in(directory)?;
-    let staged = temporary.path().join("piton.exe");
-    super::download_release_file(edge_url, manifest, &file, &staged).await?;
-    std::fs::write(temporary.path().join("sha256"), expected)?;
-    std::fs::write(temporary.path().join("version"), &manifest.version)?;
-    verify(&staged)?;
-    verify_staged_version(&staged, &manifest.version).await?;
+    expected_checksum(manifest, &file)?;
+    let temporary = super::desktop::stage_directory(directory)?;
+    let root = temporary.path();
+    if let Some(from) = installed_version(directory) {
+        std::fs::write(root.join("from"), from)?;
+    }
+    let archive = root.join(&file);
+    super::download_release_file(edge_url, manifest, &file, &archive).await?;
+    let system =
+        std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from);
+    let output = tokio::process::Command::new(system.join(r"System32\tar.exe"))
+        .arg("-xf")
+        .arg(&archive)
+        .arg("-C")
+        .arg(root)
+        .creation_flags(CREATE_NO_WINDOW)
+        .kill_on_drop(true)
+        .output()
+        .await
+        .context("unpacking the update")?;
+    ensure!(
+        output.status.success(),
+        "unpacking the update failed: {}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
+    std::fs::remove_file(&archive)?;
+    let files = version_files(root, &manifest.version);
+    ensure!(
+        files_complete(&files) && files.join("plugins-builtin").is_dir(),
+        "the Windows package is missing its engine, UI or plugins"
+    );
+    for crt in ["msvcp140.dll", "vcruntime140.dll"] {
+        ensure!(
+            root.join(crt).is_file() && files.join("engine").join(crt).is_file(),
+            "the Windows package is missing {crt}"
+        );
+    }
+    let staged = root.join("piton.exe");
+    verify_staged_version(&staged, "piton", &manifest.version).await?;
+    verify_staged_version(
+        &files.join("engine/piton-engine.exe"),
+        "piton-engine",
+        &manifest.version,
+    )
+    .await?;
+    std::fs::write(root.join("sha256"), digest(&staged)?)?;
+    std::fs::write(root.join("version"), &manifest.version)?;
     let _ = temporary.keep();
     Ok(staged)
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Completion {
-    Complete,
-    Installed,
-    Updated(String),
+fn install_version_files(staged: &Path, directory: &Path, version: &str) -> anyhow::Result<()> {
+    let source = version_files(
+        staged.parent().context("missing staging directory")?,
+        version,
+    );
+    let target = version_files(directory, version);
+    if files_complete(&target) {
+        if !source.exists() {
+            ensure!(
+                staged.with_file_name(".engine-trial").is_file(),
+                "staged engine and UI are missing"
+            );
+            return Ok(());
+        }
+        if same_version_contents(&source, &target)? {
+            return Ok(());
+        }
+    }
+    ensure!(
+        files_complete(&source),
+        "the update has no complete engine and UI for {version}"
+    );
+    std::fs::create_dir_all(directory.join(BETA))?;
+    if target.exists() {
+        ensure!(
+            remove_whole(&target),
+            "{} is in use and incomplete",
+            target.display()
+        );
+    }
+    std::fs::rename(&source, &target)
+        .with_context(|| format!("installing the engine and UI for {version}"))
 }
 
-pub fn incomplete_install(exe: &Path, version: &str) -> Option<PathBuf> {
-    let directory = install_directory(exe)?;
-    (is_managed(&directory.join("piton.exe"))
-        && !files_complete(&version_files(&directory, version)))
-    .then_some(directory)
+// A previous attempt can leave a complete-looking directory for this version.
+fn same_version_contents(source: &Path, target: &Path) -> anyhow::Result<bool> {
+    if !target.is_dir() {
+        return Ok(false);
+    }
+    let mut count = 0;
+    for entry in std::fs::read_dir(source)? {
+        let entry = entry?;
+        let other = target.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            if !same_version_contents(&entry.path(), &other)? {
+                return Ok(false);
+            }
+        } else if !other.is_file() || digest(&entry.path())? != digest(&other)? {
+            return Ok(false);
+        }
+        count += 1;
+    }
+    Ok(count == std::fs::read_dir(target)?.count())
+}
+
+pub(super) async fn stage_trial(
+    edge_url: &str,
+    manifest: &super::Manifest,
+    directory: &Path,
+) -> anyhow::Result<PathBuf> {
+    let staged = stage(edge_url, manifest, directory).await?;
+    let result = (|| {
+        let _lock = lock_completion_blocking(directory, std::time::Duration::from_secs(30))?;
+        std::fs::write(staged.with_file_name(".engine-trial"), b"")?;
+        install_version_files(&staged, directory, &manifest.version)
+    })();
+    if let Err(err) = result {
+        let _ = std::fs::remove_dir_all(staged.parent().unwrap());
+        return Err(err);
+    }
+    Ok(staged)
+}
+
+fn files_complete(files: &Path) -> bool {
+    files.join("engine/piton-engine.exe").is_file() && files.join("ui/app.luau").is_file()
+}
+
+fn remove_whole(dir: &Path) -> bool {
+    let (Some(parent), Some(name)) = (dir.parent(), dir.file_name()) else {
+        return false;
+    };
+    // A separate running engine may be using this version even when the desktop
+    // has moved on. Hold an exclusive read while renaming the entire tree.
+    use std::os::windows::fs::OpenOptionsExt;
+    let engine = dir.join("engine/piton-engine.exe");
+    let _engine = if engine.is_file() {
+        match std::fs::File::options()
+            .read(true)
+            .share_mode(windows_sys::Win32::Storage::FileSystem::FILE_SHARE_DELETE)
+            .open(engine)
+        {
+            Ok(file) => Some(file),
+            Err(_) => return false,
+        }
+    } else {
+        None
+    };
+    let aside = parent.join(format!(
+        ".{}.removing-{}",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
+    if std::fs::rename(dir, &aside).is_err() {
+        return false;
+    }
+    let _ = std::fs::remove_dir_all(&aside);
+    true
+}
+
+fn remove_version_files(directory: &Path, keep: &str) {
+    let installed = directory.join(BETA);
+    let Ok(entries) = std::fs::read_dir(&installed) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with('.') && name.to_string_lossy().contains(".removing-")
+        {
+            let _ = std::fs::remove_dir_all(entry.path());
+        } else if super::version_newer(keep, &name.to_string_lossy()) {
+            remove_whole(&entry.path());
+        }
+    }
+    let _ = std::fs::remove_dir(&installed);
 }
 
 pub fn install_directory(exe: &Path) -> Option<PathBuf> {
@@ -286,101 +287,6 @@ pub fn install_directory(exe: &Path) -> Option<PathBuf> {
         Some(directory) => Some(PathBuf::from(directory)),
         None => exe.parent().map(Path::to_path_buf),
     }
-}
-
-pub async fn complete_install(
-    edge_url: &str,
-    directory: &Path,
-    version: &str,
-) -> anyhow::Result<Completion> {
-    ensure!(valid_version(version), "invalid Windows release version");
-    let _lock = lock_completion(directory).await?;
-    if files_complete(&version_files(directory, version)) {
-        return Ok(Completion::Complete);
-    }
-    tracing::info!(version, "completing the install: this version's files aren't here");
-    if let Ok(exe) = std::env::current_exe()
-        && files_complete(&version_files(&exe.with_file_name(PACKAGE), version))
-    {
-        install_version_files(&exe, directory)?;
-        return Ok(Completion::Installed);
-    }
-    match pinned_release(edge_url, version).await {
-        Some((base, manifest)) => match stage_package(&base, &manifest, directory).await {
-            Ok(staged) => {
-                let result = install_version_files(&staged, directory);
-                if let Some(stage) = staged.parent() {
-                    let _ = std::fs::remove_dir_all(stage);
-                }
-                result?;
-                return Ok(Completion::Installed);
-            }
-            Err(err) => tracing::warn!(error = %format!("{err:#}"), "this version's own package didn't install; trying the latest"),
-        },
-        None => tracing::info!(version, "the feed keeps no package of this version apart; trying the latest"),
-    }
-    let manifest = super::fetch_latest_on(edge_url, super::Channel::of_version(version))
-        .await
-        .with_context(|| {
-            format!("reading the release feed (neither this version's own manifest nor the latest one could be read)")
-        })?;
-    let latest = manifest.version.trim().to_owned();
-    if latest != version && !super::version_newer(&latest, version) {
-        bail!("the release feed offers Piton {latest}, which is older than this Piton {version}");
-    }
-    let base = manifest.channel.base(&super::release_base(edge_url)?);
-    let staged = stage_package(&base, &manifest, directory).await?;
-    let installed = directory.join("piton.exe");
-    let is_installed = std::env::current_exe()
-        .and_then(|exe| Ok(exe.canonicalize()? == installed.canonicalize()?))
-        .unwrap_or(false);
-    if latest != version && !is_installed {
-        if let Some(stage) = staged.parent() {
-            let _ = std::fs::remove_dir_all(stage);
-        }
-        bail!("the release feed has moved on to Piton {latest}; this Piton {version} can't be completed from it");
-    }
-    if latest == version {
-        let result = install_version_files(&staged, directory);
-        if let Some(stage) = staged.parent() {
-            let _ = std::fs::remove_dir_all(stage);
-        }
-        result?;
-        return Ok(Completion::Installed);
-    }
-    apply_locked(&staged, directory, false)?;
-    Ok(Completion::Updated(latest))
-}
-
-const GITHUB_LATEST: &str = "https://github.com/dcdyouget/Piton/releases/latest/download";
-const EDGE_FEED: &str = "https://updates.piton.invalid/releases";
-
-async fn pinned_release(edge_url: &str, version: &str) -> Option<(String, super::Manifest)> {
-    let channel = super::Channel::of_version(version);
-    let feed = super::release_base(edge_url).ok()?;
-    let (base, manifest_url) = match feed.strip_suffix("/releases/latest/download") {
-        Some(repository) if channel == super::Channel::Stable => {
-            let base = format!("{repository}/releases/download/v{version}");
-            let url = format!("{base}/manifest.json");
-            (base, url)
-        }
-        _ => {
-            let base = channel.base(&feed);
-            let url = format!("{base}/manifest-{version}.json");
-            (base, url)
-        }
-    };
-    let client = super::http_client().ok()?;
-    let response = super::fetch_release_metadata(&client, &manifest_url).await.ok()?;
-    if !response.status.is_success() {
-        return None;
-    }
-    let mut manifest: super::Manifest = serde_json::from_slice(&response.body).ok()?;
-    if manifest.version.trim() != version {
-        return None;
-    }
-    manifest.channel = channel;
-    Some((base, manifest))
 }
 
 fn try_lock_completion(directory: &Path) -> Option<std::fs::File> {
@@ -395,7 +301,10 @@ fn try_lock_completion(directory: &Path) -> Option<std::fs::File> {
         .ok()
 }
 
-fn lock_completion_blocking(directory: &Path, wait: std::time::Duration) -> anyhow::Result<std::fs::File> {
+fn lock_completion_blocking(
+    directory: &Path,
+    wait: std::time::Duration,
+) -> anyhow::Result<std::fs::File> {
     let deadline = std::time::Instant::now() + wait;
     loop {
         if let Some(file) = try_lock_completion(directory) {
@@ -406,28 +315,6 @@ fn lock_completion_blocking(directory: &Path, wait: std::time::Duration) -> anyh
             "another start of Piton is completing this installation; try again in a moment"
         );
         std::thread::sleep(std::time::Duration::from_millis(250));
-    }
-}
-
-async fn lock_completion(directory: &Path) -> anyhow::Result<std::fs::File> {
-    use std::os::windows::fs::OpenOptionsExt as _;
-    let path = directory.join(COMPLETING);
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(600);
-    loop {
-        match std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .share_mode(0)
-            .open(&path)
-        {
-            Ok(file) => return Ok(file),
-            Err(err) if err.raw_os_error() == Some(32) && std::time::Instant::now() < deadline => {
-                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-            }
-            Err(err) => return Err(err).with_context(|| format!("locking {}", path.display())),
-        }
     }
 }
 
@@ -469,50 +356,149 @@ fn apply_locked(staged: &Path, directory: &Path, relaunch: bool) -> anyhow::Resu
         std::env::current_exe()?.canonicalize()? == installed.canonicalize()?,
         "update must run from its installation"
     );
-    verify(staged)?;
-    recover_from_backup(&installed)?;
-    let version = std::fs::read_to_string(staged.with_file_name("version")).ok();
-    let version = version.as_deref().map(str::trim);
-    install_version_files(staged, directory)?;
-    swap_into_place(staged, &installed)?;
-    let packaged_update = staged.with_file_name(PACKAGE).join(BETA).is_dir();
-    remove_version_files(directory, version.filter(|_| packaged_update));
-    if let Some(version) = version {
-        refresh_installer_version(directory, version);
-        let _ = std::fs::write(directory.join(VERSION_FILE), version);
-    }
-    if relaunch {
-        std::process::Command::new(&installed)
-            .args(["--wait-for-exit", &std::process::id().to_string()])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .context("relaunching updated application")?;
-    }
-    let _ = std::fs::remove_file(staged);
-    let _ = std::fs::remove_file(staged.with_file_name("sha256"));
-    let _ = std::fs::remove_file(staged.with_file_name("version"));
-    let _ = std::fs::remove_dir_all(staged.with_file_name(PACKAGE));
-    if let Some(parent) = staged.parent() {
-        let _ = std::fs::remove_dir(parent);
-    }
+    let version = std::fs::read_to_string(staged.with_file_name("version"))?;
+    install_staged(staged, directory, &version, relaunch)?;
+    let _ = std::fs::remove_dir_all(staged.parent().context("missing staging directory")?);
     Ok(())
 }
 
 pub(super) fn commit_trial(incoming: &Path, directory: &Path, version: &str) -> anyhow::Result<()> {
+    let _lock = lock_completion_blocking(directory, std::time::Duration::from_secs(30))?;
+    install_staged(incoming, directory, version, false)
+}
+
+fn install_staged(
+    staged: &Path,
+    directory: &Path,
+    version: &str,
+    relaunch: bool,
+) -> anyhow::Result<()> {
+    ensure!(valid_version(version), "invalid Windows update version");
+    verify(staged)?;
     let installed = directory.join("piton.exe");
     recover_from_backup(&installed)?;
-    let backup = directory.join(BACKUP);
-    std::fs::rename(&installed, &backup).context("moving the old executable aside")?;
-    if let Err(err) = std::fs::rename(incoming, &installed) {
-        std::fs::rename(&backup, &installed)
-            .context("restoring the previous executable after a failed update")?;
-        return Err(err).context("installing the updated executable");
-    }
+    let from = std::fs::read_to_string(staged.with_file_name("from"))?;
+    ensure!(
+        installed_version(directory).as_deref() == Some(from.as_str()),
+        "the installed version changed while the update was staged"
+    );
+    install_version_files(staged, directory, version)?;
+    let root = staged.parent().context("missing staging directory")?;
+    with_support_files(root, directory, || {
+        swap_into_place(staged, &installed)?;
+        if relaunch {
+            let started = std::process::Command::new(&installed)
+                .args(["--wait-for-exit", &std::process::id().to_string()])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn();
+            if let Err(error) = started {
+                // The new image never launched. Keep the previous installation usable.
+                std::fs::rename(directory.join(BACKUP), &installed)
+                    .context("restoring the previous desktop after relaunch failed")?;
+                return Err(error).context("relaunching the updated desktop");
+            }
+        }
+        Ok(())
+    })?;
     refresh_installer_version(directory, version);
-    std::fs::write(directory.join(VERSION_FILE), version).context("recording the installed version")?;
+    // The PE version resource is authoritative, including when this hint cannot be written.
+    let _ = std::fs::write(directory.join(VERSION_FILE), version);
+    Ok(())
+}
+
+// The per-user installer and the ZIP share root CRTs and notices. Keep their old
+// images until the executable swap completes, so a locked file leaves a retryable install.
+fn with_support_files(
+    source: &Path,
+    destination: &Path,
+    finish: impl FnOnce() -> anyhow::Result<()>,
+) -> anyhow::Result<()> {
+    let mut files = Vec::new();
+    for entry in std::fs::read_dir(source)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let path = entry.path();
+        if path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("dll"))
+            || ["LICENSE", "THIRD_PARTY_NOTICES.md", "About.txt"]
+                .iter()
+                .any(|item| name == *item)
+        {
+            files.push((path, destination.join(name)));
+        }
+    }
+    fn notices(
+        source: &Path,
+        destination: &Path,
+        files: &mut Vec<(PathBuf, PathBuf)>,
+    ) -> anyhow::Result<()> {
+        std::fs::create_dir_all(destination)?;
+        for entry in std::fs::read_dir(source)? {
+            let entry = entry?;
+            let target = destination.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                notices(&entry.path(), &target, files)?;
+            } else {
+                files.push((entry.path(), target));
+            }
+        }
+        Ok(())
+    }
+    if source.join("licenses").is_dir() {
+        notices(
+            &source.join("licenses"),
+            &destination.join("licenses"),
+            &mut files,
+        )?;
+    }
+
+    let mut changed = Vec::new();
+    let result = (|| {
+        for (path, target) in files {
+            if target.is_file() && digest(&path)? == digest(&target)? {
+                continue;
+            }
+            let parent = target.parent().context("missing support file directory")?;
+            let copy = tempfile::NamedTempFile::new_in(parent)?.into_temp_path();
+            std::fs::copy(&path, &copy)?;
+            let backup = if target.exists() {
+                let backup = tempfile::Builder::new()
+                    .prefix(".piton-retired-")
+                    .tempfile_in(parent)?
+                    .into_temp_path();
+                // A running Windows DLL can be renamed even when it cannot be overwritten.
+                std::fs::rename(&target, &backup)
+                    .with_context(|| format!("replacing {}", target.display()))?;
+                Some(backup)
+            } else {
+                None
+            };
+            changed.push((target.clone(), backup));
+            std::fs::rename(&copy, &target)
+                .with_context(|| format!("installing {}", target.display()))?;
+        }
+        finish()
+    })();
+    if let Err(mut error) = result {
+        for (target, backup) in changed.into_iter().rev() {
+            let restored = match backup {
+                Some(backup) => std::fs::rename(&backup, &target).map_err(|err| {
+                    let _ = backup.keep();
+                    err
+                }),
+                None if target.exists() => std::fs::remove_file(&target),
+                None => Ok(()),
+            };
+            if let Err(err) = restored {
+                error = error.context(format!("could not restore {}: {err}", target.display()));
+            }
+        }
+        return Err(error);
+    }
     Ok(())
 }
 
@@ -562,17 +548,59 @@ fn swap_into_place(staged: &Path, installed: &Path) -> anyhow::Result<()> {
 }
 
 pub(super) fn installed_version(directory: &Path) -> Option<String> {
-    std::fs::read_to_string(directory.join(VERSION_FILE))
-        .ok()
-        .map(|version| version.trim().to_owned())
-        .filter(|version| !version.is_empty())
+    embedded_version(&directory.join("piton.exe")).or_else(|| {
+        std::fs::read_to_string(directory.join(VERSION_FILE))
+            .ok()
+            .map(|version| version.trim().to_owned())
+            .filter(|version| valid_version(version))
+    })
+}
+
+// Both the original installer and the portable zip embed ProductVersion in piton.rc.
+// Read the installed image, even when the running engine belongs to another version.
+fn embedded_version(exe: &Path) -> Option<String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
+    };
+    let path: Vec<u16> = exe
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let size = unsafe { GetFileVersionInfoSizeW(path.as_ptr(), std::ptr::null_mut()) };
+    if size == 0 {
+        return None;
+    }
+    let mut data = vec![0u32; (size as usize).div_ceil(4)];
+    if unsafe { GetFileVersionInfoW(path.as_ptr(), 0, size, data.as_mut_ptr().cast()) } == 0 {
+        return None;
+    }
+    let string = |key: &str| -> Option<String> {
+        let key = wide(&format!(r"\StringFileInfo\040904b0\{key}"));
+        let mut value = std::ptr::null_mut();
+        let mut len = 0;
+        if unsafe { VerQueryValueW(data.as_ptr().cast(), key.as_ptr(), &mut value, &mut len) } == 0
+            || value.is_null()
+            || len == 0
+        {
+            return None;
+        }
+        let chars = unsafe { std::slice::from_raw_parts(value.cast::<u16>(), len as usize) };
+        String::from_utf16(chars.strip_suffix(&[0]).unwrap_or(chars)).ok()
+    };
+    if string("ProductName")?.trim_end_matches('\0') != "Piton" {
+        return None;
+    }
+    let version = string("ProductVersion")?.trim_end_matches('\0').to_owned();
+    valid_version(&version).then_some(version)
 }
 
 pub fn wait_for_exit(pid: u32) -> anyhow::Result<()> {
     ensure!(pid != std::process::id(), "cannot wait for own process");
-    let result = wait_for_exit_impl(pid);
-    let _ = remove_own_backup();
-    result
+    wait_for_exit_impl(pid)?;
+    cleanup_previous_image();
+    Ok(())
 }
 
 fn wait_for_exit_impl(pid: u32) -> anyhow::Result<()> {
@@ -596,17 +624,15 @@ pub fn cleanup_previous_image() {
         return;
     };
     if is_managed(&exe) {
-        let _ = remove_own_backup();
-        let Some(_lock) = exe.parent().and_then(try_lock_completion) else {
+        let Some(directory) = exe.parent() else {
             return;
         };
-        if let Some(directory) = exe.parent() {
-            let own = super::app_version();
-            let beta = super::Channel::of_version(own) == super::Channel::Beta;
-            remove_version_files(directory, (beta || packaged()).then_some(own));
-            if packaged() {
-                leave_github_feed(directory);
-            }
+        let Some(_lock) = try_lock_completion(directory) else {
+            return;
+        };
+        if installed_version(directory).as_deref() == Some(super::app_version()) {
+            let _ = remove_own_backup();
+            remove_version_files(directory, super::app_version());
         }
     }
 }
@@ -628,7 +654,13 @@ fn refresh_installer_version_at(subkey: &str, directory: &Path, version: &str) {
     let path = wide(subkey);
     let mut key: HKEY = std::ptr::null_mut();
     let opened = unsafe {
-        RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, KEY_QUERY_VALUE | KEY_SET_VALUE, &mut key)
+        RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            path.as_ptr(),
+            0,
+            KEY_QUERY_VALUE | KEY_SET_VALUE,
+            &mut key,
+        )
     };
     if opened != ERROR_SUCCESS {
         return;
@@ -667,19 +699,38 @@ fn read_string(key: windows_sys::Win32::System::Registry::HKEY, name: &str) -> O
     let name = wide(name);
     let mut bytes: u32 = 0;
     let sized = unsafe {
-        RegGetValueW(key, std::ptr::null(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), std::ptr::null_mut(), &mut bytes)
+        RegGetValueW(
+            key,
+            std::ptr::null(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            &mut bytes,
+        )
     };
     if sized != ERROR_SUCCESS || bytes == 0 {
         return None;
     }
     let mut buffer = vec![0u16; (bytes as usize).div_ceil(2)];
     let read = unsafe {
-        RegGetValueW(key, std::ptr::null(), name.as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buffer.as_mut_ptr().cast(), &mut bytes)
+        RegGetValueW(
+            key,
+            std::ptr::null(),
+            name.as_ptr(),
+            RRF_RT_REG_SZ,
+            std::ptr::null_mut(),
+            buffer.as_mut_ptr().cast(),
+            &mut bytes,
+        )
     };
     if read != ERROR_SUCCESS {
         return None;
     }
-    let end = buffer.iter().position(|&unit| unit == 0).unwrap_or(buffer.len());
+    let end = buffer
+        .iter()
+        .position(|&unit| unit == 0)
+        .unwrap_or(buffer.len());
     Some(String::from_utf16_lossy(&buffer[..end]))
 }
 
@@ -780,29 +831,63 @@ mod tests {
         let path = wide(&subkey);
         let mut key: HKEY = std::ptr::null_mut();
         let made = unsafe {
-            RegCreateKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, std::ptr::null(), REG_OPTION_VOLATILE, KEY_ALL_ACCESS, std::ptr::null(), &mut key, std::ptr::null_mut())
+            RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                path.as_ptr(),
+                0,
+                std::ptr::null(),
+                REG_OPTION_VOLATILE,
+                KEY_ALL_ACCESS,
+                std::ptr::null(),
+                &mut key,
+                std::ptr::null_mut(),
+            )
         };
         assert_eq!(made, ERROR_SUCCESS);
         let set = |name: &str, value: &str| {
             let (name, data) = (wide(name), wide(value));
-            let status = unsafe { RegSetValueExW(key, name.as_ptr(), 0, REG_SZ, data.as_ptr().cast(), (data.len() * 2) as u32) };
+            let status = unsafe {
+                RegSetValueExW(
+                    key,
+                    name.as_ptr(),
+                    0,
+                    REG_SZ,
+                    data.as_ptr().cast(),
+                    (data.len() * 2) as u32,
+                )
+            };
             assert_eq!(status, ERROR_SUCCESS);
         };
         let installed = tempfile::tempdir().unwrap();
         let elsewhere = tempfile::tempdir().unwrap();
-        set("InstallLocation", &format!("{}\\", installed.path().display()));
+        set(
+            "InstallLocation",
+            &format!("{}\\", installed.path().display()),
+        );
         set("DisplayVersion", "0.2.139-beta.6");
 
         refresh_installer_version_at(&subkey, elsewhere.path(), "0.2.140");
-        assert_eq!(read_string(key, "DisplayVersion").as_deref(), Some("0.2.139-beta.6"));
+        assert_eq!(
+            read_string(key, "DisplayVersion").as_deref(),
+            Some("0.2.139-beta.6")
+        );
 
         refresh_installer_version_at(&subkey, installed.path(), "0.2.140");
-        assert_eq!(read_string(key, "DisplayVersion").as_deref(), Some("0.2.140"));
+        assert_eq!(
+            read_string(key, "DisplayVersion").as_deref(),
+            Some("0.2.140")
+        );
 
         let name = wide("InstallLocation");
-        assert_eq!(unsafe { RegDeleteValueW(key, name.as_ptr()) }, ERROR_SUCCESS);
+        assert_eq!(
+            unsafe { RegDeleteValueW(key, name.as_ptr()) },
+            ERROR_SUCCESS
+        );
         refresh_installer_version_at(&subkey, installed.path(), "0.2.141");
-        assert_eq!(read_string(key, "DisplayVersion").as_deref(), Some("0.2.140"));
+        assert_eq!(
+            read_string(key, "DisplayVersion").as_deref(),
+            Some("0.2.140")
+        );
 
         unsafe {
             RegCloseKey(key);
@@ -811,72 +896,103 @@ mod tests {
     }
 
     #[test]
-    fn portable_install_requires_explicit_configuration() {
+    fn a_packaged_desktop_and_its_engine_share_one_installation() {
         let dir = tempfile::tempdir().unwrap();
         let exe = dir.path().join("piton.exe");
+        std::fs::write(&exe, "").unwrap();
         assert!(!is_managed(&exe));
-        std::fs::write(dir.path().join(CONFIG), "{}").unwrap();
+        let files = version_files(dir.path(), "1.2.3");
+        std::fs::create_dir_all(files.join("engine")).unwrap();
+        std::fs::create_dir_all(files.join("ui")).unwrap();
+        let engine = files.join("engine/piton-engine.exe");
+        std::fs::write(&engine, "").unwrap();
+        std::fs::write(files.join("ui/app.luau"), "").unwrap();
+        std::fs::write(dir.path().join(VERSION_FILE), "1.2.3").unwrap();
         assert!(is_managed(&exe));
-        assert!(!is_managed(&dir.path().join("another.exe")));
-        let engine = version_files(dir.path(), "0.2.139").join("engine").join("piton-engine.exe");
         assert_eq!(managed_directory(&engine).as_deref(), Some(dir.path()));
-        assert_eq!(managed_directory(&engine.with_file_name("piton.exe")), None);
+        assert!(!is_managed(&dir.path().join("another.exe")));
     }
 
     #[test]
     fn a_beta_s_version_names_files_and_nothing_else_does() {
         assert!(valid_version("0.2.137"));
         assert!(valid_version("0.2.137-beta.1"));
-        for bad in ["", "0.2.", "0.2.137-beta.", "0.2.137-rc.1", r"..\..\evil", "0.2.137-beta.1/x"] {
+        for bad in [
+            "",
+            "0.2.",
+            "0.2.137-beta.",
+            "0.2.137-rc.1",
+            r"..\..\evil",
+            "0.2.137-beta.1/x",
+        ] {
             assert!(!valid_version(bad), "{bad}");
         }
     }
 
     #[test]
-    fn a_beta_s_files_go_in_by_version_and_old_ones_leave() {
+    fn trial_places_target_resources_beside_the_running_version() {
         let install = tempfile::tempdir().unwrap();
-        let old = install.path().join(BETA).join("0.2.137-beta.1");
-        std::fs::create_dir_all(old.join("ui")).unwrap();
         let stage = tempfile::tempdir().unwrap();
-        let staged = stage.path().join("piton.exe");
-        let incoming = stage.path().join(PACKAGE).join(BETA).join("0.2.137-beta.2");
+        std::fs::create_dir_all(version_files(install.path(), "1.0.0")).unwrap();
+        let incoming = version_files(stage.path(), "2.0.0");
+        std::fs::create_dir_all(incoming.join("engine")).unwrap();
         std::fs::create_dir_all(incoming.join("ui")).unwrap();
-        std::fs::write(incoming.join("ui").join("app.luau"), "").unwrap();
-        install_version_files(&staged, install.path()).unwrap();
-        let new = install.path().join(BETA).join("0.2.137-beta.2");
-        assert!(new.join("ui").join("app.luau").is_file());
-        assert!(old.is_dir(), "the running version's stays until the next launch");
-        remove_version_files(install.path(), Some("0.2.137-beta.2"));
-        assert!(!old.exists());
-        assert!(new.is_dir());
-        let plain = tempfile::tempdir().unwrap();
-        install_version_files(&plain.path().join("piton.exe"), install.path()).unwrap();
-        remove_version_files(install.path(), None);
-        assert!(!install.path().join(BETA).exists());
+        std::fs::write(incoming.join("engine/piton-engine.exe"), "").unwrap();
+        std::fs::write(incoming.join("ui/app.luau"), "").unwrap();
+        let staged = stage.path().join("piton.exe");
+        std::fs::write(staged.with_file_name(".engine-trial"), "").unwrap();
+        // A stale target may already have both entry points and still contain a wrong engine.
+        let stale = version_files(install.path(), "2.0.0");
+        std::fs::create_dir_all(stale.join("engine")).unwrap();
+        std::fs::create_dir_all(stale.join("ui")).unwrap();
+        std::fs::write(
+            stale.join("engine/piton-engine.exe"),
+            "incomplete previous attempt",
+        )
+        .unwrap();
+        std::fs::write(stale.join("ui/app.luau"), "").unwrap();
+        install_version_files(&staged, install.path(), "2.0.0").unwrap();
+        assert!(
+            std::fs::read(stale.join("engine/piton-engine.exe"))
+                .unwrap()
+                .is_empty()
+        );
+        install_version_files(&staged, install.path(), "2.0.0").unwrap();
+        remove_version_files(install.path(), "1.0.0");
+        assert!(files_complete(&version_files(install.path(), "2.0.0")));
+        assert!(version_files(install.path(), "1.0.0").is_dir());
     }
 
     #[test]
-    fn a_stable_release_s_files_replace_a_beta_s() {
+    fn root_runtime_and_notices_update_without_touching_uninstaller_or_app() {
         let install = tempfile::tempdir().unwrap();
-        let beta = version_files(install.path(), "0.2.139-beta.6");
-        std::fs::create_dir_all(beta.join("ui")).unwrap();
         let stage = tempfile::tempdir().unwrap();
-        let staged = stage.path().join("piton.exe");
-        let incoming = stage.path().join(PACKAGE).join(BETA).join("0.2.139");
-        std::fs::create_dir_all(incoming.join("engine")).unwrap();
-        std::fs::create_dir_all(incoming.join("ui")).unwrap();
-        std::fs::write(incoming.join("engine").join("piton-engine.exe"), "").unwrap();
-        std::fs::write(incoming.join("ui").join("app.luau"), "").unwrap();
-        install_version_files(&staged, install.path()).unwrap();
-        let stable = version_files(install.path(), "0.2.139");
-        assert!(files_complete(&stable));
-        remove_version_files(install.path(), Some("0.2.139"));
-        assert!(!beta.exists());
-        assert!(stable.is_dir());
-        let leftover = install.path().join(BETA).join(".0.2.138.removing-1");
-        std::fs::create_dir_all(&leftover).unwrap();
-        remove_version_files(install.path(), Some("0.2.139"));
-        assert!(!leftover.exists());
+        for name in ["vcruntime140.dll", "piton.exe", "unins000.exe"] {
+            std::fs::write(install.path().join(name), "old").unwrap();
+            std::fs::write(stage.path().join(name), "new").unwrap();
+        }
+        std::fs::create_dir_all(stage.path().join("licenses/fonts")).unwrap();
+        std::fs::write(stage.path().join("licenses/fonts/OFL.txt"), "license").unwrap();
+        assert!(
+            with_support_files(stage.path(), install.path(), || bail!("swap refused")).is_err()
+        );
+        assert_eq!(
+            std::fs::read(install.path().join("vcruntime140.dll")).unwrap(),
+            b"old"
+        );
+        assert!(!install.path().join("licenses/fonts/OFL.txt").exists());
+        with_support_files(stage.path(), install.path(), || Ok(())).unwrap();
+        assert_eq!(
+            std::fs::read(install.path().join("vcruntime140.dll")).unwrap(),
+            b"new"
+        );
+        assert_eq!(
+            std::fs::read(install.path().join("licenses/fonts/OFL.txt")).unwrap(),
+            b"license"
+        );
+        for name in ["piton.exe", "unins000.exe"] {
+            assert_eq!(std::fs::read(install.path().join(name)).unwrap(), b"old");
+        }
     }
 
     #[test]
@@ -889,41 +1005,14 @@ mod tests {
         let engine = running.join("engine").join("piton-engine.exe");
         std::fs::write(&engine, "").unwrap();
         let lock = NoDeleteHandle::open(&engine);
-        remove_version_files(install.path(), Some("0.2.139"));
-        assert!(running.join("ui").join("app.luau").is_file(), "its scripts stay");
+        remove_version_files(install.path(), "0.2.141");
+        assert!(
+            running.join("ui").join("app.luau").is_file(),
+            "its scripts stay"
+        );
         drop(lock);
-        remove_version_files(install.path(), Some("0.2.139"));
+        remove_version_files(install.path(), "0.2.141");
         assert!(!running.exists());
-    }
-
-    #[test]
-    fn only_the_old_app_s_github_feed_moves_to_the_edge() {
-        let install = tempfile::tempdir().unwrap();
-        let config = install.path().join(CONFIG);
-        std::fs::write(&config, format!(r#"{{"releases_url":"{GITHUB_LATEST}/"}}"#)).unwrap();
-        leave_github_feed(install.path());
-        assert!(std::fs::read_to_string(&config).unwrap().contains(EDGE_FEED));
-        std::fs::write(&config, r#"{"releases_url":"https://example.com/feed"}"#).unwrap();
-        leave_github_feed(install.path());
-        assert!(std::fs::read_to_string(&config).unwrap().contains("example.com"));
-    }
-
-    #[test]
-    fn only_a_managed_install_without_its_files_is_incomplete() {
-        let install = tempfile::tempdir().unwrap();
-        let exe = install.path().join("piton.exe");
-        assert_eq!(incomplete_install(&exe, "0.2.139"), None);
-        std::fs::write(install.path().join(CONFIG), "{}").unwrap();
-        assert_eq!(incomplete_install(&exe, "0.2.139").as_deref(), Some(install.path()));
-        let files = version_files(install.path(), "0.2.139");
-        std::fs::create_dir_all(files.join("ui")).unwrap();
-        assert!(incomplete_install(&exe, "0.2.139").is_some());
-        std::fs::create_dir_all(files.join("engine")).unwrap();
-        std::fs::write(files.join("engine").join("piton-engine.exe"), "").unwrap();
-        assert!(incomplete_install(&exe, "0.2.139").is_some());
-        std::fs::write(files.join("ui").join("app.luau"), "").unwrap();
-        assert_eq!(incomplete_install(&exe, "0.2.139"), None);
-        assert!(incomplete_install(&exe, "0.2.140").is_some());
     }
 
     #[test]
@@ -1023,6 +1112,69 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "runs with the Windows release ZIP built by the packaging job"]
+    async fn release_zip_updates_an_installed_desktop() {
+        use std::io::Write;
+        let version = std::env::var("PITON_VERSION").unwrap();
+        let archive = PathBuf::from(std::env::var_os("PITON_TEST_WINDOWS_ZIP").unwrap());
+        let size = archive.metadata().unwrap().len();
+        let manifest = super::super::Manifest {
+            version: version.clone(),
+            files: [(
+                artifact(&version),
+                super::super::FileMeta {
+                    size,
+                    sha256: Some(digest(&archive).unwrap()),
+                },
+            )]
+            .into(),
+            ..Default::default()
+        };
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut request = [0; 4096];
+            socket.read(&mut request).unwrap();
+            write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n"
+            )
+            .unwrap();
+            std::io::copy(&mut std::fs::File::open(archive).unwrap(), &mut socket).unwrap();
+        });
+        let install = tempfile::tempdir().unwrap();
+        let old = "0.0.0";
+        std::fs::write(install.path().join("piton.exe"), b"previous desktop").unwrap();
+        std::fs::write(install.path().join(VERSION_FILE), old).unwrap();
+        let old_engine = version_files(install.path(), old).join("engine/piton-engine.exe");
+        std::fs::create_dir_all(old_engine.parent().unwrap()).unwrap();
+        std::fs::write(&old_engine, b"running engine").unwrap();
+        let _lock = NoDeleteHandle::open(&old_engine);
+        let staged = stage(&base, &manifest, install.path()).await.unwrap();
+        server.join().unwrap();
+        install_staged(&staged, install.path(), &version, false).unwrap();
+        assert_eq!(std::fs::read(&old_engine).unwrap(), b"running engine");
+        assert_eq!(
+            embedded_version(&install.path().join("piton.exe")),
+            Some(version.clone())
+        );
+        std::fs::remove_file(install.path().join(VERSION_FILE)).unwrap();
+        assert!(
+            is_managed(&install.path().join("piton.exe")),
+            "the PE also identifies a markerless release"
+        );
+        let helper = version_files(install.path(), &version).join("engine/piton-engine.exe");
+        assert_eq!(managed_directory(&helper).as_deref(), Some(install.path()));
+        verify_staged_version(&install.path().join("piton.exe"), "piton", &version)
+            .await
+            .unwrap();
+        verify_staged_version(&helper, "piton-engine", &version)
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
     async fn corrupt_download_preserves_install_and_removes_staging() {
         use std::io::Write;
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1048,6 +1200,7 @@ mod tests {
             files: [(
                 artifact("1.2.3"),
                 super::super::FileMeta {
+                    size: 7,
                     sha256: Some(format!("{:x}", Sha256::digest(b"expected"))),
                 },
             )]

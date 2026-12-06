@@ -138,6 +138,8 @@ jobs:
             apps/zgx -> ../../target/piton/app
       - name: Build and package macOS release
         run: bash scripts/package-piton-macos.sh
+      - name: Verify Mac update discovery, integrity checks and app replacement
+        run: cargo test --locked --release -p zeron-update --lib --target-dir "$PITON_ENGINE_TARGET_DIR" catalog::tests::
       - name: Verify release engine authentication in isolation
         run: python3 scripts/test-piton-release-auth.py "$PITON_ENGINE_TARGET_DIR/release/piton-engine"
       - name: Prepare verified macOS artifact metadata
@@ -204,6 +206,11 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Windows link and credential ACL tests failed' }
       - name: Build and package Windows release
         run: ./scripts/package-piton-windows.ps1 -Version $env:PITON_VERSION
+      - name: Exercise Windows updater with the built portable ZIP
+        run: |
+          $env:PITON_TEST_WINDOWS_ZIP = Join-Path $env:GITHUB_WORKSPACE "target/piton/windows-package/piton-$env:PITON_VERSION-windows-x64.zip"
+          cargo test --locked --release -p zeron-update --lib --target x86_64-pc-windows-msvc --target-dir target/piton/windows-engine windows::tests:: -- --include-ignored
+          if ($LASTEXITCODE -ne 0) { throw 'Windows update tests failed' }
       - name: Smoke test Windows installation and uninstall in the disposable runner
         run: ./scripts/test-piton-windows-package.ps1 -Version $env:PITON_VERSION
       - name: Prepare verified Windows artifact metadata
@@ -278,6 +285,9 @@ jobs:
           umask 077
           printf '%s' "$PITON_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$PITON_ANDROID_KEYSTORE"
           bash scripts/android/package-release.sh "$GITHUB_WORKSPACE/target/piton/release-artifacts/android-arm64"
+      - name: Verify Android update discovery and download links
+        working-directory: apps/android
+        run: ./gradlew --no-daemon -PpitonSkipCore :app:testDebugUnitTest --tests 'com.dcdyouget.piton.core.AppUpdatesTest'
       - name: Prepare verified Android artifact metadata
         run: |
           root="$GITHUB_WORKSPACE/target/piton/release-artifacts"

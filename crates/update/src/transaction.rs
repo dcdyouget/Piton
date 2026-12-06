@@ -79,7 +79,9 @@ impl Layout {
         match self {
             Self::Versioned { app_root } => app_root.join(crate::managed_dir(target)).join(name),
             Self::MacBundle { incoming, .. } => incoming.join("Contents/MacOS").join(name),
-            Self::WindowsFolder { incoming, .. } => incoming.clone(),
+            // Run the versioned engine directly. Moving a live Windows executable out of
+            // a temporary directory would leave its DLL and resource paths behind.
+            Self::WindowsFolder { directory, .. } => directory.join("beta").join(target).join("engine/piton-engine.exe"),
         }
     }
 
@@ -1239,7 +1241,7 @@ fn watch(data_dir: &Path, id: &str, pid: u32, engine_args: &[String], exe_name: 
 }
 
 #[cfg(unix)]
-fn process_running(pid: u32) -> bool {
+pub(super) fn process_running(pid: u32) -> bool {
     let pid = pid as libc::pid_t;
     if unsafe { libc::kill(pid, 0) } != 0 {
         return false;
@@ -1272,7 +1274,7 @@ fn process_running(pid: u32) -> bool {
 }
 
 #[cfg(windows)]
-fn process_running(pid: u32) -> bool {
+pub(super) fn process_running(pid: u32) -> bool {
     use windows_sys::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
     use windows_sys::Win32::System::Threading::{
         GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -1290,7 +1292,7 @@ fn process_running(pid: u32) -> bool {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn process_running(_pid: u32) -> bool {
+pub(super) fn process_running(_pid: u32) -> bool {
     false
 }
 
@@ -1708,6 +1710,7 @@ mod tests {
         update.layout = Layout::WindowsFolder { directory: directory.clone(), incoming: incoming.clone() };
         assert_eq!(update.layout.whoami_of(&engine("1.0.0"), &update), Some(who("1.0.0", "1.0.0")));
         assert_eq!(update.layout.whoami_of(&directory.join("piton.exe"), &update), Some(who("1.0.0", "1.0.0")));
+        assert_eq!(update.layout.new_binary("2.0.0", std::ffi::OsStr::new("piton-engine.exe")), engine("2.0.0"));
         assert_eq!(update.layout.whoami_of(&engine("2.0.0"), &update), Some(who("2.0.0", "1.0.0")));
         assert_eq!(update.layout.whoami_of(&incoming, &update), Some(who("2.0.0", "1.0.0")));
         assert_eq!(update.layout.whoami_of(&engine("3.0.0"), &update), None);

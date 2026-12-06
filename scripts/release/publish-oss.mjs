@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // SPDX-License-Identifier: MIT
-// Piton download catalog only; not an application auto-update protocol.
+// Publish the stable catalog consumed by Piton's clients.
 import { createReadStream } from 'node:fs';
 import { lstat, readFile, writeFile, appendFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
@@ -159,7 +159,7 @@ export async function publish({ root, client, prefix = 'piton', version, commit,
   await client.putBuffer(stableKey, bytes, { immutable: false, contentType: 'application/json; charset=utf-8' });
   if (summaryFile) {
     const lines = [`## Piton ${release.version}`, '', `Source: \`${release.commit}\``, '',
-      'Download catalog only; application auto-update is unchanged.', '',
+      'Installed Piton clients check the stable catalog for newer releases.', '',
       `Android is a GitHub Actions artifact ZIP (GitHub sign-in may be required), expires ${android.expiresAt}. Android size and SHA-256 below describe the extracted signed APK, not the ZIP.`, '', '| Platform | Download | Bytes | SHA-256 |', '| --- | --- | ---: | --- |',
       ...catalog.artifacts.map(file => `| ${file.platform} | [${file.file}](${file.url}) | ${file.size} | \`${file.sha256}\` |`), '',
       `[Version manifest](${client.url(versionKey, true)}) · [Stable downloads](${client.url(stableKey, true)})`, ''];

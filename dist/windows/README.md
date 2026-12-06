@@ -27,8 +27,10 @@ ID, `piton:` URL scheme, shortcuts, and `com.dcdyouget.piton` AppUserModelID
 are separate from Zeron. User data defaults to `%LOCALAPPDATA%\Piton`, with
 the same `PITON_DATA_DIR` override as the CLI. Uninstall does not delete user
 data. The bundled engine is `beta/<version>/engine/piton-engine.exe`.
-No self-update feed or downloader is shipped. These scripts build unsigned
-artifacts; they do not install, launch the UI, sign, or publish a release.
+Both the installed and portable desktop app use the Piton stable OSS catalog
+for updates. Piton stages the matching ZIP, verifies its checksum and probes
+the app and engine versions before installing. These scripts build unsigned
+artifacts. Publishing is a separate release workflow step.
 
 Link credentials use files protected by a current-user-only Windows DACL,
 with parent ACL inheritance disabled. Shared credentials and reparse points

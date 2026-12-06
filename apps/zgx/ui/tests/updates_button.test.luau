@@ -83,38 +83,17 @@ test("the list goes by device, and offers what each row can do", function()
 	expect(app:has('"Offline"')).to_be(true)
 end)
 
-test("another device's Piton says when it updates there, and what stopping costs", function()
+test("application updates belong to the local installation", function()
 	local app = open({
-		{
-			id = "mac:zeron",
-			device = "mac",
-			device_name = "mac",
-			here = false,
-			connected = true,
-			kind = "piton",
-			phase = "available",
-			installed = "1.0",
-			latest = "1.1",
-			active = false,
-		},
-		{
-			id = "metal:zeron",
-			device = "metal",
-			device_name = "metal",
-			here = false,
-			connected = true,
-			kind = "piton",
-			phase = "available",
-			installed = "1.0",
-			latest = "1.1",
-			action = "update",
-			active = false,
-		},
+		{ id = "remote:piton", kind = "piton", here = false, connected = true,
+			phase = "available", latest = "1.0.1", action = "update" },
 	})
+	expect(app:has("#updates-button")).to_be(false)
+	app:set_state("about", { self_updating = true, app_version = "1.0.0", latest = "1.0.1", available = true })
+	app:frames(10)
 	app:click("#updates-button")
 	app:frames(10)
-	expect(app:has('"1.0 → 1.1 · update from that device"')).to_be(true)
-	expect(app:has('role:button "Update · Piton"')).to_be(true)
+	expect(app:has('role:button "Download update · Piton"')).to_be(true)
 end)
 
 test("Update all says what it will do first, and what it can't reach", function()
@@ -140,30 +119,6 @@ test("Update all says what it will do first, and what it can't reach", function(
 	expect(not app:has("#updates-review") or string.find(app:tree("#updates-review"), " hidden", 1, true) ~= nil).to_be(true)
 end)
 
-test("a device that says it can't update from here says why, and offers what to run", function()
-	local app = open({
-		{
-			id = "box:zeron",
-			device = "box",
-			device_name = "box",
-			here = false,
-			connected = true,
-			kind = "piton",
-			phase = "available",
-			installed = "1.0",
-			latest = "1.1",
-			why_not = "It was started by hand",
-			manual_command = "zeron update",
-			action = "copy",
-			active = false,
-		},
-	})
-	app:click("#updates-button")
-	app:frames(10)
-	expect(app:has('"It was started by hand"')).to_be(true)
-	expect(app:has('role:button "Copy command · Piton"')).to_be(true)
-end)
-
 test("an update waiting says why in the engine's words, or its own", function()
 	local waiting = row("metal", "Codex", "codex", "cancel")
 	waiting.phase = "waiting"
@@ -179,10 +134,10 @@ test("an update waiting says why in the engine's words, or its own", function()
 	expect(app:has('"Waiting for the current run"')).to_be(true)
 end)
 
-test("a Mac another device updated offers to reopen on the new version", function()
+test("a verified local download offers to restart on the new version", function()
 	local app = mount("updates_fixture.luau")
 	app:resize(900, 700)
-	app:set_state("about", { app_version = "0.2.0", moved_on_to = "0.3.0", flow = "idle" })
+	app:set_state("about", { self_updating = true, app_version = "1.0.0", flow_version = "1.0.1", flow = "ready" })
 	app:frames(10)
 	app:click("#updates-button")
 	app:frames(20)
