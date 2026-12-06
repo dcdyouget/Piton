@@ -141,7 +141,18 @@ async function startEngine(instance) {
 }
 async function stopEngine(instance) {
   if (!instance.child || instance.child.exitCode !== null) return;
-  assert.deepEqual(await instance.rpc.call('StopEngine', { onlyIfIdle: true }), { ok: true });
+  // A just-cancelled watch or remote sync request can still be draining. Respect
+  // the production idle gate instead of treating that short-lived refusal as a failure.
+  const deadline = Date.now() + 15000;
+  for (;;) {
+    try {
+      assert.deepEqual(await instance.rpc.call('StopEngine', { onlyIfIdle: true }), { ok: true });
+      break;
+    } catch (error) {
+      if (!error.message.includes('StopEngine: link_busy:') || Date.now() >= deadline) throw error;
+      await sleep(150);
+    }
+  }
   await until(`${instance.name} safe idle stop`, () => instance.child.exitCode !== null, 15000);
   await instance.child.logDone;
   instance.rpc.close(); instance.rpc = undefined;
