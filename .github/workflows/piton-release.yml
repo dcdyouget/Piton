@@ -211,6 +211,8 @@ jobs:
           $env:PITON_TEST_WINDOWS_ZIP = Join-Path $env:GITHUB_WORKSPACE "target/piton/windows-package/piton-$env:PITON_VERSION-windows-x64.zip"
           cargo test --locked --release -p zeron-update --lib --target x86_64-pc-windows-msvc --target-dir target/piton/windows-engine windows::tests:: -- --include-ignored
           if ($LASTEXITCODE -ne 0) { throw 'Windows update tests failed' }
+          cargo test --locked --release -p zeron-update --test update_transaction --target x86_64-pc-windows-msvc --target-dir target/piton/windows-engine windows::
+          if ($LASTEXITCODE -ne 0) { throw 'Windows update transaction and rollback tests failed' }
       - name: Smoke test Windows installation and uninstall in the disposable runner
         run: ./scripts/test-piton-windows-package.ps1 -Version $env:PITON_VERSION
       - name: Prepare verified Windows artifact metadata
