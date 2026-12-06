@@ -20,6 +20,13 @@ pub const UPDATES_DIR: &str = ".updates";
 const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(120);
 
+/// Automatic checks must never launch a credential helper or unlock a keychain.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum FetchMode {
+    Interactive,
+    Background,
+}
+
 pub mod reason {
     pub const NOT_A_PACKAGE: &str = "not_a_package";
     pub const UNSIGNED: &str = "unsigned";
@@ -421,11 +428,7 @@ pub async fn download(url: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-pub async fn release_asset(repo: &str, tag: Option<&str>) -> Result<String, String> {
-    release_asset_of(repo, tag, EXTENSION).await
-}
-
-pub async fn release_asset_of(repo: &str, tag: Option<&str>, extension: &str) -> Result<String, String> {
+pub(super) async fn release_asset_of(repo: &str, tag: Option<&str>, extension: &str, mode: FetchMode) -> Result<String, String> {
     let api = match tag {
         Some(tag) => format!("https://api.github.com/repos/{repo}/releases/tags/{tag}"),
         None => format!("https://api.github.com/repos/{repo}/releases/latest"),
@@ -438,7 +441,7 @@ pub async fn release_asset_of(repo: &str, tag: Option<&str>, extension: &str) ->
         request.send()
     };
     let unreachable = |_| failure(reason::GITHUB_UNREACHABLE, "Couldn't reach GitHub");
-    let token = github_token().await;
+    let token = github_token(mode).await;
     let mut response = ask(token.as_deref()).await.map_err(unreachable)?;
     if token.is_some() && response.status().as_u16() == 401 {
         response = ask(None).await.map_err(unreachable)?;
@@ -478,11 +481,11 @@ fn github_host(url: &str) -> bool {
 
 const TOKEN_FOR: Duration = Duration::from_secs(10 * 60);
 
-async fn github_token() -> Option<String> {
+async fn github_token(mode: FetchMode) -> Option<String> {
     if cfg!(test) {
         return None;
     }
-    for name in ["GITHUB_TOKEN", "GH_TOKEN"] {
+    for name in ["GH_TOKEN", "GITHUB_TOKEN"] {
         if let Some(token) = std::env::var(name).ok().map(|t| t.trim().to_owned()).filter(|t| !t.is_empty()) {
             return Some(token);
         }
@@ -493,7 +496,17 @@ async fn github_token() -> Option<String> {
     {
         return token;
     }
-    let mut cmd = tokio::process::Command::new("gh");
+    let token = github_cli_token(mode, tokio::process::Command::new("gh")).await;
+    if mode == FetchMode::Interactive && let Ok(mut read) = READ.lock() {
+        *read = Some((std::time::Instant::now(), token.clone()));
+    }
+    token
+}
+
+async fn github_cli_token(mode: FetchMode, mut cmd: tokio::process::Command) -> Option<String> {
+    if mode == FetchMode::Background {
+        return None;
+    }
     cmd.args(["auth", "token", "--hostname", "github.com"])
         .env("GH_PROMPT_DISABLED", "1")
         .stdin(std::process::Stdio::null())
@@ -504,24 +517,27 @@ async fn github_token() -> Option<String> {
         use std::os::windows::process::CommandExt;
         cmd.as_std_mut().creation_flags(0x08000000);
     }
-    let token = tokio::time::timeout(Duration::from_secs(5), cmd.output())
+    tokio::time::timeout(Duration::from_secs(5), cmd.output())
         .await
         .ok()
         .and_then(Result::ok)
         .filter(|out| out.status.success())
         .and_then(|out| String::from_utf8(out.stdout).ok())
         .map(|t| t.trim().to_owned())
-        .filter(|t| !t.is_empty() && t.len() < 512 && !t.chars().any(char::is_whitespace));
-    if let Ok(mut read) = READ.lock() {
-        *read = Some((std::time::Instant::now(), token.clone()));
-    }
-    token
+        .filter(|t| !t.is_empty() && t.len() < 512 && !t.chars().any(char::is_whitespace))
 }
 
-async fn git(args: &[&str], cwd: Option<&Path>) -> Result<String, String> {
+fn git_command(args: &[&str], cwd: Option<&Path>, mode: FetchMode) -> tokio::process::Command {
     let mut cmd = tokio::process::Command::new("git");
     if !cfg!(test) {
         cmd.args(["-c", "protocol.file.allow=never", "-c", "protocol.ext.allow=never"]);
+    }
+    if mode == FetchMode::Background {
+        // Terminal prompt flags do not suppress OS dialogs from credential helpers.
+        cmd.args(["-c", "credential.helper=", "-c", "core.askPass="])
+            .env("GIT_ASKPASS", "")
+            .env("SSH_ASKPASS", "")
+            .env("GIT_SSH_COMMAND", "ssh -o BatchMode=yes -o IgnoreUnknown=UseKeychain -o UseKeychain=no -o AddKeysToAgent=no");
     }
     cmd.args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -537,6 +553,11 @@ async fn git(args: &[&str], cwd: Option<&Path>) -> Result<String, String> {
         use std::os::windows::process::CommandExt;
         cmd.as_std_mut().creation_flags(0x08000000);
     }
+    cmd
+}
+
+async fn git(args: &[&str], cwd: Option<&Path>, mode: FetchMode) -> Result<String, String> {
+    let mut cmd = git_command(args, cwd, mode);
     let output = tokio::time::timeout(GIT_TIMEOUT, cmd.output())
         .await
         .map_err(|_| failure(reason::GIT_TIMEOUT, "The repository took too long to answer"))?
@@ -552,8 +573,8 @@ async fn git(args: &[&str], cwd: Option<&Path>) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
-pub async fn git_head(url: &str, git_ref: Option<&str>) -> Result<String, String> {
-    let out = git(&["ls-remote", "--", url, git_ref.unwrap_or("HEAD")], None).await?;
+async fn git_head(url: &str, git_ref: Option<&str>, mode: FetchMode) -> Result<String, String> {
+    let out = git(&["ls-remote", "--", url, git_ref.unwrap_or("HEAD")], None, mode).await?;
     out.split_whitespace()
         .next()
         .filter(|sha| sha.len() >= 40)
@@ -561,7 +582,7 @@ pub async fn git_head(url: &str, git_ref: Option<&str>) -> Result<String, String
         .ok_or_else(|| failure(reason::REF_NOT_FOUND, "That branch or tag can't be found"))
 }
 
-pub async fn from_git(url: &str, git_ref: Option<&str>, path: Option<&str>, scratch: &Path) -> Result<(Vec<u8>, String), String> {
+async fn from_git(url: &str, git_ref: Option<&str>, path: Option<&str>, scratch: &Path, mode: FetchMode) -> Result<(Vec<u8>, String), String> {
     let clone = scratch.join(format!("git-{}", crate::new_id()));
     let dest = clone.display().to_string();
     let mut args = vec!["clone", "--depth", "1", "--single-branch", "--no-tags"];
@@ -570,8 +591,8 @@ pub async fn from_git(url: &str, git_ref: Option<&str>, path: Option<&str>, scra
     }
     args.extend(["--", url, &dest]);
     let result = async {
-        git(&args, None).await?;
-        let commit = git(&["rev-parse", "HEAD"], Some(&clone)).await?;
+        git(&args, None, mode).await?;
+        let commit = git(&["rev-parse", "HEAD"], Some(&clone), mode).await?;
         let folder = plugin_folder(&clone, path)?;
         let raw = tokio::task::spawn_blocking(move || pack_folder(&folder))
             .await
@@ -603,13 +624,17 @@ fn plugin_folder(clone: &Path, path: Option<&str>) -> Result<PathBuf, String> {
 }
 
 pub async fn fetch(origin: &Origin, scratch: &Path) -> Result<(Package, Source), String> {
+    fetch_with_mode(origin, scratch, FetchMode::Interactive).await
+}
+
+async fn fetch_with_mode(origin: &Origin, scratch: &Path, mode: FetchMode) -> Result<(Package, Source), String> {
     let (raw, source) = match origin {
         Origin::Link(url) => (
             download(url).await?,
             Source { kind: "link".into(), url: Some(url.clone()), path: None, git_ref: None, commit: None, version: String::new(), installed_at: 0 },
         ),
         Origin::Release { repo, tag } => {
-            let asset = release_asset(repo, tag.as_deref()).await?;
+            let asset = release_asset_of(repo, tag.as_deref(), EXTENSION, mode).await?;
             (
                 download(&asset).await?,
                 Source {
@@ -624,7 +649,7 @@ pub async fn fetch(origin: &Origin, scratch: &Path) -> Result<(Package, Source),
             )
         }
         Origin::Git { url, git_ref, path } => {
-            let (raw, commit) = from_git(url, git_ref.as_deref(), path.as_deref(), scratch).await?;
+            let (raw, commit) = from_git(url, git_ref.as_deref(), path.as_deref(), scratch, mode).await?;
             (
                 raw,
                 Source { kind: "git".into(), url: Some(url.clone()), path: path.clone(), git_ref: git_ref.clone(), commit: Some(commit), version: String::new(), installed_at: 0 },
@@ -660,7 +685,7 @@ pub async fn refetch(source: &Source, scratch: &Path) -> Result<(Package, Source
     fetch(&origin, scratch).await
 }
 
-pub async fn fetch_again(source: &Source, scratch: &Path) -> Result<Option<(Package, Source)>, String> {
+pub(super) async fn fetch_again(source: &Source, scratch: &Path, mode: FetchMode) -> Result<Option<(Package, Source)>, String> {
     match source.kind.as_str() {
         "file" => {
             let Some(path) = source.path.clone() else { return Ok(None) };
@@ -675,20 +700,20 @@ pub async fn fetch_again(source: &Source, scratch: &Path) -> Result<Option<(Pack
         }
         "link" => {
             let url = source.url.clone().ok_or("It has no link")?;
-            fetch(&Origin::Link(url), scratch).await.map(Some)
+            fetch_with_mode(&Origin::Link(url), scratch, mode).await.map(Some)
         }
         "release" => {
             let url = source.url.as_deref().ok_or("It has no repository")?;
             let repo = url.trim_start_matches("https://github.com/").to_owned();
-            fetch(&Origin::Release { repo, tag: source.git_ref.clone() }, scratch).await.map(Some)
+            fetch_with_mode(&Origin::Release { repo, tag: source.git_ref.clone() }, scratch, mode).await.map(Some)
         }
         "git" => {
             let url = source.url.clone().ok_or("It has no repository")?;
-            let head = git_head(&url, source.git_ref.as_deref()).await?;
+            let head = git_head(&url, source.git_ref.as_deref(), mode).await?;
             if source.commit.as_deref() == Some(head.as_str()) {
                 return Ok(None);
             }
-            fetch(&Origin::Git { url, git_ref: source.git_ref.clone(), path: source.path.clone() }, scratch)
+            fetch_with_mode(&Origin::Git { url, git_ref: source.git_ref.clone(), path: source.path.clone() }, scratch, mode)
                 .await
                 .map(Some)
         }
@@ -815,6 +840,68 @@ pub fn compare(installed: &Installed<'_>, fetched: &Package, source: Source, sam
 pub(crate) mod tests {
     use super::*;
     use crate::plugins::signing::SigningKey;
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn background_release_checks_never_launch_gh_for_a_token() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let fake = dir.path().join("fake-gh");
+        let marker = dir.path().join("called");
+        std::fs::write(&fake, "#!/bin/sh\nprintf called > \"$MARKER\"\nprintf fixture-token\n").unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let command = || {
+            let mut cmd = tokio::process::Command::new(&fake);
+            cmd.env_clear().env("MARKER", &marker);
+            cmd
+        };
+        assert_eq!(github_cli_token(FetchMode::Background, command()).await, None);
+        assert!(!marker.exists(), "background checks must not start gh");
+        assert_eq!(github_cli_token(FetchMode::Interactive, command()).await.as_deref(), Some("fixture-token"));
+        assert!(marker.exists(), "manual checks retain gh authentication");
+    }
+
+    #[test]
+    fn background_git_disables_ssh_keychain_access_only_for_automatic_checks() {
+        let background = git_command(&["ls-remote", "https://example.invalid/repo"], None, FetchMode::Background);
+        let ssh = background.as_std().get_envs().find(|(key, _)| *key == "GIT_SSH_COMMAND").and_then(|(_, value)| value).unwrap();
+        assert_eq!(ssh, "ssh -o BatchMode=yes -o IgnoreUnknown=UseKeychain -o UseKeychain=no -o AddKeysToAgent=no");
+        let manual = git_command(&["ls-remote", "https://example.invalid/repo"], None, FetchMode::Interactive);
+        assert!(!manual.as_std().get_envs().any(|(key, _)| key == "GIT_SSH_COMMAND"));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn background_git_checks_do_not_run_credential_helpers() {
+        use tokio::io::AsyncWriteExt;
+        let dir = tempfile::tempdir().unwrap();
+        let marker = dir.path().join("helper-called");
+        // The only configured helper is this fixture. User config, HOME and keychains are not used.
+        let helper = "!f() { printf called > \"$MARKER\"; printf 'username=fixture\\npassword=fixture\\n'; }; f";
+        let run = |mode| {
+            let mut cmd = git_command(&["credential", "fill"], Some(dir.path()), mode);
+            cmd.env_clear()
+                .env("PATH", "/usr/bin:/bin")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_COUNT", "1")
+                .env("GIT_CONFIG_KEY_0", "credential.helper")
+                .env("GIT_CONFIG_VALUE_0", helper)
+                .env("GIT_TERMINAL_PROMPT", "0")
+                .env("MARKER", &marker)
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::null());
+            cmd
+        };
+        for (mode, expected) in [(FetchMode::Background, false), (FetchMode::Interactive, true)] {
+            let mut child = run(mode).spawn().unwrap();
+            child.stdin.take().unwrap().write_all(b"protocol=https\nhost=example.invalid\n\n").await.unwrap();
+            let output = child.wait_with_output().await.unwrap();
+            assert_eq!(output.status.success(), expected);
+            assert_eq!(marker.exists(), expected);
+        }
+    }
 
     pub fn signed_package(key: &SigningKey, id: &str, version: &str, permissions: &[&str], body: &str) -> Vec<u8> {
         let mut files = BTreeMap::new();

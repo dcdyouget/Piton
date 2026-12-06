@@ -365,3 +365,15 @@ fn your_checkouts_hooks_run_on_a_commit_and_nowhere_else() {
     assert!(!git_args(&s(&["-C", "/elsewhere", "commit"]), None).unwrap().hooks(&mine));
     assert!(git_args(&s(&["-C", "/work/repo", "commit"]), None).unwrap().hooks(&mine));
 }
+
+#[test]
+fn passive_github_auth_requires_an_explicit_token_for_github_com() {
+    let auth = |vars: &[(&str, &str)]| github_environment_auth_available_with(|name| {
+        vars.iter().find(|(key, _)| *key == name).map(|(_, value)| (*value).to_string())
+    });
+    assert!(!auth(&[]));
+    assert!(!auth(&[("GH_TOKEN", " ")]));
+    assert!(auth(&[("GH_TOKEN", "fixture")]));
+    assert!(auth(&[("GITHUB_TOKEN", "fixture"), ("GH_HOST", "github.com")]));
+    assert!(!auth(&[("GH_TOKEN", "fixture"), ("GH_HOST", "enterprise.invalid")]));
+}

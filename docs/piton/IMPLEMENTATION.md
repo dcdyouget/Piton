@@ -42,6 +42,10 @@
 
 本轮 `piton-link` 单测 12/12、engine link 集成 4/4、根和桌面 check 全部通过。新文件凭据版本的同机双 engine/workerd **13 组 E2E 全部通过**，证据 `.local/piton-e2e-DM8C5g/result.json`；覆盖文件权限、根目录隔离、跨进程恢复、换钥、断开清理与原有远程能力。首次关闭时遇到正在排空的 RPC，测试 runner 增加有界重试后通过，未修改产品 busy 保护（runner 提交 `a3155c318`）。本轮最终安装包及校验结果见 BUILD.md，替代上文旧 Keychain 版本产物。
 
+## 启动凭据申请修复
+
+用户随后确认打开 Piton 仍出现 `security` 登录钥匙串申请。原因包括保留的 Provider 自动扫描和 GitHub 后台请求；此前仅移除链接 Keychain 未覆盖这些路径。现改为被动扫描不访问系统凭据，用户主动 Provider/GitHub 操作保留原认证，并修复超时后的 `security` 孤儿进程。详见 STARTUP.md；最终验证和重新打包记录见 BUILD.md。原 Zeron 的后台进程不在本轮修改范围。
+
 ## 验收限制与外部条件
 
 - CUA 能发现 Piton 应用，但读取该窗口返回 `cgWindowNotFound`，因此尚未验证真实窗口视觉、设置点击或桌面密钥输入。启动/IPC 正常不等于完成 UI 验收。

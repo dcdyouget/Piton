@@ -215,9 +215,43 @@ pub struct CheckoutChangeRequests {
     inner: Arc<Inner>,
 }
 
+/// PR badges are passive reads: a missing environment token leaves their cached
+/// result in place instead of letting gh open a keychain authorization dialog.
+struct BackgroundLookup(Arc<dyn CheckoutChangeRequestLookup>);
+
+impl BackgroundLookup {
+    async fn resolve_with_auth(
+        &self,
+        source: &CheckoutSourceContext,
+        background_auth_available: bool,
+    ) -> Result<Option<zeron_proto::ChangeRequestSummary>, ChangeRequestError> {
+        if !background_auth_available {
+            return Err(ChangeRequestError::Authentication);
+        }
+        if source.branch.host.as_deref() != Some("github.com") {
+            return Err(ChangeRequestError::UnsupportedRepository);
+        }
+        self.0.resolve_github_source(source).await
+    }
+}
+
+#[async_trait::async_trait]
+impl CheckoutChangeRequestLookup for BackgroundLookup {
+    async fn inspect_checkout(&self, cwd: &Path) -> Result<CheckoutSourceContext, ChangeRequestError> {
+        self.0.inspect_checkout(cwd).await
+    }
+
+    async fn resolve_github_source(
+        &self,
+        source: &CheckoutSourceContext,
+    ) -> Result<Option<zeron_proto::ChangeRequestSummary>, ChangeRequestError> {
+        self.resolve_with_auth(source, zeron_plugin_guard::commands::github_environment_auth_available()).await
+    }
+}
+
 impl CheckoutChangeRequests {
     pub fn start(repos: Repos, device_id: &str) -> Self {
-        Self::new(repos, device_id, Arc::new(ChangeRequestResolver::new()))
+        Self::new(repos, device_id, Arc::new(BackgroundLookup(Arc::new(ChangeRequestResolver::new()))))
     }
 
     pub fn new(
@@ -740,6 +774,17 @@ mod tests {
                 .pop_front()
                 .expect("missing fake lookup result")
         }
+    }
+
+    #[tokio::test]
+    async fn passive_pr_lookup_never_queries_github_without_environment_auth() {
+        let source = source("feature/status");
+        let fake = FakeLookup::new(source.clone(), [Ok(Some(pull_request(42)))]);
+        let passive = BackgroundLookup(fake.clone());
+        assert_eq!(passive.resolve_with_auth(&source, false).await, Err(ChangeRequestError::Authentication));
+        assert_eq!(fake.resolve_count(), 0);
+        assert_eq!(passive.resolve_with_auth(&source, true).await.unwrap().unwrap().number, 42);
+        assert_eq!(fake.resolve_count(), 1);
     }
 
     fn source(branch: &str) -> CheckoutSourceContext {

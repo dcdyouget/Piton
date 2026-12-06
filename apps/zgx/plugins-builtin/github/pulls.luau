@@ -229,7 +229,7 @@ return function(zeron: any)
 
 	local FRESH_SECONDS = 5 * 60
 
-	function M.pr(url: string, refresh: boolean?, kept: ((d: any) -> ())?): Gh.Task
+	function M.pr(url: string, refresh: boolean?, kept: ((d: any) -> ())?, opts: { nonInteractiveCredentials: boolean? }?): Gh.Task
 		local owner, name, number = parse(url)
 		if not owner then
 			return failed(zeron.s("pulls.not_pr"))
@@ -237,7 +237,7 @@ return function(zeron: any)
 		local key = `pr:{owner}/{name}#{number}`
 		return gh.task(function(resolve, reject)
 			local function ask()
-				gh.graphql(DETAIL, { owner = owner, name = name, number = number }):after(function(data: any)
+				gh.graphql(DETAIL, { owner = owner, name = name, number = number }, opts):after(function(data: any)
 					local pr = data.repository and data.repository.pullRequest
 					if not pr then
 						reject(zeron.s("pulls.not_found"))
@@ -411,7 +411,7 @@ return function(zeron: any)
 		return `https://github.com/{owner}/{name}/blob/{commit}/{encoded(path)}`
 	end
 
-	function M.list(repository: string, opts: { filter: string?, after: string?, refresh: boolean?, cached: boolean? }?): Gh.Task
+	function M.list(repository: string, opts: { filter: string?, after: string?, refresh: boolean?, cached: boolean?, nonInteractiveCredentials: boolean? }?): Gh.Task
 		local o = opts or {}
 		local filter = o.filter or "authored"
 		local q = `repo:{repository} is:pr is:open sort:updated-desc`
@@ -423,7 +423,7 @@ return function(zeron: any)
 		local key = `list:{repository}:{filter}`
 		return gh.task(function(resolve, reject)
 			local function ask()
-				gh.graphql(LIST, { q = q, after = o.after }):after(function(data: any)
+				gh.graphql(LIST, { q = q, after = o.after }, { nonInteractiveCredentials = o.nonInteractiveCredentials }):after(function(data: any)
 					local search = data.search or {}
 					local items: { any } = {}
 					for _, pr in nodes(search) do
@@ -466,7 +466,7 @@ return function(zeron: any)
 		end)
 	end
 
-	function M.repository(path: string?): Gh.Task
+	function M.repository(path: string?, opts: { nonInteractiveCredentials: boolean? }?): Gh.Task
 		if type(path) ~= "string" or path == "" then
 			return failed(zeron.s("pulls.no_folder"))
 		end
@@ -493,7 +493,12 @@ return function(zeron: any)
 						reject(tostring(if type(err) == "table" and err.message then err.message else err))
 					end)
 				end
-				zeron.run("gh", { "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner" }, { cwd = path, timeout = 30 }):after(function(r: any)
+				if opts and opts.nonInteractiveCredentials then
+					-- Discover the host locally: gh may otherwise select an enterprise keychain.
+					from_remotes()
+					return
+				end
+				zeron.run("gh", { "repo", "view", "--json", "nameWithOwner", "--jq", ".nameWithOwner" }, { cwd = path, timeout = 30, nonInteractiveCredentials = opts and opts.nonInteractiveCredentials }):after(function(r: any)
 					local name = if type(r) == "table" and r.status == 0 then string.match(r.stdout or "", "^%s*(%S+)") else nil
 					if name and string.match(name, "^[^/]+/[^/]+$") then
 						found(name)

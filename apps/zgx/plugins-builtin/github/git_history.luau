@@ -49,7 +49,7 @@ return function(zeron: any, pulls: any)
 			table.insert(parts, `c{i}: object(oid: "{sha}") \{ ... on Commit \{ author \{ user \{ login avatarUrl(size: 64) \} \} associatedPullRequests(first: 1) \{ nodes \{ number title url state merged \} \} \} \}`)
 		end
 		local query = `query($owner: String!, $name: String!) \{ repository(owner: $owner, name: $name) \{ {table.concat(parts, " ")} \} \}`
-		pulls.graphql(query, { owner = owner, name = name }):after(function(data: any)
+		pulls.graphql(query, { owner = owner, name = name }, { background = true, nonInteractiveCredentials = true }):after(function(data: any)
 			local r = (type(data) == "table" and data.repository) or {}
 			local now = table.clone(known:peek())
 			for i, sha in shas do

@@ -814,7 +814,7 @@ return function(zeron: any, pulls: any): (props: { tab: any }) -> Node
 					detail:set(kept)
 					version:set(version:peek() + 1)
 				end
-			end):after(function(d: Detail)
+			end, { nonInteractiveCredentials = not refresh }):after(function(d: Detail)
 				release(function(e: any): boolean
 					return e.seq > upto
 				end)

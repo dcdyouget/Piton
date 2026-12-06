@@ -6,7 +6,7 @@
 
 请在当前 Piton 仓库继续首期实现。先阅读 `docs/piton/PLAN.md`、`ARCHITECTURE.md`、`apps/zgx/README.md`，以及存在时的 `.local/HANDOFF.md` 和 `.local/SERVER_PREFLIGHT.md`，再核对当前源码、Git 状态和依赖。
 
-这是基于 Zeron 的个人衍生项目。首期实现已开始，核心切片与多项回归已完成；继续前先读 `docs/piton/IMPLEMENTATION.md`、`BUILD.md`、`E2E.md` 和 Git 状态，严格区分已完成、待验收与外部阻塞，避免重做或覆盖现有实现。用户决定直接使用原有空的 `dcdyouget/Piton` 仓库，保留 Zeron 的完整基线历史；`origin` 指向自己的仓库，`upstream` 指向原项目。主体功能和定位不变，首期只做 macOS 客户端与 Linux 云端中转；Windows/Android 等专项工作留到后续。
+这是基于 Zeron 的个人衍生项目。首期实现已开始，核心切片与多项回归已完成；继续前先读 `docs/piton/IMPLEMENTATION.md`、`BUILD.md`、`E2E.md`、`STARTUP.md` 和 Git 状态，严格区分已完成、待验收与外部阻塞，避免重做或覆盖现有实现。用户决定直接使用原有空的 `dcdyouget/Piton` 仓库，保留 Zeron 的完整基线历史；`origin` 指向自己的仓库，`upstream` 指向原项目。主体功能和定位不变，首期只做 macOS 客户端与 Linux 云端中转；Windows/Android 等专项工作留到后续。
 
 产品要求：
 

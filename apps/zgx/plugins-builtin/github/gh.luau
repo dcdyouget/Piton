@@ -104,20 +104,20 @@ return function(zeron: any)
 		return string.find(lower, "rate limit", 1, true) ~= nil or string.find(lower, "secondary rate", 1, true) ~= nil
 	end
 
-	local function run(args: { string }, stdin: string?, share: boolean?, background: boolean?): Task
+	local function run(args: { string }, stdin: string?, share: boolean?, background: boolean?, nonInteractiveCredentials: boolean?): Task
 		if os.time() < limited_until then
 			local at = os.date("%H:%M", limited_until)
 			return task(function(_, reject)
 				reject(zeron.s("gh.rate_limit_until", { at = at }))
 			end)
 		end
-		local key = if share then table.concat(args, "\0") .. "\0" .. (stdin or "") else nil
+		local key = if share then tostring(nonInteractiveCredentials == true) .. "\0" .. table.concat(args, "\0") .. "\0" .. (stdin or "") else nil
 		if key and in_flight[key] then
 			return in_flight[key]
 		end
 		local t = task(function(resolve, reject)
 			queued(function(finished: () -> ())
-			zeron.run("gh", args, { stdin = stdin, timeout = 60 }):after(function(r: any)
+			zeron.run("gh", args, { stdin = stdin, timeout = 60, nonInteractiveCredentials = nonInteractiveCredentials }):after(function(r: any)
 				finished()
 				if key then
 					in_flight[key] = nil
@@ -154,11 +154,16 @@ return function(zeron: any)
 		return if ok then value else nil
 	end
 
-	function M.graphql(query: string, variables: { [string]: any }?, opts: { background: boolean? }?): Task
+	function M.graphql(query: string, variables: { [string]: any }?, opts: { background: boolean?, nonInteractiveCredentials: boolean? }?): Task
 		return task(function(resolve, reject)
 			local body = ui.json.encode({ query = query, variables = variables or {} })
 			local read = not string.match(query, "^%s*mutation")
-			run({ "api", "graphql", "--input", "-" }, body, read, opts and opts.background):after(function(out: string)
+			local args = { "api", "graphql", "--input", "-" }
+			if opts and opts.nonInteractiveCredentials then
+				table.insert(args, "--hostname")
+				table.insert(args, "github.com")
+			end
+			run(args, body, read, opts and opts.background, opts and opts.nonInteractiveCredentials):after(function(out: string)
 				local answer = decoded(out)
 				if type(answer) ~= "table" then
 					reject(zeron.s("gh.unreadable"))

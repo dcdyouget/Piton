@@ -202,7 +202,7 @@ return function(zeron: any, pulls: any, _Viewer: any): (props: { page: any, pane
 		local project_value = ui.use_state(chosen.project :: string?)
 		local filter_value = ui.use_state(chosen.filter)
 
-		local function load(how: { refresh: boolean?, more: boolean?, quiet: boolean? }?)
+		local function load(how: { refresh: boolean?, more: boolean?, quiet: boolean?, nonInteractiveCredentials: boolean? }?)
 			local h = how or {}
 			local p, r = chosen.project, repo:peek()
 			if not p or not r then
@@ -218,6 +218,7 @@ return function(zeron: any, pulls: any, _Viewer: any): (props: { page: any, pane
 				after = if h.more then paging:peek().next else nil,
 				refresh = h.refresh == true,
 				cached = not h.more and not h.refresh,
+				nonInteractiveCredentials = h.nonInteractiveCredentials,
 			}):after(function(page: any)
 				if mine ~= asked then
 					return
@@ -232,7 +233,7 @@ return function(zeron: any, pulls: any, _Viewer: any): (props: { page: any, pane
 				state:set("ready")
 				local old = age(page.fetchedAt)
 				if not h.more and not h.refresh and old and old > FRESH_SECONDS then
-					load({ refresh = true, quiet = true })
+					load({ refresh = true, quiet = true, nonInteractiveCredentials = true })
 				end
 			end, function(err: any)
 				if mine ~= asked then
@@ -246,7 +247,7 @@ return function(zeron: any, pulls: any, _Viewer: any): (props: { page: any, pane
 			end)
 		end
 
-		local function find_repository()
+		local function find_repository(interactive: boolean?)
 			local p = chosen.project
 			repo:set(nil)
 			items:set({})
@@ -257,13 +258,13 @@ return function(zeron: any, pulls: any, _Viewer: any): (props: { page: any, pane
 			end
 			state:set("loading")
 			local folder = (zeron.context_of("project", p) or {}).path
-			pulls.repository(folder):after(function(r: any)
+			pulls.repository(folder, { nonInteractiveCredentials = interactive ~= true }):after(function(r: any)
 				if chosen.project ~= p then
 					return
 				end
 				if type(r) == "string" and r ~= "" then
 					repo:set(r)
-					load()
+					load({ nonInteractiveCredentials = interactive ~= true })
 				else
 					state:set("norepo")
 				end
@@ -290,7 +291,7 @@ return function(zeron: any, pulls: any, _Viewer: any): (props: { page: any, pane
 			end
 			chosen.project = p
 			kept:set({ project = p, filter = chosen.filter })
-			find_repository()
+			find_repository(true)
 		end
 		local function set_filter(f: string)
 			if f == chosen.filter then

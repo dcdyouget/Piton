@@ -313,6 +313,10 @@ impl Plugins {
     }
 
     pub(super) async fn check_updates(&self, only: Option<&str>) -> Value {
+        self.check_updates_with_mode(only, install::FetchMode::Interactive).await
+    }
+
+    async fn check_updates_with_mode(&self, only: Option<&str>, mode: install::FetchMode) -> Value {
         self.rescan().await;
         struct Candidate {
             id: String,
@@ -363,7 +367,7 @@ impl Plugins {
                 hash: &c.hash,
                 allowed: &c.allowed,
             };
-            match install::fetch_again(&source, &scratch).await {
+            match install::fetch_again(&source, &scratch, mode).await {
                 Ok(Some((fetched, source))) => match install::compare(
                     &installed,
                     &fetched,
@@ -392,6 +396,10 @@ impl Plugins {
     }
 
     pub(super) async fn check_template_updates(&self, only: Option<&str>) -> Value {
+        self.check_template_updates_with_mode(only, install::FetchMode::Interactive).await
+    }
+
+    async fn check_template_updates_with_mode(&self, only: Option<&str>, mode: install::FetchMode) -> Value {
         let dir = self.inner.data_dir.join(super::TEMPLATES_DIR);
         let listed = {
             let dir = dir.clone();
@@ -400,7 +408,7 @@ impl Plugins {
         let mut updates = Vec::new();
         let mut errors = Vec::new();
         for (id, name, key, hash, source) in listed.into_iter().filter(|c| only.is_none_or(|o| o == c.0)) {
-            match template_packages::fetch_again(&source).await {
+            match template_packages::fetch_again(&source, mode).await {
                 Ok(Some((fetched, source))) => match template_packages::compare(&dir, &id, &key, &hash, &fetched, source) {
                     Some(found) => {
                         let keep = found.refused.is_none().then_some(&fetched);
@@ -514,11 +522,11 @@ impl Plugins {
             loop {
                 let Some(inner) = weak.upgrade() else { return };
                 let plugins = Plugins { inner };
-                let checked = plugins.check_updates(None).await;
+                let checked = plugins.check_updates_with_mode(None, install::FetchMode::Background).await;
                 if let Some(n) = checked["updates"].as_array().map(Vec::len).filter(|n| *n > 0) {
                     tracing::info!(updates = n, "plugins: updates found");
                 }
-                let checked = plugins.check_template_updates(None).await;
+                let checked = plugins.check_template_updates_with_mode(None, install::FetchMode::Background).await;
                 if let Some(n) = checked["updates"].as_array().map(Vec::len).filter(|n| *n > 0) {
                     tracing::info!(updates = n, "templates: updates found");
                 }

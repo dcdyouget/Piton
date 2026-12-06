@@ -3271,7 +3271,9 @@ impl AgentAccounts {
 
     async fn detect_antigravity(&self) -> Option<AntigravityLogin> {
         let home = self.inner.config.antigravity_home.as_deref()?;
-        detect_antigravity_login(home, self.inner.config.antigravity_keychain).await
+        // Listing accounts must not trigger a system Keychain authorization prompt.
+        // Explicit login completion may still check the Keychain directly.
+        detect_antigravity_login(home, false).await
     }
 
     fn detect_codex(&self) -> Option<Detected> {
@@ -3366,13 +3368,29 @@ impl AgentAccounts {
         {
             return cached.read.clone();
         }
-        let read = self.read_claude_credentials().await;
+        let read = self.read_claude_credentials_passive();
         *lock(&self.inner.claude_credentials) = Some(CachedClaudeCredentials {
             account_key: account_key.to_string(),
             read: read.clone(),
             at: Instant::now(),
         });
         read
+    }
+
+    fn read_claude_credentials_passive(&self) -> (Option<serde_json::Value>, Option<String>) {
+        if self.inner.config.claude_keychain_service.is_some() {
+            // The Keychain may shadow a stale credentials file. Keep this unknown,
+            // rather than importing that file or treating a saved grant as inactive.
+            return (
+                None,
+                Some(
+                    "Claude Code credentials in macOS Keychain aren't checked automatically. \
+                     Connect Claude Code here to save an account."
+                        .into(),
+                ),
+            );
+        }
+        (read_json(&self.inner.config.claude_creds_file()), None)
     }
 
     async fn read_claude_credentials(&self) -> (Option<serde_json::Value>, Option<String>) {
@@ -3960,6 +3978,30 @@ mod keychain {
     pub(super) static SECURITY_OVERRIDE: std::sync::Mutex<Option<std::path::PathBuf>> =
         std::sync::Mutex::new(None);
 
+    #[cfg(test)]
+    static SECURITY_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    #[cfg(test)]
+    pub(super) struct SecurityOverride {
+        _guard: tokio::sync::MutexGuard<'static, ()>,
+    }
+
+    #[cfg(test)]
+    impl SecurityOverride {
+        pub(super) async fn set(path: PathBuf) -> Self {
+            let guard = SECURITY_TEST_LOCK.lock().await;
+            *SECURITY_OVERRIDE.lock().unwrap() = Some(path);
+            Self { _guard: guard }
+        }
+    }
+
+    #[cfg(test)]
+    impl Drop for SecurityOverride {
+        fn drop(&mut self) {
+            *SECURITY_OVERRIDE.lock().unwrap() = None;
+        }
+    }
+
     fn security_bin() -> std::path::PathBuf {
         #[cfg(test)]
         if let Some(path) = SECURITY_OVERRIDE.lock().unwrap().clone() {
@@ -3980,6 +4022,7 @@ mod keychain {
         let run = tokio::process::Command::new(security_bin())
             .args(args)
             .stdin(std::process::Stdio::null())
+            .kill_on_drop(true)
             .output();
         match tokio::time::timeout(EXEC_TIMEOUT, run).await {
             Ok(Ok(out)) => (
@@ -5680,7 +5723,7 @@ mod tests {
         )
         .unwrap();
         std::fs::set_permissions(&security, std::fs::Permissions::from_mode(0o755)).unwrap();
-        *keychain::SECURITY_OVERRIDE.lock().unwrap() = Some(security);
+        let _security = keychain::SecurityOverride::set(security).await;
 
         let mut config = AgentAccountsConfig::isolated(&dir.path().join("root"));
         config.claude_keychain_service = Some("Claude Code-credentials-test".into());
@@ -5716,8 +5759,47 @@ mod tests {
             !config.claude_creds_file().exists(),
             "no file the Keychain item would shadow"
         );
+    }
 
-        *keychain::SECURITY_OVERRIDE.lock().unwrap() = None;
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn a_timed_out_keychain_lookup_terminates_security() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let security = dir.path().join("security");
+        let pid_file = dir.path().join("security.pid");
+        std::fs::write(
+            &security,
+            "#!/bin/sh\necho $$ > \"$0.pid\"\nexec /bin/sleep 60\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&security, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _security = keychain::SecurityOverride::set(security).await;
+
+        // A shorter caller timeout exercises the same cancellation as EXEC_TIMEOUT.
+        assert!(
+            tokio::time::timeout(Duration::from_secs(2), keychain::lookup("test"))
+                .await
+                .is_err()
+        );
+        let pid = std::fs::read_to_string(pid_file).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let alive = tokio::process::Command::new("/bin/kill")
+                    .args(["-0", pid.trim()])
+                    .output()
+                    .await
+                    .unwrap()
+                    .status
+                    .success();
+                if !alive {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("cancelled security helper must not survive its lookup");
     }
 
     #[test]
@@ -6783,6 +6865,105 @@ mod login_tests {
         let live = read_json(&config(tmp.path()).claude_creds_file()).unwrap();
         assert_eq!(live["claudeAiOauth"]["refreshToken"], "rt-b");
         assert_eq!(live["mcpOAuth"]["server"], "keep");
+    }
+
+    #[tokio::test]
+    async fn file_only_claude_accounts_are_still_imported_and_refreshed() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (usage_url, probes) = fixed_server(
+            "200 OK",
+            r#"{"five_hour":{"utilization":6.0,"resets_at":null}}"#,
+        )
+        .await;
+        let accounts = AgentAccounts::with_endpoints(
+            config(tmp.path()),
+            ProbeEndpoints {
+                claude_usage: usage_url,
+                ..Default::default()
+            },
+            Default::default(),
+        );
+        write_live_claude(tmp.path(), "acct-file", "file@example.com", "file-token");
+
+        for force_usage in [false, true] {
+            let snapshot = accounts.list(force_usage).await.unwrap();
+            let account = snapshot
+                .accounts
+                .iter()
+                .find(|account| account.harness == HarnessId::ClaudeCode)
+                .unwrap();
+            assert!(account.active && account.switchable);
+            assert_eq!(account.email.as_deref(), Some("file@example.com"));
+            assert!(snapshot.warnings.iter().all(|w| w.harness != HarnessId::ClaudeCode));
+            if force_usage {
+                assert_eq!(account.usage_windows.len(), 1);
+            }
+        }
+        let slots = accounts.read_slots(HarnessId::ClaudeCode);
+        assert_eq!(slots.len(), 1);
+        assert_eq!(slots[0].credentials["claudeAiOauth"]["accessToken"], "file-token");
+        assert_eq!(probes.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn listing_keychain_accounts_never_runs_security_or_imports_shadowed_files() {
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let security = tmp.path().join("security");
+        let called = tmp.path().join("security.called");
+        std::fs::write(&security, "#!/bin/sh\necho called > \"$0.called\"\nexit 44\n")
+            .unwrap();
+        std::fs::set_permissions(&security, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let _security = keychain::SecurityOverride::set(security).await;
+        let (usage_url, probes) = fixed_server("401 Unauthorized", "{}").await;
+        let (token_url, refreshes) = fixed_server(
+            "200 OK",
+            r#"{"access_token":"fresh","refresh_token":"rotated","expires_in":3600}"#,
+        )
+        .await;
+        let mut config = config(tmp.path());
+        config.claude_keychain_service = Some("Claude Code-credentials-test".into());
+        config.antigravity_keychain = true;
+        let accounts = AgentAccounts::with_endpoints(
+            config,
+            ProbeEndpoints {
+                claude_usage: usage_url,
+                claude_token: token_url,
+                ..Default::default()
+            },
+            Default::default(),
+        );
+        write_live_claude(tmp.path(), "acct-live", "live@example.com", "stale-file-token");
+
+        for force_usage in [false, true] {
+            let snapshot = accounts.list(force_usage).await.unwrap();
+            let account = snapshot
+                .accounts
+                .iter()
+                .find(|account| account.harness == HarnessId::ClaudeCode)
+                .unwrap();
+            assert!(account.active);
+            assert!(!account.switchable);
+            assert_eq!(account.email.as_deref(), Some("live@example.com"));
+            assert!(account.saved_at.is_none());
+            assert!(accounts.read_slots(HarnessId::ClaudeCode).is_empty());
+            assert!(snapshot.warnings.iter().any(|w| w.harness == HarnessId::ClaudeCode));
+            assert!(!called.exists(), "listing must not launch security");
+        }
+
+        // A different identity alone cannot establish that a saved token is not live:
+        // its real Keychain token is unknown, and the file may be stale.
+        let saved = claude_slot("acct-saved", "saved@example.com", "saved-refresh", 1);
+        accounts.write_slot(&saved).unwrap();
+        accounts.list(true).await.unwrap();
+        assert_eq!(probes.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(refreshes.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(
+            accounts.read_slot(HarnessId::ClaudeCode, &saved.id).unwrap().credentials,
+            saved.credentials
+        );
+        assert!(!called.exists(), "refresh must not launch security");
     }
 
     #[tokio::test]

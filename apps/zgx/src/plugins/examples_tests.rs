@@ -14,7 +14,16 @@ pub(super) fn builtin(id: &str) -> Item {
 }
 
 fn from(dir: PathBuf, id: &str) -> Item {
-    let manifest: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("piton-plugin.json")).unwrap()).unwrap();
+    let text = std::fs::read_to_string(dir.join("piton-plugin.json"))
+        .or_else(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                std::fs::read_to_string(dir.join("zeron-plugin.json"))
+            } else {
+                Err(error)
+            }
+        })
+        .unwrap();
+    let manifest: serde_json::Value = serde_json::from_str(&text).unwrap();
     Item {
         json: json!({
             "id": id, "name": manifest["name"], "status": "on", "entry": manifest["entry"],
@@ -86,7 +95,18 @@ fn gh_answer(world: &serde_json::Value, asked: &serde_json::Value) -> Option<ser
         let cwd = asked["cwd"].as_str().unwrap_or_default();
         return match world["remotes"][cwd].as_str() {
             Some(listing) => text(listing.to_string()),
-            None => fail("fatal: not a git repository (or any of the parent directories): .git"),
+            None if world["gh_unknown_host"] == true => fail("fatal: not a git repository (or any of the parent directories): .git"),
+            None => {
+                let repository = if world["repos_by_cwd"] == true {
+                    match cwd.rsplit('/').next().filter(|name| name.starts_with('r')) {
+                        Some(name) => format!("o/{name}"),
+                        None => return fail("no git remotes found"),
+                    }
+                } else {
+                    world["repository"].as_str().unwrap_or("zeronsh/zgx").to_string()
+                };
+                text(format!("origin\tgit@github.com:{repository}.git (fetch)\norigin\tgit@github.com:{repository}.git (push)\n"))
+            }
         };
     }
     if args.first().map(String::as_str) == Some("repo") {
@@ -372,11 +392,17 @@ fn github_shows_each_session_s_pull_request_beside_its_title() {
     assert_eq!(app.error(), None, "the shell with GitHub failed");
     publish_records(&app, &items);
     app.frames(10);
-    assert!(app.wait_until(|_| runs(&heard).iter().any(|r| ran(r, &["repo", "view"]) && r["cwd"] == "/work/atlas")), "{:?}", runs(&heard));
+    assert!(app.wait_until(|_| runs(&heard).iter().any(|r| r["program"] == "git" && r["args"] == json!(["remote", "-v"]) && r["cwd"] == "/work/atlas")), "{:?}", runs(&heard));
     assert!(app.wait_until(|_| runs(&heard).iter().any(|r| ran(r, &["pullRequests(headRefName", "fix/build"]))), "{:?}", runs(&heard));
+    assert!(runs(&heard).iter().filter(|r| r["program"] == "gh").all(|r| r["nonInteractiveCredentials"] == true),
+        "passive PR polling cannot unlock credentials");
+    assert!(!runs(&heard).iter().any(|r| r["program"] == "gh" && r["args"][0] == "repo" && r["args"][1] == "view"), "passive repository discovery only reads local git remotes");
     assert!(!app.target(".github-pr-badge").is_ok());
+    let before_manual_refresh = runs(&heard).len();
     github.borrow_mut()["branches"]["fix/build"] = branch_pr(1264, "OPEN", json!({}));
     assert!(refresh_until(&mut app, |app| app.target("#shell-sidebar >> .session-row >> .github-pr-badge").is_ok()), "{}", app.tree());
+    assert!(runs(&heard)[before_manual_refresh..].iter().any(|r| r["program"] == "gh" && r["nonInteractiveCredentials"] == false),
+        "an explicit refresh retains interactive gh authentication");
     assert!(app.tree().contains("\"1264\""), "{}", app.tree());
     app.hover(".github-pr-badge");
     assert!(app.wait_until(|app| app.find(".session-card >> .github-pr-card-row").is_some()), "no pull request in the session card: {}", app.tree());
@@ -964,6 +990,8 @@ fn github_s_viewer_shows_the_pull_request_s_header_and_description() {
     });
     let (mut app, asked) = viewer_with(json!({ "viewer": "ada", "pr": detail }));
     assert_eq!(app.error(), None);
+    assert!(runs(&asked).iter().filter(|r| r["program"] == "gh").all(|r| r["nonInteractiveCredentials"] == true),
+        "mounting or restoring a viewer must not unlock credentials");
     assert!(runs(&asked).iter().any(|r| ran(r, &["graphql", "pullRequest(number", "\"number\":1264", "\"owner\":\"zeronsh\""])), "{:?}", runs(&asked));
     let tree = app.tree();
     assert!(!tree.contains("\"placeholder\""), "the plugin fills its tab: {tree}");
@@ -1472,6 +1500,10 @@ fn github_s_viewer_edits_and_deletes_your_own_comments() {
 }
 
 fn board() -> (TestApp, Heard) {
+    board_with_store(json!({}))
+}
+
+fn board_with_store(saved: serde_json::Value) -> (TestApp, Heard) {
     let entry = crate::ui_dir().join("github_board_fixture.luau");
     let item = builtin("github");
     let calls: Heard = Heard::default();
@@ -1519,7 +1551,7 @@ fn board() -> (TestApp, Heard) {
             host.action("plugin.github.problem", move |v: zgx_script::Value| calls.borrow_mut().push(("problem".into(), v.to_json())));
         }
         {
-            let (calls, store) = (calls.clone(), host.shared("plugin.github.store", json_value(&json!({}))));
+            let (calls, store) = (calls.clone(), host.shared("plugin.github.store", json_value(&saved)));
             host.action("plugin.github.store_set", move |v: zgx_script::Value| {
                 let json: serde_json::Value = serde_json::from_str(&v.to_json()).unwrap();
                 calls.borrow_mut().push(("store_set".into(), v.to_json()));
@@ -1535,6 +1567,14 @@ fn board() -> (TestApp, Heard) {
     app.ui.scene.borrow_mut().resize(1100., 900.);
     app.frames(10);
     (app, asked)
+}
+
+#[test]
+fn restored_github_board_loads_passively() {
+    let (mut app, heard) = board_with_store(json!({ "board": { "project": "p1", "filter": "authored" } }));
+    assert!(app.wait_until(|_| runs(&heard).iter().any(|r| ran(r, &["search("]))));
+    assert!(!runs(&heard).iter().any(|r| r["program"] == "gh" && r["args"][0] == "repo" && r["args"][1] == "view"));
+    assert!(runs(&heard).iter().filter(|r| r["program"] == "gh").all(|r| r["nonInteractiveCredentials"] == true));
 }
 
 #[test]
@@ -3037,6 +3077,8 @@ fn github_puts_faces_pull_requests_and_its_menu_items_in_git_s_history() {
     assert!(app.wait_until(|app| app.tree().contains("1142")), "{}", app.tree());
     assert!(app.find("role:button \"Merge main into feature/graph\" >> role:link \"Open pull request #1142: Graph lanes\"").is_some(), "{}", app.tree());
     assert!(app.tree().contains("img \"ada on GitHub\""), "{}", app.tree());
+    assert!(runs(&heard).iter().filter(|r| ran(r, &["associatedPullRequests"])).all(|r| r["nonInteractiveCredentials"] == true),
+        "restoring git history must not unlock GitHub credentials");
     let asked = runs(&heard).iter().filter(|r| ran(r, &["associatedPullRequests"])).count();
     assert_eq!(asked, 1, "one batch for the rows: {:?}", runs(&heard));
     let offered = app.host.shared("plugin.git.menu_items", zgx_script::Value::Nil).signal().get().to_json();
@@ -3602,6 +3644,17 @@ end)
         assert!(toasts.iter().any(|t| t.contains(want)), "{want}: {toasts:?}");
     }
     assert_eq!(app.error(), None);
+}
+
+#[test]
+fn canonical_sdk_forwards_noninteractive_credentials() {
+    let (_dir, item) = own_plugin("quiet-gh", &["commands"], r#"
+local z = require("./zeron")("quiet-gh")
+z.run("gh", { "api", "graphql" }, { nonInteractiveCredentials = true })
+"#);
+    let (mut app, heard) = shell_with(vec![item], world(json!({ "viewer": "fixture" })));
+    assert_eq!(app.error(), None);
+    assert!(app.wait_until(|_| runs(&heard).iter().any(|r| r["program"] == "gh" && r["nonInteractiveCredentials"] == true)));
 }
 
 #[test]

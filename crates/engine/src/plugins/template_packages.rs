@@ -511,13 +511,17 @@ pub fn origin(link: &str) -> Result<Origin, String> {
 }
 
 pub async fn fetch(origin: &Origin) -> Result<(Package, Source), String> {
+    fetch_with_mode(origin, install::FetchMode::Interactive).await
+}
+
+async fn fetch_with_mode(origin: &Origin, mode: install::FetchMode) -> Result<(Package, Source), String> {
     let (raw, source) = match origin {
         Origin::Link(url) => (
             install::download(url).await?,
             Source { kind: "link".into(), url: Some(url.clone()), path: None, git_ref: None, commit: None, version: String::new(), installed_at: 0 },
         ),
         Origin::Release { repo, tag } => {
-            let asset = install::release_asset_of(repo, tag.as_deref(), EXTENSION).await.map_err(|error| {
+            let asset = install::release_asset_of(repo, tag.as_deref(), EXTENSION, mode).await.map_err(|error| {
                 let missing = matches!(install::reason_of(&error), Some(install::reason::RELEASE_NOT_FOUND | install::reason::NO_PACKAGE));
                 if tag.is_none() && missing {
                     install::failure(install::reason::NO_PACKAGE, "That repository has no release with a template in it")
@@ -546,7 +550,7 @@ pub async fn fetch(origin: &Origin) -> Result<(Package, Source), String> {
     Ok((package, source))
 }
 
-pub async fn fetch_again(source: &Source) -> Result<Option<(Package, Source)>, String> {
+pub(super) async fn fetch_again(source: &Source, mode: install::FetchMode) -> Result<Option<(Package, Source)>, String> {
     match source.kind.as_str() {
         "file" => {
             let Some(path) = source.path.clone().map(PathBuf::from) else { return Ok(None) };
@@ -560,12 +564,12 @@ pub async fn fetch_again(source: &Source) -> Result<Option<(Package, Source)>, S
         }
         "link" => {
             let url = source.url.clone().ok_or("It has no link")?;
-            fetch(&Origin::Link(url)).await.map(Some)
+            fetch_with_mode(&Origin::Link(url), mode).await.map(Some)
         }
         "release" => {
             let url = source.url.as_deref().ok_or("It has no repository")?;
             let repo = url.trim_start_matches("https://github.com/").to_owned();
-            fetch(&Origin::Release { repo, tag: source.git_ref.clone() }).await.map(Some)
+            fetch_with_mode(&Origin::Release { repo, tag: source.git_ref.clone() }, mode).await.map(Some)
         }
         _ => Ok(None),
     }
@@ -1016,7 +1020,7 @@ mod tests {
         assert_eq!(listed.len(), 1);
         assert_eq!((listed[0].0.as_str(), listed[0].3.as_str()), ("midnight", hash.as_str()));
 
-        let (same, at) = fetch_again(&source).await.unwrap().unwrap();
+        let (same, at) = fetch_again(&source, install::FetchMode::Interactive).await.unwrap().unwrap();
         assert!(compare(&other, "midnight", &alice.public(), &hash, &same, at).is_none());
 
         write(&d.join("midnight/ds/tokens.luau"), "-- midnight tokens, v2");
@@ -1025,7 +1029,7 @@ mod tests {
             r#"{"id":"midnight","name":"Midnight","version":"1.1.0","zeron_version":"0.9.0"}"#,
         );
         export(&d, "midnight", &out, &alice).unwrap();
-        let (newer, at) = fetch_again(&source).await.unwrap().unwrap();
+        let (newer, at) = fetch_again(&source, install::FetchMode::Interactive).await.unwrap().unwrap();
         let found_now = compare(&other, "midnight", &alice.public(), &hash, &newer, at).unwrap();
         assert_eq!((found_now.version.as_str(), found_now.refused.as_deref()), ("1.1.0", None));
         keep_found(&other, "midnight", &found_now, Some(&newer)).unwrap();
@@ -1046,7 +1050,7 @@ mod tests {
         let eve = key();
         export(&d, "midnight", &out, &eve).unwrap();
         let installed = after["hash"].as_str().unwrap().to_owned();
-        let (theirs, at) = fetch_again(&source).await.unwrap().unwrap();
+        let (theirs, at) = fetch_again(&source, install::FetchMode::Interactive).await.unwrap().unwrap();
         let refused = compare(&other, "midnight", &alice.public(), &installed, &theirs, at).unwrap();
         assert!(refused.refused.as_deref().unwrap().contains("someone else"));
         keep_found(&other, "midnight", &refused, None).unwrap();
@@ -1069,7 +1073,7 @@ mod tests {
         write(&d.join("midnight").join(MANIFEST), r#"{"id":"midnight","name":"Midnight","version":"1.0.0"}"#);
         write(&d.join("midnight/ds/tokens.luau"), "-- the old, vulnerable tokens");
         export(&d, "midnight", &out, &alice).unwrap();
-        let (older, at) = fetch_again(&source).await.unwrap().unwrap();
+        let (older, at) = fetch_again(&source, install::FetchMode::Interactive).await.unwrap().unwrap();
         let found_now = compare(&other, "midnight", &alice.public(), &hash, &older, at).unwrap();
         assert!(found_now.refused.as_deref().unwrap().contains("isn't later"), "{:?}", found_now.refused);
         let planted = Found { refused: None, ..found_now };
@@ -1091,7 +1095,7 @@ mod tests {
         let (hash, source): (String, Source) = (first["hash"].as_str().unwrap().into(), serde_json::from_value(first["source"].clone()).unwrap());
         write(&d.join("midnight").join(MANIFEST), r#"{"id":"midnight","name":"Midnight","version":"1.1.0"}"#);
         export(&d, "midnight", &out, &alice).unwrap();
-        let (newer, at) = fetch_again(&source).await.unwrap().unwrap();
+        let (newer, at) = fetch_again(&source, install::FetchMode::Interactive).await.unwrap().unwrap();
         let found_now = compare(&other, "midnight-2", &alice.public(), &hash, &newer, at).unwrap();
         assert_eq!(found_now.refused, None, "the same template, under a free id");
         keep_found(&other, "midnight-2", &found_now, Some(&newer)).unwrap();

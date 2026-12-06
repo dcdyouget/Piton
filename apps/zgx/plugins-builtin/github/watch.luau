@@ -179,7 +179,7 @@ return function(zeron: any, pulls: any)
 
 	type Ask = { id: string, branch: string }
 
-	local function ask(batch: { { repo: string, sessions: { Ask } } }, done: () -> ())
+	local function ask(batch: { { repo: string, sessions: { Ask } } }, done: () -> (), interactive: boolean?)
 		local vars: { [string]: any } = {}
 		local defs: { string } = {}
 		local parts: { string } = {}
@@ -197,7 +197,7 @@ return function(zeron: any, pulls: any)
 			table.insert(parts, `r{r}: repository(owner: $o{r}, name: $n{r}) \{ {table.concat(branches, " ")} \}`)
 		end
 		local query = `query({table.concat(defs, ", ")}) \{ viewer \{ login \} rateLimit \{ cost remaining limit resetAt \} {table.concat(parts, " ")} \}`
-		pulls.graphql(query, vars, { background = true }):after(function(data: any)
+		pulls.graphql(query, vars, { background = true, nonInteractiveCredentials = interactive ~= true }):after(function(data: any)
 			failures = 0
 			viewer = data.viewer and data.viewer.login or viewer
 			heard_quota(data.rateLimit)
@@ -223,7 +223,7 @@ return function(zeron: any, pulls: any)
 		end)
 	end
 
-	local round: () -> ()
+	local round: (boolean?) -> ()
 	local soon_armed = false
 	local function soon()
 		if not soon_armed then
@@ -236,7 +236,7 @@ return function(zeron: any, pulls: any)
 	end
 
 	local looking: { [string]: boolean } = {}
-	local function lookup(id: string, s: any, start: boolean): string
+	local function lookup(id: string, s: any, start: boolean, interactive: boolean?): string
 		local project = if s.project then zeron.context_of("project", s.project) else nil
 		for _, f in { s.cwd, project and project.path } do
 			if type(f) == "string" and f ~= "" and repos[f] ~= false then
@@ -246,7 +246,7 @@ return function(zeron: any, pulls: any)
 				end
 				if not looking[f] and start then
 					looking[f] = true
-					pulls.repository(f):after(function(repo: string)
+					pulls.repository(f, { nonInteractiveCredentials = interactive ~= true }):after(function(repo: string)
 						looking[f] = nil
 						repos[f] = repo
 						soon()
@@ -263,7 +263,7 @@ return function(zeron: any, pulls: any)
 	end
 
 	local busy = false
-	function round()
+	function round(interactive: boolean?)
 		if busy then
 			return
 		end
@@ -286,7 +286,7 @@ return function(zeron: any, pulls: any)
 			local repo = repos[`session:{id}`]
 			if not repo then
 				local was = lookups
-				local found = lookup(id, s, lookups < LOOKUPS)
+				local found = lookup(id, s, lookups < LOOKUPS, interactive)
 				if found == "looking" then
 					if lookups == was then
 						later = later or lookups >= LOOKUPS
@@ -350,9 +350,9 @@ return function(zeron: any, pulls: any)
 				left -= 1
 				if left == 0 then
 					busy = false
-					round()
+					round(interactive)
 				end
-			end)
+			end, interactive)
 		end
 	end
 
@@ -372,7 +372,7 @@ return function(zeron: any, pulls: any)
 		run = function()
 			table.clear(asked_at)
 			resume_at = 0
-			round()
+			round(true)
 		end,
 	}
 	local shape: { [string]: string } = {}

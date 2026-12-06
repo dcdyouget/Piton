@@ -15,6 +15,18 @@ const SEPARATOR: char = ';';
 #[cfg(not(windows))]
 const SEPARATOR: char = ':';
 
+/// Background GitHub requests may use explicit process credentials, but must not
+/// ask gh to retrieve credentials from an OS keychain.
+pub fn github_environment_auth_available() -> bool {
+    github_environment_auth_available_with(|name| std::env::var(name).ok())
+}
+
+fn github_environment_auth_available_with(get: impl Fn(&str) -> Option<String>) -> bool {
+    let host = get("GH_HOST").unwrap_or_default();
+    (host.is_empty() || host.eq_ignore_ascii_case("github.com"))
+        && ["GH_TOKEN", "GITHUB_TOKEN"].iter().any(|name| get(name).is_some_and(|token| !token.trim().is_empty()))
+}
+
 pub fn valid_name(name: &str) -> bool {
     let bytes = name.as_bytes();
     (1..=64).contains(&bytes.len())

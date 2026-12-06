@@ -482,9 +482,9 @@ return function(id: string): any
 		return github_heard:get() or {}
 	end
 
-	function M.run(program: string, args: { string }?, opts: { cwd: string?, stdin: string?, timeout: number?, env: { [string]: string }? }?): any
+	function M.run(program: string, args: { string }?, opts: { cwd: string?, stdin: string?, timeout: number?, env: { [string]: string }?, nonInteractiveCredentials: boolean? }?): any
 		local o = opts or {}
-		return ui.call(`{prefix}.run`, { program = program, args = args or {}, cwd = o.cwd, stdin = o.stdin, timeout = o.timeout, env = o.env })
+		return ui.call(`{prefix}.run`, { program = program, args = args or {}, cwd = o.cwd, stdin = o.stdin, timeout = o.timeout, env = o.env, nonInteractiveCredentials = o.nonInteractiveCredentials })
 	end
 
 	M.db = {
