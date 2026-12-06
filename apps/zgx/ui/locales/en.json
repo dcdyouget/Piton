@@ -2613,7 +2613,7 @@
       "space": "Space",
       "server": "Server domain",
       "key": "Key",
-      "key_hint": "Stored by macOS Keychain. Cleared from this form after submitting.",
+      "key_hint": "Saved on this Mac, accessible only to your user account. Cleared from this form after submitting.",
       "connect": "Link",
       "replace": "Replace key and link",
       "reconnect": "Reconnect",

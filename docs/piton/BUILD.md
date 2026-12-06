@@ -1,5 +1,7 @@
 # Piton macOS 构建与打包
 
+最新产物说明（2026-12-06）：本页末尾“链接密钥提示修正”覆盖此前安装包哈希；只更新 UI 资源，Rust 二进制仍为已验证的 `00be3228acd9` 构建。
+
 ## 边界与身份
 
 首期只打包 macOS。构建脚本不会启动应用、安装到 `/Applications`、注册后台服务、接触用户数据或上传产物。正式运行身份由应用源码负责：`~/.piton`、IPC `28654`；开发身份：`~/.piton-staging`、IPC `28871`。首次启动之前仍须完成源码隔离审查及运行验收。
@@ -182,3 +184,17 @@ PITON_PACKAGE_KIND=development PITON_SKIP_BUILD=1 PITON_DMG=0 \
 | `piton-0.3.24-macos-arm64-app.tar.gz` | 87,376,182 | `e72dcac1a677bc7f05fbd9936ba203f28a57373266323f713a7b1dfcbf21535c` |
 
 机器可读校验文件：`target/piton/package/piton-0.3.24-macos-arm64-SHA256SUMS.txt`。在该目录运行 `shasum -a 256 -c piton-0.3.24-macos-arm64-SHA256SUMS.txt` 可复核最终包。最终构建、release auth、打包前进程检查、打包与独立校验日志依次为 `.local/piton-passive-release-build.log`、`.local/piton-passive-release-auth.log`、`.local/piton-passive-prepackage-processes.log`、`.local/piton-passive-package.log`、`.local/piton-passive-package-verify.log`。
+
+## 链接密钥提示修正（2026-12-06）
+
+用户指出客户端仍显示“由 macOS 钥匙串保存”。核对确认 Link 存储早已使用私有 JSON，当前运行的正式包也包含该实现；遗漏的是中英文 `settings.link.key_hint` 和 Luau 注释。已改为说明密钥保存在本机、仅当前用户可访问。未更改存储行为、文件权限或 Provider 认证路径。
+
+- 仅更新三个 UI 资源文件，使用 `PITON_SKIP_BUILD=1 scripts/package-piton-macos.sh` 重打包；Rust app/engine 沿用已验证的 `00be3228acd9` 构建，版本仍为 0.3.24。
+- JSON 解析、包内中英文资源与源码逐字节一致、严格签名与 DMG 校验通过。实际关闭并重开正式 GUI，进入“设置→链接”，可访问性树确认显示新提示。后台用户 engine PID 28234 未停止，当前本地 profile 未切换。
+- 没有读取密钥内容或调用 `security`；本轮只核对存储实现和文件元数据。当前没有在 `/Applications` 或 `~/Applications` 发现另一个 Piton 安装。
+- 本地打包日志：`.local/piton-link-copy-package.log`。此前该目录产物的哈希均被下列新值替代。
+
+| 产物 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| `piton-0.3.24-macos-arm64.dmg` | 97,622,909 | `150d268e57856aad61fca5127e26f5f43a6b444195a99761e0d3bd80eaa0ad3b` |
+| `piton-0.3.24-macos-arm64-app.tar.gz` | 87,376,187 | `34fad867d0c0053c5f1f55921f9c6a9097ba03710496c55ec0c9b8bf3c57b14c` |

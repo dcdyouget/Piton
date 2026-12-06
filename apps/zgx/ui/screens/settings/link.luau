@@ -1,5 +1,5 @@
--- Network credentials only live in this mounted form. The host owns Keychain,
--- endpoint validation, stable space identity and engine/profile transitions.
+-- This form holds credentials only until submission. The host owns private file
+-- storage, endpoint validation, stable identity and engine/profile transitions.
 local ds = require("@ds")
 local host = require("@app/screens/settings/host")
 local search = require("@app/screens/settings/search")
