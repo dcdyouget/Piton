@@ -1,4 +1,5 @@
 import { AUTH_USER_HEADER, type Env } from "./env";
+import { replyToWebSocketClose } from "./websocket-close";
 
 const ID = /^[A-Za-z0-9_-]{1,128}$/;
 const HOST = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.localhost$/;
@@ -125,7 +126,10 @@ export class PreviewRoom {
       } else this.send(ws, { type: "gone", device: value.to });
     } else { ws.close(1008, "Unsupported preview message"); }
   }
-  async webSocketClose(ws: WebSocket): Promise<void> { await this.remove(ws); }
+  async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    replyToWebSocketClose(ws, code, reason);
+    await this.remove(ws);
+  }
   async webSocketError(ws: WebSocket): Promise<void> { await this.remove(ws); }
   async alarm(): Promise<void> {
     const now = Date.now();

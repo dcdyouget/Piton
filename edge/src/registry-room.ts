@@ -1,4 +1,5 @@
 import { applyOp, validateKindFields, validateShape, type Op, type Row } from "./registry-core";
+import { replyToWebSocketClose } from "./websocket-close";
 import {
   NO_SCOPE,
   chatHost,
@@ -563,7 +564,8 @@ export class RegistryRoom implements DurableObject {
     }
   }
 
-  async webSocketClose(): Promise<void> {
+  async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    replyToWebSocketClose(ws, code, reason);
   }
 
   async webSocketError(): Promise<void> {

@@ -1,4 +1,5 @@
 import { createBlobStore, type BlobStore } from "./blobs";
+import { replyToWebSocketClose } from "./websocket-close";
 import { readCapped } from "./read-capped";
 import {
   appendRow,
@@ -424,7 +425,8 @@ export class ChatRoom implements DurableObject {
     }
   }
 
-  async webSocketClose(): Promise<void> {
+  async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    replyToWebSocketClose(ws, code, reason);
   }
 
   async webSocketError(): Promise<void> {

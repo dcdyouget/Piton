@@ -162,3 +162,101 @@ test('standalone workerd authenticates, relays, persists and rotates without cha
   assert.ok((await readdir(resolve(dir,'sqlite'))).length>=5);
   assert.ok(!logs.includes(key)&&!logs.includes(oldKey),'secrets never appear in server logs');
 });
+
+// A close event alone is insufficient: ws also emits it with 1006 after a timeout.
+async function closeCleanly(socket, code, reason = '') {
+  const closed = once(socket, 'close');
+  const timeout = setTimeout(() => socket.terminate(), 1500);
+  try {
+    socket.close(code, reason);
+    const [actualCode, actualReason] = await closed;
+    assert.equal(actualCode, code ?? 1005, 'server must acknowledge the close frame promptly');
+    assert.equal(actualReason.toString(), reason);
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+test('standalone workerd acknowledges peer WebSocket closes and retains disconnect cleanup', { timeout: 60000 }, async t => {
+  const dir = await mkdtemp(resolve(tmpdir(), 'piton-ws-close-'));
+  const listener = createServer().listen(0, '127.0.0.1');
+  await once(listener, 'listening');
+  const port = listener.address().port;
+  await new Promise(resolve => listener.close(resolve));
+  const base = `http://127.0.0.1:${port}`;
+  const sockets = [];
+  let child;
+  t.after(async () => {
+    for (const socket of sockets) socket.terminate();
+    if (child && child.exitCode === null) {
+      const exited = once(child, 'exit');
+      child.kill();
+      const timeout = setTimeout(() => child.kill('SIGKILL'), 2000);
+      await exited;
+      clearTimeout(timeout);
+    }
+    await rm(dir, { recursive: true, force: true });
+  });
+  await initialize(dir);
+  await buildWorker();
+  const config = await configure(dir, port);
+  const key = (await readFile(resolve(dir, 'link-key'), 'utf8')).trim();
+  const headers = { Authorization: `Bearer ${key}` };
+  child = spawn(workerd, ['serve', config], { stdio: ['ignore', 'ignore', 'pipe'] });
+  child.stderr.on('data', data => t.diagnostic(String(data)));
+  await until(async () => { try { return (await fetch(base + '/health')).ok; } catch { return false; } });
+  const identity = await (await fetch(base + '/link/identity', { headers })).json();
+  const open = async path => {
+    const socket = new WebSocket(base.replace('http:', 'ws:') + path, { headers });
+    const frames = [];
+    socket.on('message', data => frames.push(data));
+    socket.on('error', () => {});
+    sockets.push(socket);
+    await once(socket, 'open', { signal: AbortSignal.timeout(4000) });
+    return { socket, frames };
+  };
+
+  for (const [name, path] of [
+    ['registry', `/registry/${identity.spaceId}/ws?device=close-registry`],
+    ['chat', '/chat2/close-chat/ws?device=close-chat'],
+    ['device', '/device/close-device/ws?role=host'],
+    ['peer', `/preview/${identity.spaceId}/ws?device=close-peer`],
+  ]) {
+    await t.test(`${name} echoes normal and application closes, and accepts an empty close`, async () => {
+      for (const code of [1000, 3001, undefined]) {
+        const { socket } = await open(path);
+        await closeCleanly(socket, code, code === undefined ? '' : 'done-测试');
+      }
+    });
+  }
+
+  await t.test('device host disconnect still notifies clients and clears presence', async () => {
+    const host = await open('/device/cleanup-device/ws?role=host');
+    let client = await open('/device/cleanup-device/ws?role=client&connId=cleanup-client');
+    const hasRelayError = (frames, error) => frames.some(data => {
+      const reader = new BytesReader(new Uint8Array(data));
+      reader.readVarString();
+      return Buffer.from(reader.readBytes(reader.remaining)).toString().includes(error);
+    });
+    await closeCleanly(client.socket, 1000);
+    await until(() => hasRelayError(host.frames, 'client_closed'));
+    assert.equal((await (await fetch(base + '/device/cleanup-device/status', { headers })).json()).hostConnected, true);
+    client = await open('/device/cleanup-device/ws?role=client&connId=cleanup-client');
+    await closeCleanly(host.socket, 1000);
+    await until(() => hasRelayError(client.frames, 'host_closed'));
+    const status = await (await fetch(base + '/device/cleanup-device/status', { headers })).json();
+    assert.equal(status.hostConnected, false);
+    await closeCleanly(client.socket, 1000);
+  });
+
+  await t.test('peer disconnect still broadcasts gone', async () => {
+    const observer = await open(`/preview/${identity.spaceId}/ws?device=cleanup-observer`);
+    const peer = await open(`/preview/${identity.spaceId}/ws?device=cleanup-peer`);
+    await closeCleanly(peer.socket, 1000);
+    await until(() => observer.frames.some(data => {
+      const frame = JSON.parse(data);
+      return frame.type === 'gone' && frame.device === 'cleanup-peer';
+    }));
+    await closeCleanly(observer.socket, 1000);
+  });
+});

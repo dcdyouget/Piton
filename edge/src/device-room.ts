@@ -1,4 +1,5 @@
 import { ensureNudges, enqueueNudge, pendingNudges, acknowledgeNudge, NUDGE_PAGE } from "./device-nudges";
+import { replyToWebSocketClose } from "./websocket-close";
 import { BytesReader, BytesWriter } from "loro-protocol";
 import { createBlobStore, getJsonBlob, putJsonBlob, type BlobStore } from "./blobs";
 import { AUTH_USER_HEADER, CALLER_DEVICE_HEADER, type Env } from "./env";
@@ -270,7 +271,8 @@ export class DeviceRoom implements DurableObject {
     this.deliver(target, { s: frame.header.s, k: frame.header.k }, frame.payload);
   }
 
-  webSocketClose(ws: WebSocket): void {
+  webSocketClose(ws: WebSocket, code = 1006, reason = ""): void {
+    replyToWebSocketClose(ws, code, reason);
     const state = ws.deserializeAttachment() as SocketState | null;
     if (!state) return;
     if (state.role === "client") {
