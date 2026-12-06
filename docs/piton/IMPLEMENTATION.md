@@ -2,7 +2,7 @@
 
 ## 基线与顺序
 
-2026-12-06 开始实施。实施开始时 checkout 的 `main` 与 origin/main 一致且无未提交业务改动；该阶段的“仅本地未 push”状态已经结束；后续实现与三平台工作流已推送，保留原版历史。未读取、合并或操作旧 Zeron 工作区或数据。实现前已读取 START_PROMPT、PLAN、ARCHITECTURE、ZGX README 和本机交接/服务器预检。
+2026-12-06 开始实施。实施开始时 checkout 的 `main` 与 origin/main 一致且无未提交业务改动；该阶段的“仅本地未 push”状态已经结束；0.3.24 的实现与当时的三平台工作流已推送，保留原版历史。未读取、合并或操作旧 Zeron 工作区或数据。实现前已读取 START_PROMPT、PLAN、ARCHITECTURE、ZGX README 和本机交接/服务器预检。
 
 1. 建立产品身份、存储和进程隔离，再启动程序。正式 `.piton` / 开发 `.piton-staging`，IPC 28654 / 28871，bundle `com.dcdyouget.piton`，只接受 `PITON_*` 应用变量。保留内部 Rust crate 名及第三方工具目录。
 2. 独立 workerd 入口复用原 RegistryRoom、DeviceRoom、ChatRoom 协议，验证 SQLite 持久化及附件适配。`GET /link/identity` 用 Authorization header 验证随机密钥，返回稳定 server/space/user 身份。
@@ -10,15 +10,19 @@
 4. 从 UI 与后台入口一起裁掉账户、商业 Cloud/Vault、计费、公开卡片、远程网页预览；保留 Provider 登录及本机 MCP、插件、模板、终端和 Git。
 5. 本机隔离回归与 macOS 打包。部署前产出独立监听、Caddy 路由、备份和回滚配置；仅在缺少必要认证时提出具体阻塞。原服务器现有服务保持正常；随后按用户授权归档上游工作流并启用独立 Piton Actions，当前状态见下节。
 
-## 当前三平台与发布状态
+## 1.0.1 起的正式发布范围
 
-用户已把本轮范围扩展为 **macOS arm64、Windows x64、Android arm64**；iOS 与 Linux 桌面仍不在范围内。macOS 本地 release 包与首次 Linux 部署已有下文证据；Windows 和 Android 的产品身份、链接和打包路径已实现。提交 `7f7c773bd` 引入三平台 Actions/OSS 发布，`faf12ba39` 继续补 Android 链接身份约束及 Windows 安装卸载烟测。
+正式 CI 仅构建和验收 macOS arm64 与 Android arm64。OSS 提供 macOS 的 DMG 和应用归档（tar.gz），GitHub Actions 的 `android-arm64` artifact 提供一个正式签名 APK。发布和恢复发布均核对两个平台的源提交、版本及三个文件的大小与 SHA-256。
+
+## 0.3.24 三平台发布历史
+
+当时的发布范围为 **macOS arm64、Windows x64、Android arm64**；iOS 与 Linux 桌面仍不在范围内。macOS 本地 release 包与首次 Linux 部署已有下文证据；Windows 和 Android 的产品身份、链接和打包路径已实现。提交 `7f7c773bd` 引入三平台 Actions/OSS 发布，`faf12ba39` 继续补 Android 链接身份约束及 Windows 安装卸载烟测。
 
 - Windows：独立安装身份与数据根、当前用户私有 DACL、portable zip 和 Inno Setup 安装器、随包 CRT。CI 的 12 项 Link 测试（含 1 项 ACL）和临时 Windows VM 安装、版本、资源、CRT、卸载及数据保留烟测已通过，本机回执 `.local/release-setup/windows-ci-receipt.json`。未启动 GUI，尚不能据此认定真实桌面交互通过。
 - Android：独立 application ID、链接入口、应用私有凭据文件、server/space profile 隔离、身份重新验证、离线缓存与换钥边界；提供正式签名 arm64 APK 构建入口。它控制已链接桌面的 agent，不在手机托管本地 coding agent。正式 APK 已构建并通过签名验证；release APK 的模拟器链接、demo、会话、设置及重启烟测通过，本机回执 `.local/android-smoke/release-receipt.json`。真机安装、真实跨设备会话和终端仍需另行验收。
 - Actions 已启用，原工作流已归档，Piton 使用固定源提交构建三平台并由专用 runner 上传 OSS。仓库配置、签名材料和真实 OSS 写读删预检已完成；[GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 三平台构建、打包、验证与 artifact 均已成功，macOS 正式包与 release engine 认证测试通过；源提交为 `faf12ba39c37e44e267c7722e7a7a82ae3c402bd`。旧 publish job `145997463107` 曾因 OSS 默认域禁止 APK 下载失败；现已由[恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038)成功恢复，validate/publish 全 success。恢复工作流源码为 `5f32fb3181de994263d09c7aa3a40c14e80d5d4f`，没有重新构建应用。
-- 用户最新决定 Android 仅自用：4 个 macOS/Windows 文件继续由 OSS 交付；Android 使用本仓 `android-arm64` Actions artifact ZIP，登录 GitHub 下载并解压正式签名 APK。统一 OSS catalog 保存实际 artifact URL 与 `expiresAt`，Android 大小/哈希描述解压后的 APK。三平台全部 5 个文件仍在发布机本地核对同一 SHA/version、大小与 SHA-256。
-- 恢复入口为新增手动 `piton-publish-existing.yml`，输入 `source_run_id` 和 `version`，只接受本仓 main 原生三平台 build 均 success 的源 run；复用本次 `47618274676` 的原产物，避免重编覆盖 immutable 版本。恢复已完成，[统一下载目录](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/channels/stable.json)及版本 manifest 在 2026-12-06 09:30 UTC 独立 GET 200 且一致；4 个桌面文件 HEAD 大小/哈希元数据及 Android URL/expiry/APK 大小/哈希均与原构建一致。发布 job 已完成 5 个本地文件和 4 个桌面公网文件字节 SHA-256 校验；本机证据 `.local/release-setup/public-release-receipt.json`，精确产物表见 RELEASE.md。
+- 0.3.24 的 Android 包仅自用：4 个 macOS/Windows 文件由 OSS 交付；Android 使用本仓 `android-arm64` Actions artifact ZIP，登录 GitHub 下载并解压正式签名 APK。统一 OSS catalog 保存实际 artifact URL 与 `expiresAt`，Android 大小/哈希描述解压后的 APK。三平台全部 5 个文件均在当时的发布机本地核对同一 SHA/version、大小与 SHA-256。
+- 当时的恢复入口为手动 `piton-publish-existing.yml`，输入 `source_run_id` 和 `version`，只接受本仓 main 原生三平台 build 均 success 的源 run；复用本次 `47618274676` 的原产物，避免重编覆盖 immutable 版本。恢复已完成，[统一下载目录](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/channels/stable.json)及版本 manifest 在 2026-12-06 09:30 UTC 独立 GET 200 且一致；4 个桌面文件 HEAD 大小/哈希元数据及 Android URL/expiry/APK 大小/哈希均与原构建一致。发布 job 已完成 5 个本地文件和 4 个桌面公网文件字节 SHA-256 校验；本机证据 `.local/release-setup/public-release-receipt.json`，精确产物表见 RELEASE.md。
 - 后续 Android artifact 保留 90 天；本次旧 artifact `15975032471` 仍于 `2026-12-13T06:55:52Z`（北京时间 14:55:52）到期。此前所有权 TXT、ICP 备案问题、域名绑定和 DNS/Caddy 下载路由候选方案均已撤销，不再作为发布前置条件或待办。
 - Ghostty/Zig 和失败 Rust cache 改进只影响后续运行，不改变本轮 `faf12ba39` 产物；后续新增的按 3 个精确 artifact ID 并行下载配置也不属于本次成功 run（本次仍为串行）；旧 APK 公共下载预检（当时 19/19 回归通过）属于已撤销的 OSS APK 交付方案。219 专用 runner 访问 GitHub 仍依赖 Mac 局域网代理，OSS 直连。macOS ad-hoc/未公证、Windows 未 Authenticode 签名、Android 正式 release key 的边界保持不变，详见 RELEASE.md。
 
@@ -29,13 +33,13 @@
 - `EDGE.md`：最小云端及兼容性实测。
 - `UI.md` / `HOST.md`：macOS 设置、产品显示和宿主调用。
 - `FEATURES.md`：保留/删除依赖图，尤其 PreviewService 与 Vault。
-- `BUILD.md`：三平台构建入口与历史 macOS 打包实测；`RELEASE.md`：Actions、OSS 和当前发布记录。
+- `BUILD.md`：构建入口与历史 macOS 打包实测；`RELEASE.md`：Actions、OSS 和当前发布记录。
 
 以上文件随实现更新；未执行项目不能算作验收通过。单机多实例测试不等于两台 macOS 联测。
 
 ## 当前已验证
 
-最小端到端切片已跑通，并继续完成了后端裁剪、产品改名、独立云端运行包与 macOS 打包流程。首期仍未全部验收；首次 Linux 部署与三平台 CI 下载发布已完成，真实设备和生产签名限制见下文。
+最小端到端切片已跑通，并继续完成了后端裁剪、产品改名、独立云端运行包与 macOS 打包流程。首期仍未全部验收；首次 Linux 部署与 0.3.24 的三平台 CI 下载发布已完成，真实设备和生产签名限制见下文。
 
 - 最初 Keychain 版本的同机两个真实 engine + workerd + 独立临时 Keychain **12 组端到端断言全部通过**（历史记录，当前本地文件版本须另行验证）：本地完整历史隔离、设备互见、远程文件、远程终端、远程任务与转录同步、云端重启、密钥撤销与轮换、断开回本地及重新链接。详见 E2E.md。
 
@@ -65,4 +69,4 @@
 - 早期 CUA 窗口检查曾受 `cgWindowNotFound` 阻塞；本轮最终包已实际打开并读取账号引导页可访问性树。完整界面视觉、设置点击与桌面密钥输入仍未完成验收，不能把启动检查等同于完整 UI 验收。
 - 用户已决定取消链接 Keychain，改用原版桌面的本地私有 JSON 凭据方式。登录 Keychain 解锁不再是链接验收或部署的前置条件；不迁移、读取或删除此前 Keychain 条目，已有旧版链接需重新输入密钥一次。Provider 自己的原生登录凭据流程保持原样。
 - 用户随后授权密码 SSH 登录，并指定公网 40014。已部署独立 Linux 服务及 `https://dcdyouget.top:40014`，复用现有 Caddy TLS，原网站/容器保持正常；公网认证、WSS、正式 macOS 引擎两次连接和云端重启恢复均通过。完整范围、运行包、备份与剩余项目见 [DEPLOYMENT.md](DEPLOYMENT.md)。不再依赖新子域名 DNS；服务器登录密码未保存。2026-12-06 再次只读复查 `/health` 返回 200（`ok`、`piton`、`protocolVersion: 1`），未带密钥的 `/link/identity` 返回 401；云端已部署且不受 APK 发布问题影响，本轮不为下载修改 DNS/Caddy。
-- 两台真实桌面设备（含跨机交互终端）、Windows GUI/真实并存安装、Android 真机安装与跨设备操作、真实 Provider OAuth、Linux 压力/容量测试、签名升级及安装/卸载并存验收仍需完成。现有同机双 engine 的远程 PTY 测试已通过，但不冒充跨设备网络验收。
+- 两台真实 Mac（含跨机交互终端）、Android 真机安装与跨设备操作、真实 Provider OAuth、Linux 压力/容量测试、签名升级及安装/卸载并存验收仍需完成。现有同机双 engine 的远程 PTY 测试已通过，但不冒充跨设备网络验收。

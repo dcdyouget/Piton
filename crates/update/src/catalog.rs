@@ -319,7 +319,24 @@ pub(super) mod tests {
         )
         .unwrap();
         let bytes = std::fs::read(archive).unwrap();
-        let catalog = serde_json::to_vec(&catalog("1.0.1", &bytes)).unwrap();
+        let mut release = catalog("1.0.1", &bytes);
+        let artifacts = release["artifacts"].as_array_mut().unwrap();
+        artifacts.retain(|entry| entry["platform"] == "macos-arm64");
+        let digest = format!("{:x}", Sha256::digest(b"installer"));
+        artifacts.push(json!({
+            "platform": "macos-arm64", "kind": "installer", "delivery": "oss",
+            "file": "piton-1.0.1-macos-arm64.dmg",
+            "url": format!("{RELEASE_ROOT}/1.0.1/macos-arm64/piton-1.0.1-macos-arm64.dmg"),
+            "size": 9, "sha256": digest,
+        }));
+        artifacts.push(json!({
+            "platform": "android-arm64", "kind": "installer", "delivery": "github-actions-artifact",
+            "file": "piton-1.0.1-android-arm64.apk",
+            "url": "https://github.com/dcdyouget/Piton/actions/runs/1/artifacts/1",
+            "downloadFormat": "zip", "expiresAt": "2030-01-01T00:00:00Z",
+            "size": 9, "sha256": digest,
+        }));
+        let catalog = serde_json::to_vec(&release).unwrap();
         let (base, server) = serve(vec![
             ("/channels/stable.json".into(), "200 OK".into(), catalog),
             (

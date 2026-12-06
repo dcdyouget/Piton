@@ -1,12 +1,12 @@
-# Piton 三平台构建与打包
+# Piton 客户端构建与打包
 
-当前范围为 macOS arm64、Windows x64 和 Android arm64。[GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 的三平台构建、打包、验证和 artifact 已全部成功，源提交 `faf12ba39c37e44e267c7722e7a7a82ae3c402bd`。原 publish 因 OSS 默认域名禁止 APK 下载而失败。用户已改定：4 个 macOS/Windows 文件通过 OSS 交付，Android 从本仓 Actions artifact ZIP 自用下载，登录 GitHub 后解压签名 APK；统一 OSS catalog 保存实际 URL 与 `expiresAt`。[恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038) 已全部成功，[统一下载目录](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/channels/stable.json)与版本清单已在 2026-12-06 09:30 UTC 公开复查为一致的 200 响应。发布流程源码为 `5f32fb3181de994263d09c7aa3a40c14e80d5d4f`，应用产物仍来自原 `faf12ba39`；精确 5 文件下载、大小和哈希见 RELEASE.md。
+从 1.0.1 起，正式构建面向 Apple Silicon Mac 和 Android arm64。两端使用同一版本和提交。macOS 的 DMG 与 app 归档由 OSS 交付，Android 签名 APK 随 GitHub Actions artifact ZIP 下载。[发布步骤和下载说明](RELEASE.md)
 
-本页后半保留 2026-12-06 的历史本机 macOS 构建记录。其末尾“链接密钥提示修正”的哈希只覆盖当时本地产物（Rust 二进制为 `00be3228acd9`），不能用于本轮三平台 CI 产物。
+0.3.24 曾发布 macOS、Windows 和 Android 三端。下文保留当时的验证结果及本机 macOS 构建记录。本机历史哈希只适用于对应的本地产物，正式文件的哈希见[0.3.24 历史记录](RELEASE.md#0324-最终产物)。
 
 ## 边界与身份
 
-本轮打包 macOS arm64、Windows x64、Android arm64。各平台打包脚本只构建和制作产物；Windows 安装/卸载烟测是 CI 中独立的已授权步骤，仅操作 GitHub 临时 VM 内的隔离 fixture。OSS 上传由独立发布脚本负责。以下身份表和历史实测主要描述 macOS。正式运行身份由应用源码负责：`~/.piton`、IPC `28654`；开发身份：`~/.piton-staging`、IPC `28871`。首次启动之前仍须完成源码隔离审查及运行验收。
+打包脚本负责生成产物，OSS 上传由发布脚本执行。以下身份表和历史实测主要描述 macOS。正式运行身份由应用源码负责：`~/.piton`、IPC `28654`；开发身份：`~/.piton-staging`、IPC `28871`。首次启动之前仍须完成源码隔离审查及运行验收。
 
 | 对象 | Piton 值 |
 | --- | --- |
@@ -21,19 +21,22 @@
 
 `PITON_*` 是应用自有变量。`ZIG`、`ZGX_GHOSTTY_CACHE`、`LUAU_CXXFLAGS` 和 Cargo 的变量是构建依赖要求；其中 `ZGX_GHOSTTY_CACHE` 强制指向本 checkout，避免写入上游说明中的共享 `~/Library/Caches/zgx-ghostty`。不复用旧 checkout 或旧 Zeron 安装包中的 engine。
 
-## 三平台构建入口
+## 当前平台构建入口
 
-| 平台 | 入口与主要依赖 | 本地默认输出 | 验证状态 |
+| 平台 | 入口与主要依赖 | 本地默认输出 | 0.3.24 历史验证 |
 | --- | --- | --- | --- |
 | macOS arm64 | `scripts/package-piton-macos.sh`；Rust 1.96.0、Zig 0.16.0、CMake/Xcode 工具 | `target/piton/package/` 的 `.app`、DMG、tar.gz | 正式 CI 包及 release engine 认证测试通过 |
-| Windows x64 | `scripts/package-piton-windows.ps1`；PowerShell 7、Rust MSVC、VS 2022 C++/SDK、CMake、LLVM、Inno Setup 6 | `target/piton/windows-package/` 的 setup.exe 和 zip | CI 编译、12 项 Link 测试（含 1 项 ACL）、安装卸载及数据保留烟测通过；GUI 未验收 |
 | Android arm64 | `scripts/android/package-release.sh`；JDK 21、SDK 37、NDK 29.0.14206865、cargo-ndk | `target/piton/android-package/` 的签名 APK | 正式签名 APK 与 release 模拟器烟测通过；真机和真实跨设备操作待验收 |
 
-Windows 安装路径为 `%LOCALAPPDATA%\Programs\Piton`，数据根为 `%LOCALAPPDATA%\Piton`，卸载保留用户数据；详见 `dist/windows/README.md`。Android 使用 `com.dcdyouget.piton`（debug 加 `.debug`）和独立应用沙箱，缺少正式签名材料会失败，详见 `apps/android/README.md`。手机端不运行本地 coding agent。
+Android 使用 `com.dcdyouget.piton`（debug 加 `.debug`）和独立应用沙箱，在手机上控制已链接桌面设备的智能体。正式构建需要签名材料，详见 [Android 构建说明](../../apps/android/README.md)。
 
-GitHub workflow 使用统一版本与固定提交、三平台独立 GitHub artifact 和最终完整性校验：即使 Android 不再上传 OSS，仍须在发布机本地校验三平台共 5 个文件的版本、源 SHA、大小与 SHA-256。下文 macOS 的本地 `-beta.n` 手工打包选项不改变 CI 的约定：workflow 输入必须完全匹配根 Cargo 版本。
+GitHub 工作流在发布机上校验两份平台清单，以及 DMG、app 归档、签名 APK 三个文件的版本、源提交、大小与 SHA-256。下文 macOS 的本地 `-beta.n` 打包选项不改变 CI 对根 Cargo 版本的要求。
 
-本轮 Windows 本机回执为 `.local/release-setup/windows-ci-receipt.json`。Android 正式 APK 为 **40,183,900 bytes**，SHA-256：`c6152945f602012e8d02f4f4d52c26c7bd33990591873485eb72ea6446a7affe`；模拟器 release 链接、demo、会话、设置与重启烟测通过，回执为 `.local/android-smoke/release-receipt.json`。这些本机回执不包含在公开发布目录中。
+### 0.3.24 的 Windows 与 Android 验证
+
+Windows x64 安装器和便携 ZIP 使用 PowerShell、Rust MSVC、VS 2022 C++/SDK、CMake、LLVM 和 Inno Setup 6 打包。CI 编译、12 项 Link 测试（含 ACL）、安装卸载及数据保留烟测通过。历史构建说明见 [Windows 归档](../../dist/windows/README.md)。
+
+0.3.24 Windows 本机回执为 `.local/release-setup/windows-ci-receipt.json`。Android 正式 APK 为 **40,183,900 bytes**，SHA-256：`c6152945f602012e8d02f4f4d52c26c7bd33990591873485eb72ea6446a7affe`；模拟器 release 链接、demo、会话、设置与重启烟测通过，回执为 `.local/android-smoke/release-receipt.json`。这些本机回执不包含在公开发布目录中。
 
 ## macOS 实际环境检查（2026-12-06）
 
@@ -83,13 +86,17 @@ PITON_SKIP_BUILD=1 PITON_DMG=0 scripts/package-piton-macos.sh
 
 ## CI 与发布前清单
 
-GitHub Actions 已启用。`.github/workflows/piton-release.yml` 用于新版本三平台构建；新增手动 `.github/workflows/piton-publish-existing.yml` 以 `source_run_id` 和 `version` 复用已有产物。恢复入口只接受本仓 main 的原生三平台 build 全部成功的源 run，避免重编并覆盖不可变版本。原版工作流仍在 `.github/upstream-workflows/*.disabled`。本次源 run `47618274676`、版本 `0.3.24`、源 SHA `faf12ba39c37e44e267c7722e7a7a82ae3c402bd` 的构建结果保持有效；旧 publish 的 APK 下载问题已由[恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038)恢复，4 个桌面 OSS 文件和统一清单已公开复查通过。全部 5 个文件仍保持原构建 SHA/version；没有重新构建。
+新版本从 main 手动运行 `piton-release.yml` 构建 macOS 和 Android。如果构建成功但发布失败，使用 `piton-publish-existing.yml`，传入 `source_run_id` 和 `version` 复用原始文件。完整步骤见[发布手册](RELEASE.md)。
+
+### 0.3.24 历史 CI 记录
+
+本次源 run `47618274676`、版本 `0.3.24`、源 SHA `faf12ba39c37e44e267c7722e7a7a82ae3c402bd` 的构建结果保持有效；旧 publish 的 APK 下载问题已由[恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038)恢复，4 个桌面 OSS 文件和统一清单已公开复查通过。全部 5 个文件仍保持原构建 SHA/version；没有重新构建。
 
 后续 Android artifact 保留 90 天，但本次旧 artifact `15975032471` 仍在 `2026-12-13T06:55:52Z`（北京时间 14:55:52）到期。下载入口是需 GitHub 登录的 ZIP，清单内 Android 大小与哈希对应解压 APK。此前 TXT/ICP 问题与 DNS/Caddy 下载路由计划已撤销；自用 Android 下载不再等待域名配置。详见 RELEASE.md。
 
 2026-12-06 云端复查：`https://dcdyouget.top:40014/health` 返回 200（`ok`、`piton`、`protocolVersion: 1`），无密钥 `/link/identity` 返回 401；已部署云端不受 APK 发布阻塞影响。219 发布 runner 访问 GitHub 仍依赖提供局域网代理的 Mac，OSS 直连；本次不改变其网络。macOS 为 ad-hoc/未公证，Windows 未 Authenticode 签名，Android 为正式 release key 签名。
 
-历史本机 macOS engine/app 编译、打包身份静态门禁、隔离本地启动和端口共存检查已完成，详见下文产物与实施记录；这些结果不代替新源码的三平台 CI 结果。对外发布前仍需完成真实桌面深链、Provider 回调、跨机终端、签名升级、公证及干净机器安装/卸载验收，并补足运行时官方更新/遥测不可达检查。当前打包脚本不部署服务器；Linux 服务已完成首次部署，升级、凭据与数据备份由云端工作项处理。Windows CI 安装卸载和 Android 模拟器安装已通过；桌面 GUI、Android 真机与真实跨设备验收仍需分别完成。
+历史本机 macOS engine/app 编译、打包身份静态门禁、隔离本地启动和端口共存检查已完成，详见下文产物与实施记录；这些结果不代替新源码的 CI 结果。对外发布前仍需完成真实桌面深链、Provider 回调、跨机终端、签名升级、公证及干净机器安装/卸载验收，并补足运行时官方更新/遥测不可达检查。当前打包脚本不部署服务器；Linux 服务已完成首次部署，升级、凭据与数据备份由云端工作项处理。Windows CI 安装卸载和 Android 模拟器安装已通过；桌面 GUI、Android 真机与真实跨设备验收仍需分别完成。
 
 ## 增量验证记录
 

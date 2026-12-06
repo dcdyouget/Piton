@@ -1,6 +1,6 @@
 # Piton
 
-Piton 是基于 [Zeron](https://github.com/zeronsh/zeron) 的个人衍生项目，保留上游历史和 MIT 许可证。客户端支持 Apple Silicon Mac、Windows x64 和 Android arm64，可使用自托管 Linux 中转。使用本机 agent 工作台无需注册 Piton 账户。
+Piton 是基于 [Zeron](https://github.com/zeronsh/zeron) 的个人衍生项目，保留上游历史和 MIT 许可证。从 1.0.1 起，客户端支持 Apple Silicon Mac 和 Android arm64 设备。Linux 可用于自托管中转。使用本机 agent 工作台无需注册 Piton 账户。
 
 在设置的「链接」中输入自己的服务器域名和密钥，即可让可信设备进入同一空间，沿用原版会话同步与远程工作区控制。Claude、Codex 等 Provider 的登录仍独立保留。
 
@@ -15,17 +15,22 @@ Piton 是基于 [Zeron](https://github.com/zeronsh/zeron) 的个人衍生项目�
 
 原版账户、商业云沙箱、计费、Cloud/Vault、公开卡片与远程网页预览已裁剪。保留本机 Provider、终端流、OAuth 回调、文件、Git、本机 MCP、插件和模板。
 
-## 当前状态与使用
+## 下载与更新
 
-**1.0.0** 开始支持在应用内检查更新，补丁版本从 **1.0.1** 起。已发布版本与对应安装包见[稳定版下载目录](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/channels/stable.json)。
+在[稳定版下载目录](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/channels/stable.json)中选择对应平台。
+
+- **Apple Silicon Mac**：下载 DMG，将 Piton 拖入「应用程序」。已安装 1.0.0 或更高版本时，也可在「设置 → 关于与更新」下载并校验新版，等会话、命令和终端结束后重启安装。
+- **Android arm64**：打开目录中的 Android 下载链接，登录 GitHub，下载 ZIP 并解压签名 APK，在手机上打开并确认安装。支持检查更新的版本也可从「设置 → 关于 → 检查更新」进入下载页。
+
+这两个平台从 0.3.24 升级时需手动安装。Windows x64 的 0.3.24 安装程序、便携 ZIP 和校验值保留在[历史下载记录](docs/piton/RELEASE.md#0324-最终产物)。
+
+## 从源码构建 macOS 应用
 
 ```sh
 cargo build -p zeron --bin piton-engine
 bash scripts/build-piton-macos.sh
 bash scripts/package-piton-macos.sh
 ```
-
-从 0.3.24 升级时，可直接手动安装 1.0.1。后续桌面版可在「设置 → 关于与更新」检查新版，下载校验后重启安装。Android 可在设置中检查新版并打开对应的 GitHub 下载页，登录后下载 ZIP、解压 APK，在手机上确认安装。详见[发版说明](docs/piton/RELEASE.md)。
 
 云端采用 workerd 与 SQLite Durable Objects，独立认证入口复用原版同步与控制协议。生产链接要求 HTTPS，加入密钥和管理密钥分开。部署、备份与回滚见[自托管说明](docs/piton/EDGE.md)。
 

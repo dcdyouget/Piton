@@ -2,7 +2,7 @@
 
 Piton uses the upstream [ZGX](https://github.com/zeronsh/zgx) Rust host and Luau UI. This directory remains a separate Cargo workspace so ZGX's winit/wgpu/accessibility patches do not affect the engine workspace. Internal package names remain `zeron-zgx`; the executable is `piton-zgx`.
 
-The desktop release targets macOS arm64 and Windows x64. See [current build requirements and results](../../docs/piton/BUILD.md), [implementation status](../../docs/piton/IMPLEMENTATION.md), and [scope](../../docs/piton/PLAN.md).
+Starting with 1.0.1, release CI builds macOS arm64 and Android arm64. OSS hosts the macOS DMG and app archive. The Android GitHub Actions artifact contains the signed APK. The 0.3.24 release also shipped Windows x64. See [build requirements and results](../../docs/piton/BUILD.md), [implementation history](../../docs/piton/IMPLEMENTATION.md), and [release scope](../../docs/piton/PLAN.md).
 
 ## Running it
 
@@ -297,4 +297,4 @@ piton template list|use <id>|create <id> [--from F]|status <id>|delete <id>
 
 ## Packaging and updates
 
-Installed macOS arm64 and Windows x64 packages check the Piton stable catalog. Open **Settings → About & updates** or choose **Check for Updates…** from the application menu. Download the offered version and choose **Restart to update** after active chats, commands and terminals finish. Development builds use manual installation. Settings → Providers checks the versions of locally installed CLIs. Install and upgrade those CLIs with their own installers.
+Installed macOS arm64 packages check the Piton stable catalog. Open **Settings → About & updates** or choose **Check for Updates…** from the application menu. Download the offered version and choose **Restart to update** after active chats, commands and terminals finish. Development builds use manual installation. Settings → Providers checks the versions of locally installed CLIs. Install and upgrade those CLIs with their own installers.

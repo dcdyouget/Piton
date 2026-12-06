@@ -2,19 +2,19 @@
 
 ## 当前状态
 
-Piton 基于 Zeron，定位仍是本地优先的 coding agent 工作台与多设备协作工具。最初只做 macOS；用户随后明确扩展发布范围为 **macOS arm64、Windows x64 和 Android arm64**，要求由 GitHub Actions 固定提交构建。最新交付为 4 个 macOS/Windows 文件上传 OSS，Android 从本仓 Actions artifact ZIP 自用下载；登录 GitHub 后解压正式签名 APK，统一 OSS catalog 记录其实际 URL 与 `expiresAt`。iOS 和 Linux 桌面端仍留到后续。服务端继续采用已部署的 Linux 单机中转。
+Piton 基于 Zeron，定位仍是本地优先的 coding agent 工作台与多设备协作工具。从 **1.0.1** 起，GitHub Actions 从同一提交构建 **macOS arm64 和 Android arm64**。OSS 提供 macOS 的 DMG 和应用归档（tar.gz）。Android 用户登录 GitHub 后下载本仓 Actions artifact，解压即可取得一个正式签名 APK。统一 OSS catalog 记录其 URL 与 `expiresAt`。iOS 和 Linux 桌面端仍留到后续。服务端继续采用已部署的 Linux 单机中转。
 
-2026-12-06 已完成主要实现、本机回归、macOS 打包，以及指定云端 40014 的首次部署。正式 macOS 引擎到真实 Linux 云端的链接、重连、身份稳定和云端重启恢复已验证。Windows x64 的身份隔离、凭据 DACL、安装器和 portable 打包，以及 Android arm64 的品牌/链接/私有凭据和签名 APK 构建路径也已实现；三平台 CI 构建、打包、验证和 artifact 已全部成功；Windows 临时 VM 安装卸载及数据保留、Android release 模拟器烟测已通过。原 publish 的 APK 下载限制已通过[恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038)恢复：validate/publish 全部成功，[统一下载目录](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/channels/stable.json)及版本清单在 2026-12-06 09:30 UTC 公开复查一致且可读，4 个桌面文件校验元数据与 Android artifact 引用均一致。三平台下载交付已完成，应用源码仍为原 `faf12ba39`，恢复流程源码为 `5f32fb31`。两台真实 Mac、Android 跨设备操作、完整 Provider 与容量验收仍有待完成。此文件保留范围与验收约定，实际结果以 [IMPLEMENTATION.md](IMPLEMENTATION.md)、[DEPLOYMENT.md](DEPLOYMENT.md) 及其链接报告为准。
+**0.3.24 历史记录。** 2026-12-06 已完成主要实现、本机回归、macOS 打包，以及指定云端 40014 的首次部署。正式 macOS 引擎到真实 Linux 云端的链接、重连、身份稳定和云端重启恢复已验证。Windows x64 的身份隔离、凭据 DACL、安装器和 portable 打包，以及 Android arm64 的品牌/链接/私有凭据和签名 APK 构建路径也已实现；三平台 CI 构建、打包、验证和 artifact 已全部成功；Windows 临时 VM 安装卸载及数据保留、Android release 模拟器烟测已通过。原 publish 的 APK 下载限制已通过[恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038)恢复：validate/publish 全部成功，[统一下载目录](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/channels/stable.json)及版本清单在 2026-12-06 09:30 UTC 公开复查一致且可读，4 个桌面文件校验元数据与 Android artifact 引用均一致。三平台下载交付已完成，应用源码仍为原 `faf12ba39`，恢复流程源码为 `5f32fb31`。两台真实 Mac、Android 跨设备操作、完整 Provider 与容量验收仍有待完成。此文件保留范围与验收约定，实际结果以 [IMPLEMENTATION.md](IMPLEMENTATION.md)、[DEPLOYMENT.md](DEPLOYMENT.md) 及其链接报告为准。
 
 - 用户仓库：`https://github.com/dcdyouget/Piton`，沿用原有空仓库。
 - 上游：`https://github.com/zeronsh/zeron`，本地 remote 为 `upstream`。
 - 导入基线：`7ff659a123caef9a19a737b3aa3e34ba5dbab7ab`，2026-12-03。
 - 保留基线及其完整祖先历史；它在 GitHub 上是独立仓库，不显示 fork 关系。
-- 原版 GitHub Actions 已归档到 `.github/upstream-workflows/*.disabled`；仓库 Actions 已启用，新构建使用手动 `piton-release.yml`，恢复发布新增手动 `piton-publish-existing.yml`（`source_run_id` + `version`），仅复用本仓 main 原生三平台 build 均成功的源 run，不重编覆盖不可变版本。[GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 三平台 job 均成功，源提交 `faf12ba39`；旧 publish job `145997463107` 曾失败于 APK 公共下载限制，现已由[恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038)成功恢复，不再是当前阻塞。
+- 原版 GitHub Actions 已归档到 `.github/upstream-workflows/*.disabled`；仓库 Actions 已启用，新构建使用手动 `piton-release.yml`，恢复发布新增手动 `piton-publish-existing.yml`（`source_run_id` + `version`），1.0.1 起仅复用本仓 main 的 macOS 和 Android 原生构建均成功的源 run。0.3.24 的历史记录见 [GitHub Actions run 47618274676 / attempt 2](https://github.com/dcdyouget/Piton/actions/runs/47618274676/attempts/2) 三平台 job 均成功，源提交 `faf12ba39`；旧 publish job `145997463107` 曾失败于 APK 公共下载限制，现已由[恢复发布 run 47630245038](https://github.com/dcdyouget/Piton/actions/runs/47630245038)成功恢复，不再是当前阻塞。
 
-- 新版交付仍在发布机本地校验三平台全部 5 个文件的同一 SHA/version、大小与哈希。后续 Android artifact 保留 90 天；现有 `15975032471` 仍在 `2026-12-13T06:55:52Z`（北京时间 14:55:52）到期，不追溯延长。
+- 1.0.1 起，发布 runner 校验双平台的同一源码提交与版本，并核对三个文件各自的大小与 SHA-256。后续 Android artifact 保留 90 天；0.3.24 的 artifact `15975032471` 仍在 `2026-12-13T06:55:52Z`（北京时间 14:55:52）到期，不追溯延长。
 - 用户已撤销 Android 域名分发、所有权 TXT/ICP 问题和 DNS/Caddy 下载路由计划；不把这些作为后续任务。云端 40014 已部署，2026-12-06 `/health` 200（`ok`、`piton`、`protocolVersion: 1`）、未带密钥 `/link/identity` 401，与 APK 交付问题无关。
-- 219 发布 runner 访问 GitHub 仍依赖 Mac 提供的局域网代理，OSS 直连。macOS ad-hoc/未公证、Windows 未 Authenticode 签名、Android 正式 release key 的边界保持不变。
+- 219 发布 runner 访问 GitHub 仍依赖 Mac 提供的局域网代理，OSS 直连。macOS 使用 ad-hoc 签名，尚未经公证。Android 使用正式 release key。0.3.24 的 Windows 包未使用 Authenticode 签名。
 
 ## 确定的产品范围
 
@@ -30,7 +30,7 @@ Piton 基于 Zeron，定位仍是本地优先的 coding agent 工作台与多设
 | 商业云功能 | 移除官方自动创建云沙箱、CloudAccount/CloudIndex、Workflows、计费及商业云 Vault 依赖 |
 | 远程网页预览 | 移除相关 UI、代理与信令路径；保留其他能力依赖的本机服务 |
 | 基础管理 | 保留精简管理页、健康状态、节点连接情况、必要日志、清理任务和基础限流 |
-| 发布平台 | macOS arm64、Windows x64、Android arm64，分别验证构建、身份隔离和自托管链接；iOS/Linux 桌面不在本轮范围 |
+| 发布平台 | 1.0.1 起为 macOS arm64、Android arm64，分别验证构建、身份隔离和自托管链接；iOS/Linux 桌面不在本轮范围 |
 
 ### 数据与信任边界
 
@@ -93,9 +93,9 @@ Piton 基于 Zeron，定位仍是本地优先的 coding agent 工作台与多设
 | `crates/engine/src/lib.rs`、`profile.rs` | WorkspaceScope、稳定身份、存储分区、LocalImporter、PreviewService |
 | `edge/src/`、`edge/wrangler.jsonc` | auth、路由、DO、绑定、云沙箱与存储依赖 |
 | `apps/admin-web/` | 精简管理页及健康/设备信息补充 |
-| `scripts/package-piton-macos.sh`、`scripts/package-piton-windows.ps1`、`scripts/android/package-release.sh`、`dist/` | 三平台应用身份、helper、包名与签名 |
+| `scripts/package-piton-macos.sh`、`scripts/android/package-release.sh`、`dist/` | 双平台应用身份、helper、包名与签名 |
 | `apps/android/`、`crates/mobile/`、`crates/client/src/auth.rs` | Android 链接、私有凭据、稳定 profile 与远程操作 |
-| `.github/workflows/piton-release.yml`、`piton-publish-existing.yml`、`scripts/release/` | 固定提交三平台构建、5 文件校验、已有产物恢复、4 桌面文件 OSS 与 Android artifact 统一目录 |
+| `.github/workflows/piton-release.yml`、`piton-publish-existing.yml`、`scripts/release/` | 同一提交双平台构建、三个文件校验、已有产物恢复，统一目录记录两个 macOS OSS 文件和一个 Android 签名 APK |
 
 **不要直接删除整个 PreviewService。** 它还承担终端流和 Provider OAuth 回调等用途；只移除远程网页预览及相应的远程信令路径，并验证保留用途。
 
@@ -107,13 +107,13 @@ Piton 基于 Zeron，定位仍是本地优先的 coding agent 工作台与多设
 2. **核心协议小切片**：验证 workerd 的必需对象和持久化，完成最小服务端密钥验证及稳定空间映射，让隔离客户端能够注册设备、连接并重连。先解决关键兼容性，不先大面积删 UI。
 3. **桌面与 Android“链接”**：域名/密钥、本地私有凭据文件、连接状态、断开/重连和 engine 生命周期；完成去账户启动，保留本地历史与 Provider 登录。
 4. **功能删减与改名收尾**：逐项裁掉商业云、账户 UI、公开卡片和远程网页预览；完善 Piton 应用/包信息和基本管理页，清理无用依赖。
-5. **部署、回归与打包**：先完成可审查的配置、回滚及备份方案，再接入目标服务器；测量资源，做端到端联测，产出 macOS arm64、Windows x64 和 Android arm64 安装产物与使用文档；以 CI 和安装验收的实际结果确认发布。
+5. **部署、回归与打包**：先完成可审查的配置、回滚及备份方案，再接入目标服务器；测量资源，做端到端联测，产出 macOS arm64 和 Android arm64 安装产物与使用文档；以 CI 和安装验收的实际结果确认发布。
 
 按小提交推进。常规实现和可逆验证可以直接继续；需要额外凭据或会影响现有服务时，先完成可审查的方案再处理具体阻塞。不要把未执行的构建、测试、部署或双设备联测写成已通过。
 
 ## 首期验收
 
-- macOS arm64 和 Windows x64 包可安装启动，无 Piton 账号也可使用本机会话与 agent；Android arm64 签名 APK 可安装并通过自有服务器链接桌面网络。应用、CLI、安装包和用户可见的产品名称均为 Piton。
+- macOS arm64 包可安装启动，无 Piton 账号也可使用本机会话与 agent；Android arm64 签名 APK 可安装并通过自有服务器链接桌面网络。应用、CLI、安装包和用户可见的产品名称均为 Piton。
 - 在已有 Zeron 安装和测试数据的环境验证两者并存：Piton 创建独立目录、配置、数据库、device ID、私有凭据文件及进程/IPC；启动、会话操作、链接、更新、重置和卸载不会读写、迁移或清理 Zeron 的自有数据，也不会连接或控制其 engine。正式和开发配置都要检查；具有破坏性的重置/卸载回归使用隔离测试环境，不对用户现有 Zeron 做试验。
 - 记录实际创建的文件路径和运行端点，并检查路径解析、旧别名/fallback、环境变量及重启恢复分支；源码字符串替换通过不等于隔离验收通过。
 - 正确 endpoint/密钥能链接，错误或撤销的密钥被拒绝；断线重连、程序重启及密钥轮换行为正确。
@@ -121,5 +121,5 @@ Piton 基于 Zeron，定位仍是本地优先的 coding agent 工作台与多设
 - 原本地历史不被自动上传；断开后历史仍在；两个服务器的同步数据隔离，密钥不出现在路径、URL、日志或仓库中。
 - Provider 登录回调、终端流、Git、MCP、插件/模板保持可用；移除功能的按钮与后台调用均不可达。
 - 云端重启后需持久化的数据可恢复；管理界面、TLS、清理、限流及备份恢复经过实际检查，并记录内存/CPU/磁盘占用。
-- 按改动运行相关 Rust 与 edge 检查、关键回归及三平台构建/打包。Windows 安装卸载烟测与 Android 签名校验不可用 macOS 结果代替。UI 可逆文案改动不机械添加测试；认证、数据隔离、恢复与生命周期变化需要有针对性的验证。
+- 按改动运行相关 Rust 与 edge 检查、关键回归及双平台构建与打包。分别验证 macOS 安装启动和 Android APK 签名。UI 可逆文案改动不机械添加测试；认证、数据隔离、恢复与生命周期变化需要有针对性的验证。
 - 文档区分已完成、未完成与环境阻塞；保留 MIT 许可证和上游版权。

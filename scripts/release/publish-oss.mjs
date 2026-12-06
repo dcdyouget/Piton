@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: MIT
 // Publish the stable catalog consumed by Piton's clients.
 import { createReadStream } from 'node:fs';
-import { lstat, readFile, writeFile, appendFile } from 'node:fs/promises';
+import { lstat, readFile, readdir, writeFile, appendFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { OssClient, objectKey } from './oss-client.mjs';
 
-export const platforms = ['macos-arm64', 'windows-x64', 'android-arm64'];
-const requiredKinds = { 'macos-arm64': ['installer', 'archive'], 'windows-x64': ['installer', 'archive'], 'android-arm64': ['installer'] };
-const fileRules = { 'macos-arm64': { installer: /\.dmg$/, archive: /\.tar\.gz$/ }, 'windows-x64': { installer: /setup\.exe$/, archive: /\.zip$/ }, 'android-arm64': { installer: /\.apk$/ } };
+const releaseFiles = {
+  'macos-arm64': { installer: '.dmg', archive: '-app.tar.gz' },
+  'android-arm64': { installer: '.apk' },
+};
+export const platforms = Object.keys(releaseFiles);
 const validVersion = version => typeof version === 'string' && version.length <= 80 && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(?:0|[1-9]\d*|\d*[A-Za-z-][A-Za-z0-9-]*)(?:\.(?:0|[1-9]\d*|\d*[A-Za-z-][A-Za-z0-9-]*))*)?$/.test(version);
 const check = (condition, message) => { if (!condition) throw new Error(message); };
 const jsonBytes = value => Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
@@ -48,22 +50,22 @@ export async function fileDigest(filename) {
   check(size === stat.size, 'Artifact changed while hashing');
   return { size, sha256: digest.digest('hex') };
 }
-function validateNames(platform, files) {
+function validateNames(platform, version, files) {
   check(platforms.includes(platform), 'Unsupported artifact platform');
-  check(Array.isArray(files) && files.length === requiredKinds[platform].length, `Incomplete files for ${platform}`);
-  const kinds = new Set(), names = new Set();
-  for (const file of files) {
-    check(requiredKinds[platform].includes(file.kind) && !kinds.has(file.kind), `Duplicate or unexpected artifact kind for ${platform}`);
-    check(typeof file.file === 'string' && file.file.length <= 200 && /^piton-[A-Za-z0-9._-]+$/.test(file.file) && !names.has(file.file), 'Artifact filename must be a unique Piton basename');
-    check(fileRules[platform][file.kind].test(file.file), `Wrong artifact extension for ${platform}/${file.kind}`);
-    kinds.add(file.kind); names.add(file.file);
+  const expected = releaseFiles[platform];
+  check(Array.isArray(files) && files.length === Object.keys(expected).length, `Incomplete files for ${platform}`);
+  const kinds = new Set();
+  for (const { kind, file } of files) {
+    check(Object.hasOwn(expected, kind) && !kinds.has(kind), `Duplicate or unexpected artifact kind for ${platform}`);
+    check(file === `piton-${version}-${platform}${expected[kind]}`, `Unexpected artifact filename for ${platform}/${kind}`);
+    kinds.add(kind);
   }
 }
 
 export async function makeMetadata({ root, platform, version, commit, files }) {
   check(validVersion(version), 'Version must be SemVer without build metadata');
   check(/^[a-f0-9]{40}$/.test(commit ?? ''), 'Commit must be a full lowercase Git SHA');
-  validateNames(platform, files);
+  validateNames(platform, version, files);
   const directory = path.resolve(root, platform);
   const entries = [];
   for (const file of files) entries.push({ kind: file.kind, file: file.file, ...await fileDigest(path.join(directory, file.file)) });
@@ -73,6 +75,8 @@ export async function makeMetadata({ root, platform, version, commit, files }) {
 }
 
 export async function loadArtifacts(root, { version, commit } = {}) {
+  const directories = await readdir(root, { withFileTypes: true });
+  check(directories.every(entry => !entry.isDirectory() || platforms.includes(entry.name)), 'Unexpected release platform directory');
   const artifacts = []; let common;
   for (const platform of platforms) {
     const directory = path.resolve(root, platform);
@@ -87,8 +91,10 @@ export async function loadArtifacts(root, { version, commit } = {}) {
     check(metadata.version === common.version && metadata.commit === common.commit, 'Platform version/source commits differ');
     check(!version || version === common.version, 'RELEASE_VERSION does not match artifacts');
     check(!commit || commit === common.commit, 'RELEASE_COMMIT does not match artifacts');
-    validateNames(platform, metadata.files);
-    for (const kind of requiredKinds[platform]) {
+    validateNames(platform, metadata.version, metadata.files);
+    const expectedNames = new Set(['manifest.json', ...metadata.files.map(file => file.file)]);
+    check((await readdir(directory)).every(name => expectedNames.has(name)), `Unexpected files in ${platform} artifact`);
+    for (const kind of Object.keys(releaseFiles[platform])) {
       const file = metadata.files.find(f => f.kind === kind);
       check(Number.isSafeInteger(file.size) && file.size > 0 && /^[a-f0-9]{64}$/.test(file.sha256 ?? ''), 'Invalid artifact size or SHA-256');
       const filename = path.join(directory, file.file), actual = await fileDigest(filename);
@@ -150,7 +156,7 @@ export async function publish({ root, client, prefix = 'piton', version, commit,
   await allowStable(client, stableKey, catalog);
   const priorVersion = await client.publicRead(versionKey);
   if (priorVersion) check(priorVersion.body.equals(bytes), 'Immutable version manifest has different contents');
-  for (const file of release.artifacts.filter(file => file.platform !== 'android-arm64')) {
+  for (const file of release.artifacts.filter(file => file.platform === 'macos-arm64')) {
     await client.putFile(`${prefix}/releases/${release.version}/${file.platform}/${file.file}`, file);
   }
   await client.putBuffer(versionKey, bytes, { immutable: true, contentType: 'application/json; charset=utf-8' });

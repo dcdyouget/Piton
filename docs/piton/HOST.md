@@ -22,7 +22,7 @@
 | 插件 | `piton-plugin.json` / `.piton-plugin`；其实际安装根继续来自隔离的 engine 数据目录 |
 | 主题 | 查找 `piton-dark` / `piton-light`，内建 catalog ID `piton` |
 | 深链 | `piton://`、`piton-chat:`、`piton-invoke:`、`piton-annotation:`、`piton-attachment:`、`piton-file:` |
-| 应用更新 | macOS arm64 和 Windows x64 在「关于与更新」检查 Piton 稳定版；用户可下载、校验并在本机空闲时重启安装 |
+| 应用更新 | 从 1.0.1 起，桌面发布平台为 macOS arm64。在「关于与更新」中可检查稳定版、下载并校验更新，待本机空闲后重启安装 |
 | 远程应用更新 | `updates.rs` 不注册应用更新 action、不订阅应用 UpdateStatus；Provider harness 仅保留安装状态、版本和更新可用性检查；安装与更新执行入口已移除 |
 | 账户设置 | `settings.rs` 删除账户、组织、邀请、公开照片、WorkOS step-up 等 actions 和相应实现 |
 | Hosted GitHub | `github.rs` 删除 Cloud/Vault provisioning；独立的 `plugins/github.rs` 仓库能力保留 |
@@ -30,7 +30,7 @@
 | 崩溃与错误 | HTTP 上报、上传队列、网络凭据存储已删除；脱敏报告只写隔离数据根的 `crash-reports`，最多 50 个文件、7 天；只收集 Piton 命名的 macOS IPS |
 | 会话定位 | synced/development locator 使用链接 profile ID（由 endpoint/server/space 命名空间生成），不再仅用 user/org；local 使用设备 ID |
 
-`set_bearer` 保留空接口，避免旧调用破坏编译；不会保存或记录传入值。Windows 自动补全安装入口也不再下载上游包，首期并未进行 Windows 专项打包。
+`set_bearer` 保留空接口，避免旧调用破坏编译；不会保存或记录传入值。0.3.24 的 Windows 打包、验证和下载链接存档于[历史发布记录](RELEASE.md#0324-最终产物)。
 
 内部 `zeron_*` crate 名、Lua SDK 的 `zeron.*` action/token 命名和部分 manifest 兼容字段（`zeron_version`）保留。这些名称本身不参与寻找 Zeron 数据根。上游仓库测试样例和来源引用保留。Ghostty 的 `zgx-ghostty` 是第三方框架构建缓存，未作为 Piton 业务数据目录迁移。
 

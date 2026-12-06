@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       source_run_id:
-        description: 'Completed original Piton release run with three successful builds'
+        description: 'Completed original Piton release run with successful macOS and Android builds'
         type: string
         required: true
       version:
@@ -34,7 +34,6 @@ jobs:
       android_url: ${{ steps.source.outputs.android_url }}
       android_expires_at: ${{ steps.source.outputs.android_expires_at }}
       macos_id: ${{ steps.source.outputs.macos_arm64_id }}
-      windows_id: ${{ steps.source.outputs.windows_x64_id }}
       android_id: ${{ steps.source.outputs.android_arm64_id }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -73,13 +72,13 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
-      - name: Download the three original verified artifacts in parallel
+      - name: Download the original verified macOS and Android artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           run-id: ${{ needs.validate.outputs.source_run_id }}
-          artifact-ids: ${{ needs.validate.outputs.macos_id }},${{ needs.validate.outputs.windows_id }},${{ needs.validate.outputs.android_id }}
+          artifact-ids: ${{ needs.validate.outputs.macos_id }},${{ needs.validate.outputs.android_id }}
           path: target/piton/release-artifacts
           merge-multiple: false
       - name: Test current publisher

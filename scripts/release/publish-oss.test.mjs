@@ -17,7 +17,7 @@ async function artifacts(t, version = '1.2.3') {
   const root = await mkdtemp(path.join(tmpdir(), 'piton-publish-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   for (const platform of platforms) {
-    const suffixes = platform === 'macos-arm64' ? ['.dmg', '.tar.gz'] : platform === 'windows-x64' ? ['-setup.exe', '.zip'] : ['.apk'];
+    const suffixes = platform === 'macos-arm64' ? ['.dmg', '-app.tar.gz'] : ['.apk'];
     const directory = path.join(root, platform); await mkdir(directory);
     const files = [];
     for (let i = 0; i < suffixes.length; i++) {
@@ -116,12 +116,15 @@ test('V1 signature has a fixed independent HMAC vector and decoded multipart sub
   assert.equal(queryString(request.query), 'partNumber=2&uploadId=fixture%2F%2B%3D');
 });
 
-test('three platforms validate but only four desktop files reach OSS before switching stable', async t => {
+test('only the two macOS files reach OSS before switching stable to the three verified artifacts', async t => {
   const root = await artifacts(t), { client, objects, events, uploads } = await service(t);
   const summaryFile = path.join(root, 'summary.md');
   const catalog = await publish({ androidArtifact, root, client, summaryFile });
-  assert.equal(catalog.artifacts.length, 5); assert.equal(uploads.size, 0);
-  assert.equal(objects.size, 6);
+  assert.deepEqual(catalog.artifacts.map(entry => entry.file), [
+    'piton-1.2.3-macos-arm64.dmg', 'piton-1.2.3-macos-arm64-app.tar.gz', 'piton-1.2.3-android-arm64.apk',
+  ]);
+  assert.equal(uploads.size, 0);
+  assert.equal(objects.size, 4);
   assert(!events.some(event => event.key.endsWith('.apk')));
   const stablePut = events.findIndex(e => e.method === 'PUT' && e.key === 'piton/channels/stable.json');
   for (const artifact of catalog.artifacts) {
@@ -135,12 +138,62 @@ test('three platforms validate but only four desktop files reach OSS before swit
     }
     assert.equal(artifact.delivery, 'oss');
     const key = `piton/releases/1.2.3/${artifact.platform}/${artifact.file}`;
+    assert.equal(artifact.url, client.url(key, true).href);
     assert.equal(sha256(objects.get(key).body), artifact.sha256);
     assert(events.some((event, index) => index < stablePut && event.method === 'GET' && event.key === key && !event.signed));
   }
   assert(events.filter(e => !e.signed).every(e => ['GET', 'HEAD'].includes(e.method)));
   assert.match(await readFile(summaryFile, 'utf8'), /android-arm64/);
   assert.match(await readFile(summaryFile, 'utf8'), /stable catalog/);
+});
+
+test('a 1.0.1 release advances the original three-platform stable without changing any 1.0.0 object', async t => {
+  const { client, objects, events } = await service(t);
+  const oldRoot = await artifacts(t, '1.0.0');
+  const stableKey = 'piton/channels/stable.json';
+  const oldManifest = 'piton/releases/1.0.0/manifest.json';
+  const previous = await publish({ androidArtifact, root: oldRoot, client });
+  for (const [kind, suffix] of [['installer', '-setup.exe'], ['archive', '.zip']]) {
+    const file = `piton-1.0.0-windows-x64${suffix}`;
+    const key = `piton/releases/1.0.0/windows-x64/${file}`;
+    const body = Buffer.from(file);
+    objects.set(key, { body, sha256: sha256(body) });
+    previous.artifacts.splice(previous.artifacts.length - 1, 0, {
+      platform: 'windows-x64', kind, file, size: body.length, sha256: sha256(body), delivery: 'oss', url: client.url(key, true).href,
+    });
+  }
+  const bytes = Buffer.from(JSON.stringify(previous, null, 2) + '\n');
+  for (const key of [stableKey, oldManifest]) objects.set(key, { body: bytes, sha256: sha256(bytes) });
+  const oldObjects = [...objects.entries()].filter(([key]) => key.startsWith('piton/releases/1.0.0/'));
+  events.length = 0;
+  await assert.rejects(publish({ androidArtifact, root: oldRoot, client }), /Same version has different/);
+  assert(!events.some(event => event.signed));
+  const root = await artifacts(t, '1.0.1');
+  const next = await publish({ androidArtifact, root, client });
+  assert.deepEqual(JSON.parse(objects.get(stableKey).body), next);
+  assert.deepEqual(objects.get(stableKey).body, objects.get('piton/releases/1.0.1/manifest.json').body);
+  assert.deepEqual(next.artifacts.map(entry => entry.platform), ['macos-arm64', 'macos-arm64', 'android-arm64']);
+  for (const [key, object] of oldObjects) assert.deepEqual(objects.get(key), object);
+  assert(!events.some(event => event.key.startsWith('piton/releases/1.0.0/')));
+});
+
+test('unexpected platform, extra file or incorrect canonical filename fails before OSS access', async t => {
+  const root = await artifacts(t), { client, events } = await service(t);
+  const windows = path.join(root, 'windows-x64');
+  await mkdir(windows);
+  await assert.rejects(makeMetadata({ root, platform: 'windows-x64', version: '1.2.3', commit, files: [] }), /Unsupported artifact platform/);
+  await assert.rejects(publish({ androidArtifact, root, client }), /Unexpected release platform/);
+  await rm(windows, { recursive: true });
+  const extra = path.join(root, 'android-arm64', 'unused.apk');
+  await writeFile(extra, 'extra bytes');
+  await assert.rejects(publish({ androidArtifact, root, client }), /Unexpected files/);
+  await rm(extra);
+  const manifest = path.join(root, 'macos-arm64', 'manifest.json');
+  const metadata = JSON.parse(await readFile(manifest));
+  metadata.files.find(entry => entry.kind === 'archive').file = 'piton-1.2.2-macos-arm64-app.tar.gz';
+  await writeFile(manifest, JSON.stringify(metadata));
+  await assert.rejects(publish({ androidArtifact, root, client }), /Unexpected artifact filename/);
+  assert.equal(events.length, 0);
 });
 
 test('same release is idempotent without re-uploading immutable objects; different content is refused', async t => {

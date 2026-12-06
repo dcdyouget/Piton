@@ -1,8 +1,10 @@
-# Piton for Windows x64
+# Piton for Windows x64 (0.3.24 archive)
+
+Windows packages from 0.3.24 are available in the [historical download record](../../docs/piton/RELEASE.md#0324-最终产物). Starting with 1.0.1, release builds target macOS and Android.
 
 Build on Windows with PowerShell 7, Rust's `x86_64-pc-windows-msvc` target,
 Visual Studio 2022 C++ tools and Windows SDK, CMake, and Inno Setup 6.
-The release workflow uses `windows-2022`.
+The 0.3.24 release used `windows-2022`.
 
 ```powershell
 pwsh ./scripts/package-piton-windows.ps1

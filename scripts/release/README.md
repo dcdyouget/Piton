@@ -2,10 +2,10 @@
 
 These dependency-free Node.js scripts publish downloadable packages. Starting with
 1.0.0, Piton clients read `piton/channels/stable.json` at the built-in HTTPS
-origin `buddy-release.oss-cn-beijing.aliyuncs.com`. Desktop updates use the
+origin `buddy-release.oss-cn-beijing.aliyuncs.com`. Mac updates use the
 platform archive, its size and SHA-256. Android opens the catalog's GitHub
 artifact link. Changing the public origin or prefix requires a client change.
-macOS and Windows packages are distributed through OSS. Android is for personal
+From 1.0.1 onward, the release platforms are macOS arm64 and Android arm64. OSS distributes the Mac DMG and app archive. Android is for personal
 download through the original GitHub Actions artifact ZIP containing the signed
 APK; the publisher never uploads or reads an APK object on OSS.
 The implementation is MIT and was written against the OSS public protocol;
@@ -18,7 +18,6 @@ All jobs must build the same full commit and version. Place their files under:
 ```text
 artifacts/
   macos-arm64/    # installer .dmg + archive .tar.gz
-  windows-x64/    # installer *setup.exe + archive .zip
   android-arm64/  # installer .apk
 ```
 
@@ -28,26 +27,26 @@ packaging/signing. `--root` is the common parent, not the platform directory:
 
 ```sh
 node scripts/release/publish-oss.mjs metadata \
-  --root artifacts --platform macos-arm64 --version 0.3.24 --commit "$COMMIT" \
-  --file installer=piton-0.3.24-macos-arm64.dmg \
-  --file archive=piton-0.3.24-macos-arm64-app.tar.gz
+  --root artifacts --platform macos-arm64 --version 1.0.1 --commit "$COMMIT" \
+  --file installer=piton-1.0.1-macos-arm64.dmg \
+  --file archive=piton-1.0.1-macos-arm64-app.tar.gz
 ```
 
-Windows uses `--platform windows-x64` and its two files. Android uses
-`--platform android-arm64` and just `--file installer=piton-0.3.24-android-arm64.apk`.
+Android uses
+`--platform android-arm64` and just `--file installer=piton-1.0.1-android-arm64.apk`.
 Metadata format:
 
 ```json
 {
   "schema": 1,
   "product": "piton",
-  "version": "0.3.24",
+  "version": "1.0.1",
   "commit": "0123456789012345678901234567890123456789",
   "platform": "android-arm64",
   "files": [
     {
       "kind": "installer",
-      "file": "piton-0.3.24-android-arm64.apk",
+      "file": "piton-1.0.1-android-arm64.apk",
       "size": 123,
       "sha256": "64 lowercase hexadecimal characters"
     }
@@ -56,8 +55,8 @@ Metadata format:
 ```
 
 Versions accept SemVer prereleases but no `+build` metadata. Preserve the platform
-subdirectory when transferring Actions artifacts. The publisher checks all five
-files and all three manifests before making any network request.
+subdirectory when transferring Actions artifacts. The publisher checks all three
+files and both platform manifests before making any network request.
 
 ## Publisher configuration
 
@@ -91,8 +90,8 @@ even when verification fails. No custom domain is needed for Android because
 Android is not distributed through OSS. Public HTTP errors report the object key and
 sanitized OSS XML `Code`/`EC` when available, never raw response bodies or headers
 (HEAD responses normally contain no XML body). Publish
-validates all three platforms, five local files, and the Android reference before
-any network request. It uploads only the four desktop files to
+validates both platforms, three local files, and the Android reference before
+any network request. It uploads only the two macOS files to
 `piton/releases/<version>/<platform>/<file>`, checks public HEAD size
 and streams public GET through SHA-256, then publishes an immutable version
 `manifest.json`. Only after all validation and desktop public verification pass does it replace

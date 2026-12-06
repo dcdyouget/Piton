@@ -11,7 +11,7 @@ import os
 import re
 import urllib.request
 
-PLATFORMS = ('macos-arm64', 'windows-x64', 'android-arm64')
+PLATFORMS = ('macos-arm64', 'android-arm64')
 
 
 def require(condition, message):
@@ -34,7 +34,7 @@ def validate(run, jobs, artifacts, repo, run_id, version, recovery, expected_sha
     sha = run.get('head_sha', '')
     require(re.fullmatch(r'[0-9a-f]{40}', sha), 'Invalid source SHA')
     require(expected_sha is None or sha == expected_sha, 'Source SHA mismatch')
-    for name in ('macos', 'windows', 'android'):
+    for name in ('macos', 'android'):
         matches = [job for job in jobs if job.get('name') == name]
         require(len(matches) == 1 and matches[0].get('status') == 'completed' and matches[0].get('conclusion') == 'success', f'{name} build must have succeeded')
     selected = {}
@@ -102,7 +102,7 @@ def main():
     with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
         for key, value in result.items():
             output.write(f'{key}={value}\n')
-    print('Validated original build run, successful platform jobs and three unexpired artifacts.')
+    print('Validated original build run, successful platform jobs and unexpired macOS and Android artifacts.')
 
 
 if __name__ == '__main__':

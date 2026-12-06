@@ -9,7 +9,7 @@ on:
         required: false
         default: ''
       publish:
-        description: 'Publish desktop files to OSS and Android artifact download metadata'
+        description: 'Publish macOS files to OSS and Android artifact download metadata'
         type: boolean
         required: true
         default: true
@@ -158,81 +158,6 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  windows:
-    needs: [prepare, oss_preflight]
-    if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.oss_preflight.result == 'success' || needs.oss_preflight.result == 'skipped') }}
-    runs-on: windows-2022
-    timeout-minutes: 180
-    env:
-      PITON_VERSION: ${{ needs.prepare.outputs.version }}
-      RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
-    defaults:
-      run:
-        shell: pwsh
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
-        with:
-          node-version: 22
-      - name: Prepare x64 release toolchain
-        run: |
-          $ErrorActionPreference = 'Stop'
-          if ($env:RUNNER_ARCH -ne 'X64') { throw 'Windows x64 runner required' }
-          rustup toolchain install $env:RUSTUP_TOOLCHAIN --profile minimal --target x86_64-pc-windows-msvc
-          if ($LASTEXITCODE -ne 0) { throw 'Rust toolchain installation failed' }
-          foreach ($tool in @('cmake', 'clang')) {
-            if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "$tool is required on the Windows release runner" }
-          }
-          $env:LIBCLANG_PATH = 'C:/Program Files/LLVM/bin'
-          if (-not (Test-Path "$env:LIBCLANG_PATH/libclang.dll")) { throw 'LLVM libclang.dll is missing' }
-          "LIBCLANG_PATH=$env:LIBCLANG_PATH" >> $env:GITHUB_ENV
-          if (-not (Test-Path "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe")) {
-            choco install innosetup --version=6.4.3 --yes --no-progress
-            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
-          }
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
-        with:
-          key: piton-release-windows-x64
-          cache-on-failure: true
-          workspaces: |
-            . -> target/piton/windows-engine
-            apps/zgx -> ../../target/piton/windows-app
-      - name: Test Windows credential ACLs with the release target
-        run: |
-          cargo test --locked --release -p piton-link --lib --target x86_64-pc-windows-msvc --target-dir target/piton/windows-engine
-          if ($LASTEXITCODE -ne 0) { throw 'Windows link and credential ACL tests failed' }
-      - name: Build and package Windows release
-        run: ./scripts/package-piton-windows.ps1 -Version $env:PITON_VERSION
-      - name: Exercise Windows updater with the built portable ZIP
-        run: |
-          $env:PITON_TEST_WINDOWS_ZIP = Join-Path $env:GITHUB_WORKSPACE "target/piton/windows-package/piton-$env:PITON_VERSION-windows-x64.zip"
-          cargo test --locked --release -p zeron-update --lib --target x86_64-pc-windows-msvc --target-dir target/piton/windows-engine windows::tests:: -- --include-ignored
-          if ($LASTEXITCODE -ne 0) { throw 'Windows update tests failed' }
-          cargo test --locked --release -p zeron-update --test update_transaction --target x86_64-pc-windows-msvc --target-dir target/piton/windows-engine windows::
-          if ($LASTEXITCODE -ne 0) { throw 'Windows update transaction and rollback tests failed' }
-      - name: Smoke test Windows installation and uninstall in the disposable runner
-        run: ./scripts/test-piton-windows-package.ps1 -Version $env:PITON_VERSION
-      - name: Prepare verified Windows artifact metadata
-        run: |
-          $root = Join-Path $env:GITHUB_WORKSPACE 'target/piton/release-artifacts'
-          $destination = Join-Path $root 'windows-x64'
-          $installer = "piton-$env:PITON_VERSION-windows-x64-setup.exe"
-          $archive = "piton-$env:PITON_VERSION-windows-x64.zip"
-          New-Item -ItemType Directory -Path $destination -Force | Out-Null
-          Copy-Item -LiteralPath "target/piton/windows-package/$installer", "target/piton/windows-package/$archive" -Destination $destination
-          node scripts/release/publish-oss.mjs metadata --root $root --platform windows-x64 --version $env:PITON_VERSION --commit $env:RELEASE_COMMIT --file "installer=$installer" --file "archive=$archive"
-          if ($LASTEXITCODE -ne 0) { throw 'Windows artifact metadata failed' }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: windows-x64
-          path: target/piton/release-artifacts/windows-x64/
-          retention-days: 7
-          if-no-files-found: error
-          compression-level: 0
-
   android:
     needs: [prepare, oss_preflight]
     if: ${{ !cancelled() && needs.prepare.result == 'success' && (needs.oss_preflight.result == 'success' || needs.oss_preflight.result == 'skipped') }}
@@ -309,8 +234,8 @@ jobs:
           compression-level: 0
 
   publish:
-    needs: [prepare, oss_preflight, macos, windows, android]
-    if: ${{ !cancelled() && inputs.publish && needs.prepare.result == 'success' && needs.oss_preflight.result == 'success' && needs.macos.result == 'success' && needs.windows.result == 'success' && needs.android.result == 'success' }}
+    needs: [prepare, oss_preflight, macos, android]
+    if: ${{ !cancelled() && inputs.publish && needs.prepare.result == 'success' && needs.oss_preflight.result == 'success' && needs.macos.result == 'success' && needs.android.result == 'success' }}
     runs-on: [self-hosted, Linux, X64, piton-oss-publisher]
     timeout-minutes: 60
     permissions:
@@ -333,16 +258,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           SOURCE_RUN_ID: ${{ github.run_id }}
         run: python3 scripts/release/github-artifacts.py
-      - name: Download the three verified platform artifacts in parallel
+      - name: Download the verified macOS and Android artifacts
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
           run-id: ${{ github.run_id }}
-          artifact-ids: ${{ steps.artifacts.outputs.macos_arm64_id }},${{ steps.artifacts.outputs.windows_x64_id }},${{ steps.artifacts.outputs.android_arm64_id }}
+          artifact-ids: ${{ steps.artifacts.outputs.macos_arm64_id }},${{ steps.artifacts.outputs.android_arm64_id }}
           path: target/piton/release-artifacts
           merge-multiple: false
-      - name: Verify all platforms, upload desktop files and update download catalog
+      - name: Verify both platforms, upload macOS files and update download catalog
         env:
           PITON_ANDROID_ARTIFACT_URL: ${{ steps.artifacts.outputs.android_url }}
           PITON_ANDROID_ARTIFACT_EXPIRES_AT: ${{ steps.artifacts.outputs.android_expires_at }}

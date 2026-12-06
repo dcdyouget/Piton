@@ -1,6 +1,6 @@
 # Piton
 
-Piton is a personal, local-first coding-agent workspace derived from [Zeron](https://github.com/zeronsh/zeron). It retains the upstream repository history and MIT license. Release packages are available for Apple Silicon Macs, Windows x64 and Android arm64, with an optional self-hosted Linux relay.
+Piton is a personal, local-first coding-agent workspace derived from [Zeron](https://github.com/zeronsh/zeron). It retains the upstream repository history and MIT license. Starting with 1.0.1, Piton supports Apple Silicon Macs and Android arm64 devices. Linux can host the optional self-hosted relay.
 
 Use local agents without a Piton account. To connect trusted devices, open **Settings → Link**, enter your own server domain and join key, and connect. Provider sign-ins (Claude, Codex and others) remain independent.
 
@@ -15,9 +15,18 @@ Use local agents without a Piton account. To connect trusted devices, open **Set
 
 Piton does not reuse, migrate or control Zeron data or its engine. Its bundle, IPC, CLI, environment variables, plugins, templates and update paths are separate. Upstream product accounts, commercial Cloud/Vault, billing, public cards and remote web previews are disabled. Local terminal streams and provider callbacks remain.
 
+## Download and update
+
+Choose your platform from the [stable download catalog](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/channels/stable.json).
+
+- **Apple Silicon Mac** — Download the DMG and drag Piton into Applications. Mac users on 1.0.0 or later can also open **Settings → About & updates**, download the verified update and restart once chats, commands and terminals have finished.
+- **Android arm64** — Open the catalog’s Android artifact link, sign in to GitHub, download the ZIP and extract the signed APK. Open the APK on the phone and confirm installation. Versions with an update checker can open the same download from **Settings → About → Check for updates**.
+
+Install the new package manually when upgrading from 0.3.24 on either platform. The Windows x64 installer and portable ZIP from 0.3.24 remain in the [historical download record](docs/piton/RELEASE.md#0324-最终产物).
+
 ## Build and run
 
-This checkout is under active first-release development. See [implementation status](docs/piton/IMPLEMENTATION.md), [build instructions](docs/piton/BUILD.md) and [actual end-to-end coverage](docs/piton/E2E.md) before treating it as a released product.
+For build prerequisites and tested configurations, see the [build instructions](docs/piton/BUILD.md) and [end-to-end coverage](docs/piton/E2E.md).
 
 ```sh
 # From this repository; requires Rust and the documented macOS dependencies.
@@ -26,11 +35,6 @@ cargo build -p zeron --bin piton-engine
 bash scripts/build-piton-macos.sh
 bash scripts/package-piton-macos.sh
 ```
-
-Install 1.0.1 manually if upgrading from 0.3.24. On 1.0.0 or later,
-open **Settings → About & updates** in the desktop app to download the verified archive and
-restart. Android Settings can check for a release and open its GitHub artifact.
-Download the ZIP, extract the signed APK and confirm installation on the phone.
 
 ## Self-hosting
 
