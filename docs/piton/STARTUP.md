@@ -32,3 +32,11 @@
 真实 debug engine 隔离检查：`.local/piton-passive-smoke-xDKz6x/result.json`。fixture 提供模拟的 Claude 身份和陈旧凭据文件，调用 `ListAgentAccounts` 的 `forceUsage=false/true`，均保留账号身份且不导入凭据；启动和两次扫描期间未观察到该 engine 的 `security` 子进程。测试 engine 使用 IPC 58533、临时数据根，最后通过 `StopEngine {onlyIfIdle:true}` 停止。该证据不冒充真实窗口截图或每个第三方 CLI 的行为。
 
 用户旧 Piton 窗口未运行；确认 `QuitCheck.working=0` 后，仅向其认证 IPC 请求 `StopEngine {onlyIfIdle:true}`，成功退出 PID 21485 并释放 28654，再进行安装包更新。没有终止原 Zeron PID 46226，也没有解锁钥匙串、修改其条目或更改用户 Git/SSH 配置。
+
+## 最终正式包的用户环境复测
+
+最终产品源码 `00be3228acd9877b276ae1b1a2ce911b947181ad` 已重新构建、打包并完成签名与 DMG 校验。恢复原数据根 `/Users/gongshaojie/.piton`、IPC 28654 的后台引擎，PID 28234、build `00be3228acd9.1796530069`。认证 IPC 确认 `workspaceScope=local`，设备 ID 与停止前的 SHA-256 完全一致；普通与强制账号扫描均完成，启动和扫描期间未观察到该引擎的 `security` 子进程。`QuitCheck` 为 `keepRunning=true, working=0`，引擎保留运行。证据：`.local/piton-passive/restored-runtime-result.json`。
+
+随后通过 CUA 实际打开包内 `Piton.app`，主进程 PID 29630。此次成功读取真实窗口可访问性树，账号引导页正常显示，不再遇到之前的 `cgWindowNotFound`。连续 45 秒观察 app/engine 及其子进程，未观察到 `security`，证据：`.local/piton-passive/app-startup-observation.json`。窗口和后台均保留给用户使用；没有点击登录/新增账号或改变其 Provider 配置。这验证了本机实际启动，不代表完整设置页点击、云端链接输入或跨机验收已经完成。
+
+复测结束时，系统中另有原版 `/Applications/Zeron.app` 的 engine PID 46226、GUI PID 51717（经 `gh`）发起的 `security` 请求，以及父进程已退出、无法可靠归属的遗留请求。它们不能计入本轮 Piton 启动观察结果；本轮未停止、修改或解锁这些请求。

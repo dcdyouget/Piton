@@ -141,7 +141,7 @@ PITON_PACKAGE_KIND=development PITON_SKIP_BUILD=1 PITON_DMG=0 \
 - 包内 app/helper 二进制均核对包含 `link-credentials`，不含旧 `app.piton.link`、`PITON_LINK_TEST_KEYCHAIN`、`PITON_LINK_ENGINE_EXECUTABLE` 标记及旧解锁 Keychain 错误文案。
 - 私有 JSON 文件版同机双 engine E2E：13/13 通过，运行目录 `.local/piton-e2e-DM8C5g/`；清理及运行细节见 `E2E.md`。本轮未启动 GUI、未安装到系统位置、未公证、未发布或上传。
 
-当前产物均位于 `target/piton/package/`，下列校验值替代历史 Keychain 包：
+该轮历史产物位于 `target/piton/package/`，以下为当时替代 Keychain 包的校验值；现已由下文启动与后台凭据访问修复包再次替代：
 
 | 产物 | 字节数 | SHA-256 |
 | --- | ---: | --- |
@@ -150,3 +150,35 @@ PITON_PACKAGE_KIND=development PITON_SKIP_BUILD=1 PITON_DMG=0 \
 | `piton-0.3.24-macos-arm64-app.tar.gz` | 87,370,262 | `829e239290f0d383f826c425233b2a3cbf268f8852beb636422d30f45f7246c2` |
 
 机器可读校验文件仍为 `target/piton/package/piton-0.3.24-macos-arm64-SHA256SUMS.txt`。可在该目录运行 `shasum -a 256 -c piton-0.3.24-macos-arm64-SHA256SUMS.txt` 复核本轮新包。完整打包与复核日志分别为 `.local/piton-file-store-package.log`、`.local/piton-file-store-package-verify.log`。
+
+
+## 启动与后台凭据访问修复验证（2026-12-06）
+
+前一轮私有 JSON 版本只移除了 Piton Link 的 Keychain 存储，仍遗漏 Provider 列表扫描和后台 GitHub/plugin 更新可能触发系统凭据访问。本轮修复这些启动与后台路径；手动登录、手动 GitHub 操作的交互凭据路径继续保留。本轮最终正式包已完成构建与校验，替代前一轮私有 JSON 包。最终产品源码固定提交：`00be3228acd9877b276ae1b1a2ce911b947181ad`。
+
+- Provider 定向测试 4/4 通过：私有文件账户导入/刷新、列表扫描不调用 `security` 且不导入被 Keychain 覆盖的文件、超时取消终止 fake `security`、手动登录 Keychain 拒绝后的文件回退。测试使用隔离 fake 程序，不读取真实 Keychain。
+- 后台 GitHub/plugin 定向测试 4/4 通过：release 更新不启动 `gh` 获取 token、git 更新不运行 credential helper、后台 SSH 禁用 Keychain 与交互认证、无环境凭据的 PR 查询不调用 GitHub。
+- `cargo test --locked -p zeron-plugin-guard --lib`：21/21 通过。
+- `cargo check --locked -p zeron --tests`：通过（27.43 秒）。
+- debug engine：`cargo build --locked -p zeron --bin piton-engine` 通过（50.75 秒），供隔离启动验证使用。
+- 本轮命令继续通过 Bash source `scripts/piton-build-env.sh` 使用 checkout 本地工具与缓存，日志为 `.local/piton-passive-*.log`。
+- 桌面定向测试 5/5 通过：后台 GitHub 无环境凭据时不执行命令且保留手动路径、SDK 转发非交互凭据标记、恢复 board 页面被动加载、session PR 显示与被动仓库发现、SDK 副本一致。首轮发现的 manifest 夹具兼容问题与模糊命令断言误判已修复并重跑通过。
+- 独立桌面 `cargo check --locked --features beta --bin piton-zgx --target-dir ../../target/piton/app`：通过（1.77 秒），仍有现有 120 条 warnings 与 `block 0.1.6` future-incompat 提示。
+- root 完成真实隔离启动检查：`.local/piton-passive-smoke-xDKz6x/result.json`；`ListAgentAccounts(false/true)` 保持现有身份且不导入 shadowed 凭据，监控未见 `security` 子进程，`safeStop=true`。
+- 最后审查补齐恢复 Plugins/Templates 设置页触发的更新检查 RPC：新增 `update_check_rpcs_are_passive_while_install_and_update_actions_are_interactive` 通过，确认两个检查 RPC 走后台模式、手动安装/更新走交互模式；既有更新 consent/防篡改测试与后台 release/git/SSH 三项也全部重跑通过。根 `cargo check --locked -p zeron --tests` 随后通过（26.52 秒）。
+- 中间提交 `d7dfe4da1cab` 曾完成 release 构建和本地包校验，但因随后发现上述设置页 RPC 遗漏而撤回候选，不作为最终交付；未启动该候选包。最终产物以下方补充记录为准。
+- 固定源码后仅 touch `crates/engine/build.rs` 更新时间，release engine 构建输出确认 `PITON_GIT_COMMIT=00be3228acd9`。`scripts/build-piton-macos.sh` 通过：engine 2 分 43 秒，桌面 app 使用相同源码的已有缓存增量完成 0.80 秒（该桌面源码此前完整 release 构建 1 分 50 秒）。
+- `python3 scripts/test-piton-release-auth.py "$PWD/target/release/piton-engine"` 再次通过：正式 engine 拒绝开发 bearer，不回显凭据、不创建 profile。
+- 打包前已只读确认没有运行中的 Piton app/engine，用户原先运行的旧 engine 已由 root 经空闲检查与安全停止 RPC 退出；构建执行者未停止用户进程。随后 `PITON_SKIP_BUILD=1 scripts/package-piton-macos.sh` 通过默认 release 门禁，完成最终包替换。
+- app/helper 的 `codesign --verify --strict --verbose=2` 均通过，`hdiutil verify` 为 `VALID`，SHA-256 清单两项均 `OK`。两者均为 `arm64`，bundle/helper 身份、`piton` scheme、版本 `0.3.24`、`PitonBuildKind=release` 与最低 macOS `13.0` 均核对一致。
+- 本地 ad-hoc 签名、无 TeamIdentifier；构建与打包过程未启动 GUI、未安装、公证、发布或上传。打包后已恢复用户原数据引擎并通过 CUA 打开真实窗口；认证 IPC、设备身份、local 工作区与账号扫描均核对成功，连续 45 秒 app/engine 子进程观察无 `security`。app 和后台保留运行，证据与验收边界见 `STARTUP.md`。
+
+最终产物位于 `target/piton/package/`；下列校验值替代本页之前所有版本：
+
+| 产物 | 字节数 | SHA-256 |
+| --- | ---: | --- |
+| `Piton.app` | 目录 | app 与 helper 均已验严格代码签名 |
+| `piton-0.3.24-macos-arm64.dmg` | 97,629,728 | `e550d2610cf7c2e27ab8e13de671a43666139cb5d75c63b13a20897125b69210` |
+| `piton-0.3.24-macos-arm64-app.tar.gz` | 87,376,182 | `e72dcac1a677bc7f05fbd9936ba203f28a57373266323f713a7b1dfcbf21535c` |
+
+机器可读校验文件：`target/piton/package/piton-0.3.24-macos-arm64-SHA256SUMS.txt`。在该目录运行 `shasum -a 256 -c piton-0.3.24-macos-arm64-SHA256SUMS.txt` 可复核最终包。最终构建、release auth、打包前进程检查、打包与独立校验日志依次为 `.local/piton-passive-release-build.log`、`.local/piton-passive-release-auth.log`、`.local/piton-passive-prepackage-processes.log`、`.local/piton-passive-package.log`、`.local/piton-passive-package-verify.log`。

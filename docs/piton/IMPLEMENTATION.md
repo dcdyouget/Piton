@@ -46,9 +46,11 @@
 
 用户随后确认打开 Piton 仍出现 `security` 登录钥匙串申请。原因包括保留的 Provider 自动扫描和 GitHub 后台请求；此前仅移除链接 Keychain 未覆盖这些路径。现改为被动扫描不访问系统凭据，用户主动 Provider/GitHub 操作保留原认证，并修复超时后的 `security` 孤儿进程。详见 STARTUP.md；最终验证和重新打包记录见 BUILD.md。原 Zeron 的后台进程不在本轮修改范围。
 
+最终源码 `00be3228acd9` 还补齐插件/模板设置页自动检查更新的 RPC。正式包已更新，并用用户原有 `.piton` 数据恢复后台：设备 ID 不变、local 工作区不变，账号扫描与真实窗口启动期间未观察到 Piton 的 `security` 子进程。真实窗口可访问性树已成功读取；app 和 engine 保留运行。
+
 ## 验收限制与外部条件
 
-- CUA 能发现 Piton 应用，但读取该窗口返回 `cgWindowNotFound`，因此尚未验证真实窗口视觉、设置点击或桌面密钥输入。启动/IPC 正常不等于完成 UI 验收。
+- 早期 CUA 窗口检查曾受 `cgWindowNotFound` 阻塞；本轮最终包已实际打开并读取账号引导页可访问性树。完整界面视觉、设置点击与桌面密钥输入仍未完成验收，不能把启动检查等同于完整 UI 验收。
 - 用户已决定取消链接 Keychain，改用原版桌面的本地私有 JSON 凭据方式。登录 Keychain 解锁不再是链接验收或部署的前置条件；不迁移、读取或删除此前 Keychain 条目，已有旧版链接需重新输入密钥一次。Provider 自己的原生登录凭据流程保持原样。
 - SSH BatchMode 到目标服务器返回认证失败，已请求用户配置 SSH 密钥登录。未部署、未修改 Caddy/容器/系统服务。拟用独立子域 `piton.dcdyouget.top` 尚无 A 记录，部署前需确认 DNS 和 TLS。
 - 两台真实 macOS（含跨机交互终端）、真实 Provider OAuth、Linux 资源测量、签名升级及安装/卸载并存验收仍需完成。现有同机双 engine 的远程 PTY 测试已通过，但不冒充跨设备网络验收。
