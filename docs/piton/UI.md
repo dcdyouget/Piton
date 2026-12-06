@@ -30,7 +30,7 @@ link.disconnect()
 link.reconnect()
 ```
 
-Host 必须规范化 endpoint、TLS 校验、Keychain 写入、提供不含密钥的错误、保持稳定空间身份，并在实际 profile 边界切换/重启 engine。UI 不推导身份，不尝试热切换数据库。连接成功后 host 应发布规范化 endpoint 和稳定 space。
+Host 必须规范化 endpoint、TLS 校验、私有凭据文件写入、提供不含密钥的错误、保持稳定空间身份，并在实际 profile 边界切换/重启 engine。UI 不推导身份，不尝试热切换数据库。连接成功后 host 应发布规范化 endpoint 和稳定 space。
 
 ## 必须由后台一同切断的路径
 
@@ -43,7 +43,7 @@ UI 删除不代替后台授权：macOS host 应取消 WorkOS/account actions、c
 - 修改后的 locale JSON 可解析，既有翻译 key 保留，新链接页 key 中英文一致。
 - `git diff --check -- apps/zgx/ui` 无空白错误。
 - 使用临时构建的官方 Luau 0.703 compiler 对全部 686 个 Luau 模块执行语法编译：全部通过。
-- 对真实 `link.luau` 源码运行 mock UI/host harness：masked 属性、提交立即清空、失败不回填、重复提交阻止、更换密钥标签、重连/断开参数、unmount 清空、host busy 禁用和网络重连时仍能断开/换密钥均通过。这是行为单测，不等同于实际窗口或 Keychain 验证。
+- 对真实 `link.luau` 源码运行 mock UI/host harness：masked 属性、提交立即清空、失败不回填、重复提交阻止、更换密钥标签、重连/断开参数、unmount 清空、host busy 禁用和网络重连时仍能断开/换密钥均通过。这是行为单测，不等同于实际窗口或完整链接存取验证。
 - 当前没有可用 `zgx` CLI，未声称通过真实窗口截图、ZGX node identity 测试或 UI→host→engine 端到端验证。实际发布前需要跑本机 Providers 初始化、密钥失败/清空/轮换、重连/断开、活动任务阻止切换以及两台设备的回归。
 
 ## 产品图标

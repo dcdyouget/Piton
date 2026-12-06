@@ -9,7 +9,7 @@ Piton 是基于 [Zeron](https://github.com/zeronsh/zeron) 的个人衍生项目�
 - 正式数据目录为 `~/.piton`，开发目录为 `~/.piton-staging`。
 - 本地历史留在 local profile；链接不自动上传、合并或删除。断开后重新打开原本地 profile。
 - 链接 profile 按 endpoint 与稳定服务器/空间/用户身份隔离；密钥轮换不改变归属。
-- 密钥保存在 macOS Keychain，普通配置只保存域名与稳定身份。
+- 密钥沿用原版桌面凭据的本地私有 JSON 文件方式，保存在 Piton 数据目录中；普通链接配置只保存域名与稳定身份。
 - 链接切换需要停止并重启 engine；运行中的会话、后台命令、终端或 Provider 登录会阻止切换。
 - 应用名称、bundle、CLI、环境变量、IPC、插件/模板和更新路径与 Zeron 分离。不会迁移或复用 Zeron 数据，也不会控制其 engine。
 

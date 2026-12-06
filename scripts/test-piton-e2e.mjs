@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Isolated test fixture: real macOS Keychain, two engine processes, standalone workerd.
+// Isolated fixture: private local credential files, two engines, standalone workerd.
 // Build separately: cargo build -p zeron --bin piton-engine
 //                  cargo build -p piton-link --example probe
 // Run: node scripts/test-piton-e2e.mjs
@@ -8,7 +8,7 @@ import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createServer } from 'node:net';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, readFile, writeFile, rm, readdir, access } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, writeFile, rm, readdir, access, lstat } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -23,7 +23,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const children = new Set();
 const clients = new Set();
 const report = { date: new Date().toISOString(), scope: 'single macOS host, two isolated engine instances', checks: [] };
-let runDir, edgeProcess, edgeDir, endpoint, key, oldKey, keychainDir, keychainPassword, keychainHelper;
+let runDir, edgeProcess, edgeDir, endpoint, key, oldKey;
 const instances = [];
 function pass(check, detail) { report.checks.push({ check, detail }); console.log(`PASS: ${check}`); }
 async function until(label, fn, timeout = 60000) {
@@ -45,22 +45,9 @@ function cleanEnv() {
   for (const name of Object.keys(env)) if (/^(ZERON_|PITON_)/.test(name)) delete env[name];
   return env;
 }
-function keychainEnv() {
-  return { TMPDIR: keychainDir, PITON_LINK_TEST_KEYCHAIN: resolve(keychainDir, 'piton-test.keychain-db') };
-}
-async function keychainFixture(operation) {
-  const child = spawn(keychainHelper, [], { env: cleanEnv(), stdio: ['pipe', 'pipe', 'pipe'] });
-  let stdout = '', stderr = '';
-  child.stdout.on('data', b => stdout += b); child.stderr.on('data', b => stderr += b);
-  child.stdin.end(JSON.stringify({ operation, password: keychainPassword }));
-  const timeout = setTimeout(() => child.kill('SIGKILL'), 15000);
-  const [code] = await once(child, 'exit'); clearTimeout(timeout);
-  assert(!stdout.includes(keychainPassword) && !stderr.includes(keychainPassword), 'fixture must not echo password');
-  assert.equal(code, 0, `temporary Keychain ${operation} failed`);
-}
 async function probe(operation, instance, secret, expectFailure = false) {
   assert(!instance.child || instance.child.exitCode !== null || instance.child.signalCode !== null, 'profile changes require stopped engine');
-  const child = spawn(probeBinary, [], { env: { ...cleanEnv(), ...keychainEnv(), PITON_LINK_ALLOW_LOOPBACK_HTTP: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(probeBinary, [], { env: { ...cleanEnv(), PITON_LINK_ALLOW_LOOPBACK_HTTP: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
   let stdout = '', stderr = '';
   child.stdout.on('data', b => stdout += b); child.stderr.on('data', b => stderr += b);
   child.stdin.end(JSON.stringify({ operation, dataDir: instance.dir, ...(secret ? { endpoint, key: secret } : {}) }));
@@ -133,7 +120,7 @@ class Rpc {
 async function startEngine(instance) {
   const providerDir = resolve(instance.dir, 'provider-fixtures');
   await mkdir(providerDir, { recursive: true });
-  const env = { ...cleanEnv(), ...keychainEnv(), PITON_DATA_DIR: instance.dir, PITON_IPC_PORT: String(instance.port),
+  const env = { ...cleanEnv(), PITON_DATA_DIR: instance.dir, PITON_IPC_PORT: String(instance.port),
     PITON_DEVICE_NAME: `Piton E2E ${instance.name}`, PITON_HARNESS: 'mock',
     PITON_LINK_ALLOW_LOOPBACK_HTTP: '1', PITON_EDGE_URL: endpoint,
     CLAUDE_CONFIG_DIR: resolve(providerDir, 'claude'), CODEX_HOME: resolve(providerDir, 'codex'),
@@ -206,6 +193,24 @@ async function remoteTerminal(a, b, chatId, aDevice) {
   }
   pass('remote terminal opens on A, executes marker/pwd, streams output to B and closes; open terminal blocks idle stop');
 }
+async function assertPrivateCredential(instance, secret) {
+  const directory = resolve(instance.dir, 'link-credentials');
+  assert.equal((await lstat(directory)).mode & 0o777, 0o700);
+  const files = await readdir(directory);
+  assert.equal(files.length, 1, 'one credential and no temporary file expected');
+  assert.match(files[0], /^[a-f0-9]{64}\.json$/);
+  const path = resolve(directory, files[0]);
+  const metadata = await lstat(path);
+  assert(metadata.isFile() && !metadata.isSymbolicLink());
+  assert.equal(metadata.mode & 0o777, 0o600);
+  if (instance.credentialFile) assert.equal(path, instance.credentialFile, 'rotation changed credential identity');
+  instance.credentialFile = path;
+  const credential = JSON.parse(await readFile(path, 'utf8'));
+  assert.deepEqual(Object.keys(credential), ['key']);
+  assert(credential.key === secret, 'saved key differs');
+  const config = await readFile(resolve(instance.dir, 'link.json'), 'utf8');
+  for (const value of [secret, oldKey].filter(Boolean)) assert(!config.includes(value), 'secret in non-secret config');
+}
 async function assertNoSecretLogs() {
   async function visit(dir) {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
@@ -213,27 +218,25 @@ async function assertNoSecretLogs() {
       if (entry.isDirectory()) await visit(path);
       else if (/\.log(?:\..*)?$|\.jsonl$/.test(entry.name)) {
         const data = await readFile(path, 'utf8');
-        for (const secret of [key, oldKey, keychainPassword].filter(Boolean)) assert(!data.includes(secret), 'secret leaked into log');
+        for (const secret of [key, oldKey].filter(Boolean)) assert(!data.includes(secret), 'secret leaked into log');
       }
     }
   }
   await visit(runDir);
 }
 async function run() {
-  assert.equal(process.platform, 'darwin', 'real Keychain regression requires macOS');
+  assert.equal(process.platform, 'darwin', 'this desktop regression targets macOS');
   await access(engine); await access(probeBinary); await access(workerd);
-  assert((await readFile(probeBinary)).includes(Buffer.from('PITON_LINK_TEST_KEYCHAIN')),
-    'stale probe binary: rebuild piton-link --example probe before running isolated Keychain tests');
+  for (const binary of [engine, probeBinary]) {
+    assert((await readFile(binary)).includes(Buffer.from('link-credentials')),
+      'stale binary: rebuild the engine and piton-link probe before running file-credential tests');
+  }
   report.engineBuildId = (await promisify(execFile)(engine, ['--build-id'])).stdout.trim();
   report.checkoutCommit = (await promisify(execFile)('git', ['rev-parse', 'HEAD'], { cwd: root })).stdout.trim();
   await mkdir(resolve(root, '.local'), { recursive: true });
   runDir = await mkdtemp(resolve(root, '.local/piton-e2e-'));
   report.runDir = runDir; console.log(`Test artifacts: ${runDir}`);
-  keychainDir = resolve(runDir, 'keychain'); await mkdir(keychainDir, { mode: 0o700 });
-  keychainPassword = randomBytes(32).toString('base64url'); const helperPath = resolve(runDir, 'keychain-fixture');
-  await promisify(execFile)('swiftc', [resolve(root, 'scripts/test-piton-e2e-keychain.swift'), '-o', helperPath]);
-  keychainHelper = helperPath;
-  await keychainFixture('create'); report.keychain = 'isolated real temporary Keychain; debug-only selector';
+  report.credentialStorage = 'private local JSON files; no Keychain';
   edgeDir = resolve(runDir, 'edge'); report.edgePort = await port(); endpoint = `http://127.0.0.1:${report.edgePort}`;
   await initialize(edgeDir); key = (await readFile(resolve(edgeDir, 'link-key'), 'utf8')).trim();
   await rm(resolve(edgeDir, 'link-key')); await rm(resolve(edgeDir, 'admin-key'));
@@ -263,7 +266,10 @@ async function run() {
   assert.equal((await probe('status', a)).config, null); pass('wrong key rejected without changing local link metadata');
   const linkedA = await probe('connect', a, key), linkedB = await probe('connect', b, key);
   assert.equal(linkedA.profileId, linkedB.profileId); report.profileId = linkedA.profileId;
-  for (const i of instances) assert(!(await readFile(resolve(i.dir, 'link.json'), 'utf8')).includes(key));
+  for (const i of instances) await assertPrivateCredential(i, key);
+  assert.notEqual(a.credentialFile, b.credentialFile);
+  assert.notEqual(a.credentialFile.split('/').at(-1), b.credentialFile.split('/').at(-1));
+  pass('real credential files are private JSON, separate from link metadata and isolated per data root');
   await startEngine(a); await startEngine(b);
   assert.equal((await a.rpc.call('LocalDevice')).deviceId, aDevice);
   assert.equal((await b.rpc.call('LocalDevice')).deviceId, bDevice);
@@ -272,7 +278,7 @@ async function run() {
     await access(resolve(i.dir, 'profiles/linked', linkedA.profileId));
     assert(!(await latestChats(i)).some(row => row.id === local.chatId));
   }
-  pass('real Keychain links both engines; registry devices mutually visible; local history stays private');
+  pass('saved local credentials link both engines across process restart; registry devices mutually visible; local history stays private');
   const linked = await createChat(a, aDevice);
   await b.rpc.watch('WatchSpaces', has(linked.spaceId)); await b.rpc.watch('WatchChats', has(linked.chatId));
   const file = await b.rpc.call('ReadWorkspaceFile', { targetDeviceId: aDevice, spaceId: linked.spaceId, path: 'fixture.txt' });
@@ -291,11 +297,16 @@ async function run() {
   identity.keyHashes = [createHash('sha256').update(key).digest('hex')];
   await writeFile(identityPath, JSON.stringify(identity), { mode: 0o600 }); await startEdge();
   assert.equal((await fetch(endpoint + '/link/identity', { headers: { Authorization: `Bearer ${oldKey}` } })).status, 401);
-  for (const i of instances) assert.equal((await probe('connect', i, key)).profileId, linkedA.profileId);
+  for (const i of instances) {
+    assert.equal((await probe('connect', i, key)).profileId, linkedA.profileId);
+    await assertPrivateCredential(i, key);
+  }
   await startEngine(a); await startEngine(b);
   await b.rpc.watch('WatchChats', has(linked.chatId)); await a.rpc.watch('WatchDevices', has(bDevice));
   pass('key rotation rejects old key and preserves profile and synced history across engine restart');
-  await stopEngine(a); await probe('disconnect', a); await startEngine(a);
+  await stopEngine(a); await probe('disconnect', a);
+  assert.equal((await readdir(resolve(a.dir, 'link-credentials'))).length, 0);
+  await startEngine(a);
   assert.equal((await a.rpc.call('LocalDevice')).deviceId, aDevice);
   await a.rpc.watch('WatchChats', has(local.chatId));
   await completedMock(a, local.chatId, aDevice, false);
@@ -325,11 +336,15 @@ finally {
   for (const rpc of clients) rpc.close();
   for (const child of [...children]) await terminate(child);
   for (const instance of instances) {
-    try { await probe('disconnect', instance); (report.cleanedInstances ??= []).push(instance.name); }
-    catch (error) { report.cleanupError = error.message; process.exitCode = 1; }
-  }
-  if (keychainHelper) {
-    try { await keychainFixture('delete'); report.temporaryKeychainDeleted = true; }
+    try {
+      await probe('disconnect', instance);
+      const files = await readdir(resolve(instance.dir, 'link-credentials')).catch(error => {
+        if (error.code === 'ENOENT') return [];
+        throw error;
+      });
+      assert.equal(files.length, 0, 'test credential remains after disconnect');
+      (report.cleanedInstances ??= []).push(instance.name);
+    }
     catch (error) { report.cleanupError = error.message; process.exitCode = 1; }
   }
   if (runDir) {

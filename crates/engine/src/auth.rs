@@ -371,7 +371,7 @@ impl Auth {
         Self::assemble(config, workos, loaded_workos_session, stored, initial, None)
     }
 
-    /// Piton captures saved identity once, independently of network or Keychain availability.
+    /// Piton captures saved identity once, independently of network or credential availability.
     pub fn new_piton(mut config: AuthConfig, dev_token: Option<&str>) -> Self {
         config.workos_client_id = None;
         let dev_token = match development_token(dev_token, cfg!(debug_assertions)) {
@@ -583,7 +583,7 @@ impl Auth {
             let key = tokio::task::spawn_blocking(move || link.read_key(&data_dir))
                 .await
                 .map_err(|_| {
-                    TokenError::TemporarilyUnavailable("Keychain read interrupted".into())
+                    TokenError::TemporarilyUnavailable("Link credential read interrupted".into())
                 })?
                 .map_err(|err| TokenError::TemporarilyUnavailable(err.to_string()))?;
             let link = self.linked().expect("captured link");

@@ -9,7 +9,7 @@ Use local agents without a Piton account. To connect trusted devices, open **Set
 - Release data: `~/.piton`; development data: `~/.piton-staging`.
 - Local transcripts stay in the local profile. Linking does not upload, merge or delete them. Disconnecting returns to that profile.
 - Linked profiles are isolated by normalized endpoint and stable server, space and user identity. Rotating a key does not change their ownership.
-- Join keys live in macOS Keychain. Configuration stores only endpoint and stable identity.
+- Join keys use private local JSON files under the Piton data directory, following the original desktop credential-storage approach. Link configuration stores only endpoint and stable identity.
 - Devices in one linked space are trusted peers under the upstream workspace-control model.
 - Changing a link restarts the engine. Finish active work and close terminals first.
 

@@ -16,7 +16,7 @@
 | 插件/模板/主题 | plugins 包名/manifest/SDK，theme 内建 ID；目录均从 data_dir 派生 | Piton 目录/包/manifest/主题 ID；SDK 内部 `zeron` API 可保留以维持内部调用 |
 | 日志/更新 | cli logs、update 安装检测/备份/临时路径/launchd重启 | Piton 前缀；不识别 Zeron 安装与服务；未建立发布渠道前拒绝生产更新 feed |
 | 官方网络 | CLI 默认 edge.zeron.sh + WorkOS ID；updater releases、crash 上传；hosted model list | 本地默认无官方服务，关闭 WorkOS 默认、自动更新与遥测 |
-| Keychain | 自有账户 auth 模块（由链接任务实施）；Provider Keychain 属第三方原生凭据 | link 使用独立 service/account；不继承旧 Zeron 身份 |
+| 链接凭据 | 原版 engine 将 refresh token 写入 data_dir/session.json（0600）；Provider 的原生凭据逻辑另行保留 | Piton 链接改用自有数据根内私有 JSON 文件，不使用 Keychain，不读取或继承旧 Zeron 凭据 |
 
 ## 分工与保留边界
 

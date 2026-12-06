@@ -1,15 +1,13 @@
-//! Stable Piton workspace identity and macOS-only secure link credentials.
+//! Stable Piton workspace identity and private local link credentials.
 //! Never use a bearer as an identity, path component, or diagnostic.
 use std::{io::Write, path::Path, time::Duration};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-#[cfg(target_os = "macos")]
-mod macos_keychain;
+mod file_credentials;
 
 const CONFIG_FILE: &str = "link.json";
-const KEYCHAIN_SERVICE: &str = "app.piton.link";
 const MAX_REPLY_BYTES: usize = 16 * 1024;
 
 #[derive(Debug, thiserror::Error)]
@@ -30,12 +28,12 @@ pub enum Error {
     Configuration,
     #[error("The saved link configuration is invalid; disconnect in Link settings to recover")]
     InvalidConfiguration,
-    #[error("The link key is missing from Keychain; reconnect in Link settings")]
+    #[error("The saved link key is missing; enter it again in Link settings")]
     MissingKey,
-    #[error("Keychain is locked or access was denied; unlock the login Keychain and reconnect")]
-    Keychain,
-    #[error("Link key storage is currently supported on macOS only")]
-    Unsupported,
+    #[error(
+        "The saved link key could not be read or written; check the Piton data directory permissions"
+    )]
+    CredentialStorage,
 }
 pub type Result<T> = std::result::Result<T, Error>;
 
@@ -267,7 +265,7 @@ impl LinkConfig {
 
     /// Save only after verification and after the active engine is safely stopped.
     pub fn save(&self, data_dir: &Path, key: &str) -> Result<()> {
-        self.save_with(data_dir, key, &Keychain)
+        self.save_with(data_dir, key, &file_credentials::Files::new(data_dir))
     }
 
     fn account(&self, data_dir: &Path) -> Result<String> {
@@ -319,7 +317,7 @@ impl LinkConfig {
     }
 
     pub fn read_key(&self, data_dir: &Path) -> Result<String> {
-        let key = Keychain.read(&self.account(data_dir)?)?;
+        let key = file_credentials::Files::new(data_dir).read(&self.account(data_dir)?)?;
         check_key(&key)?;
         Ok(key)
     }
@@ -328,7 +326,7 @@ impl LinkConfig {
 /// Remove the saved credential and select Local for the next engine start.
 /// Profile contents and the persistent device ID are never changed.
 pub fn disconnect(data_dir: &Path) -> Result<()> {
-    disconnect_with(data_dir, &Keychain)
+    disconnect_with(data_dir, &file_credentials::Files::new(data_dir))
 }
 
 fn disconnect_with(data_dir: &Path, secrets: &impl Secrets) -> Result<()> {
@@ -337,7 +335,7 @@ fn disconnect_with(data_dir: &Path, secrets: &impl Secrets) -> Result<()> {
         Err(Error::InvalidConfiguration) => {
             // Called only while the engine is stopped and its lock is held by the
             // caller. Preserve malformed metadata for diagnosis, without guessing
-            // which Keychain account it might have selected before corruption.
+            // which credential it might have selected before corruption.
             let archive = data_dir.join(format!("link.invalid.{}.json", uuid::Uuid::new_v4()));
             std::fs::rename(data_dir.join(CONFIG_FILE), archive)
                 .map_err(|_| Error::Configuration)?;
@@ -372,34 +370,6 @@ trait Secrets {
     fn write(&self, account: &str, key: &str) -> Result<()>;
     fn delete(&self, account: &str) -> Result<()>;
 }
-struct Keychain;
-
-#[cfg(target_os = "macos")]
-impl Secrets for Keychain {
-    fn read(&self, account: &str) -> Result<String> {
-        macos_keychain::read(account)
-    }
-    fn write(&self, account: &str, key: &str) -> Result<()> {
-        macos_keychain::write(account, key)
-    }
-    fn delete(&self, account: &str) -> Result<()> {
-        macos_keychain::delete(account)
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-impl Secrets for Keychain {
-    fn read(&self, _: &str) -> Result<String> {
-        Err(Error::Unsupported)
-    }
-    fn write(&self, _: &str, _: &str) -> Result<()> {
-        Err(Error::Unsupported)
-    }
-    fn delete(&self, _: &str) -> Result<()> {
-        Err(Error::Unsupported)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -520,10 +490,10 @@ mod tests {
                 Err(Error::MissingKey)
             }
             fn write(&self, _: &str, _: &str) -> Result<()> {
-                Err(Error::Keychain)
+                Err(Error::CredentialStorage)
             }
             fn delete(&self, _: &str) -> Result<()> {
-                Err(Error::Keychain)
+                Err(Error::CredentialStorage)
             }
         }
         assert!(config().save_with(root.path(), "secret", &Denied).is_err());
@@ -535,17 +505,17 @@ mod tests {
     }
 
     #[test]
-    fn disconnect_archives_only_invalid_content_and_never_guesses_a_keychain_account() {
+    fn disconnect_archives_only_invalid_content_and_never_guesses_a_credential() {
         struct Untouched;
         impl Secrets for Untouched {
             fn read(&self, _: &str) -> Result<String> {
-                panic!("must not read unknown Keychain item")
+                panic!("must not read unknown credential")
             }
             fn write(&self, _: &str, _: &str) -> Result<()> {
-                panic!("must not write unknown Keychain item")
+                panic!("must not write unknown credential")
             }
             fn delete(&self, _: &str) -> Result<()> {
-                panic!("must not delete unknown Keychain item")
+                panic!("must not delete unknown credential")
             }
         }
         for malformed in [
@@ -586,7 +556,7 @@ mod tests {
     }
 
     #[test]
-    fn disconnect_rolls_back_selection_if_keychain_denies_deletion() {
+    fn disconnect_rolls_back_selection_if_credential_deletion_fails() {
         let root = tempfile::tempdir().unwrap();
         let memory = Memory::default();
         let link = config();
@@ -594,13 +564,13 @@ mod tests {
         struct Denied;
         impl Secrets for Denied {
             fn read(&self, _: &str) -> Result<String> {
-                Err(Error::Keychain)
+                Err(Error::CredentialStorage)
             }
             fn write(&self, _: &str, _: &str) -> Result<()> {
-                Err(Error::Keychain)
+                Err(Error::CredentialStorage)
             }
             fn delete(&self, _: &str) -> Result<()> {
-                Err(Error::Keychain)
+                Err(Error::CredentialStorage)
             }
         }
         assert!(disconnect_with(root.path(), &Denied).is_err());
@@ -609,32 +579,6 @@ mod tests {
         disconnect_with(root.path(), &memory).unwrap();
         assert!(LinkConfig::load(root.path()).unwrap().is_none());
         assert!(memory.0.borrow().is_empty());
-    }
-
-    #[cfg(target_os = "macos")]
-    #[test]
-    #[ignore = "writes one temporary random test credential to the macOS Keychain"]
-    fn macos_keychain_round_trip_and_disconnect() {
-        let root = tempfile::tempdir().unwrap();
-        let link = config();
-        let account = link.account(root.path()).unwrap();
-        struct Cleanup(String);
-        impl Drop for Cleanup {
-            fn drop(&mut self) {
-                let _ = Keychain.delete(&self.0);
-            }
-        }
-        let _cleanup = Cleanup(account.clone());
-        let key = uuid::Uuid::new_v4().to_string();
-        link.save(root.path(), &key)
-            .expect("temporary Keychain save");
-        assert!(
-            link.read_key(root.path()).expect("temporary Keychain read") == key,
-            "Keychain value differs"
-        );
-        disconnect(root.path()).expect("temporary Keychain disconnect");
-        assert!(LinkConfig::load(root.path()).unwrap().is_none());
-        assert!(matches!(Keychain.read(&account), Err(Error::MissingKey)));
     }
 
     #[test]
@@ -649,6 +593,141 @@ mod tests {
             assert!(check_key(secret).is_err());
         }
         assert!(!format!("{}", Error::Rejected).contains("secret"));
+    }
+
+    #[test]
+    fn private_file_survives_reload_rotation_and_disconnect() {
+        let root = tempfile::tempdir().unwrap();
+        let link = config();
+        let profile = link.profile_id();
+        let local = root.path().join("profiles/local");
+        std::fs::create_dir_all(&local).unwrap();
+        std::fs::write(local.join("sentinel"), b"local history").unwrap();
+        link.save(root.path(), "first-key").unwrap();
+        let reloaded = LinkConfig::load(root.path()).unwrap().unwrap();
+        assert!(reloaded.read_key(root.path()).unwrap() == "first-key");
+        let directory = root.path().join("link-credentials");
+        let files: Vec<_> = std::fs::read_dir(&directory).unwrap().collect();
+        assert_eq!(files.len(), 1);
+        let path = files[0].as_ref().unwrap().path();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&directory).unwrap().permissions().mode() & 0o777,
+                0o700
+            );
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        // JSON escaping must not make the maximum accepted key unreadable.
+        let escaped = "\\\"".repeat(2048);
+        reloaded.save(root.path(), &escaped).unwrap();
+        assert!(reloaded.read_key(root.path()).unwrap() == escaped);
+        assert_eq!(
+            LinkConfig::load(root.path()).unwrap().unwrap().profile_id(),
+            profile
+        );
+        assert_eq!(std::fs::read_dir(&directory).unwrap().count(), 1);
+        assert!(
+            !std::fs::read_to_string(root.path().join(CONFIG_FILE))
+                .unwrap()
+                .contains("first-key")
+        );
+        disconnect(root.path()).unwrap();
+        assert!(LinkConfig::load(root.path()).unwrap().is_none());
+        assert_eq!(std::fs::read_dir(directory).unwrap().count(), 0);
+        assert!(matches!(
+            reloaded.read_key(root.path()),
+            Err(Error::MissingKey)
+        ));
+        assert_eq!(
+            std::fs::read(local.join("sentinel")).unwrap(),
+            b"local history"
+        );
+    }
+
+    #[test]
+    fn private_files_separate_roots_and_links_and_rollback_failed_selection() {
+        let root = tempfile::tempdir().unwrap();
+        let other_root = tempfile::tempdir().unwrap();
+        let first = config();
+        let mut second = first.clone();
+        second.endpoint = "https://other.example".into();
+        first.save(root.path(), "first-key").unwrap();
+        second.save(root.path(), "second-key").unwrap();
+        first.save(other_root.path(), "another-root-key").unwrap();
+        assert!(first.read_key(root.path()).unwrap() == "first-key");
+        assert!(second.read_key(root.path()).unwrap() == "second-key");
+        assert!(first.read_key(other_root.path()).unwrap() == "another-root-key");
+        assert!(matches!(
+            second.read_key(other_root.path()),
+            Err(Error::MissingKey)
+        ));
+        disconnect(root.path()).unwrap();
+        assert!(matches!(
+            second.read_key(root.path()),
+            Err(Error::MissingKey)
+        ));
+        assert!(first.read_key(root.path()).unwrap() == "first-key");
+        // Force metadata commit to fail after writing the rotated credential.
+        std::fs::create_dir(root.path().join(CONFIG_FILE)).unwrap();
+        assert!(matches!(
+            first.save(root.path(), "uncommitted-key"),
+            Err(Error::Configuration)
+        ));
+        assert!(first.read_key(root.path()).unwrap() == "first-key");
+        assert_eq!(
+            std::fs::read_dir(root.path().join("link-credentials"))
+                .unwrap()
+                .count(),
+            1
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn private_files_reject_symlink_directories_and_entries() {
+        use std::os::unix::fs::symlink;
+        let root = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let link = config();
+        let directory = root.path().join("link-credentials");
+        symlink(outside.path(), &directory).unwrap();
+        assert!(matches!(
+            link.save(root.path(), "test-key"),
+            Err(Error::CredentialStorage)
+        ));
+        assert!(LinkConfig::load(root.path()).unwrap().is_none());
+        assert_eq!(std::fs::read_dir(outside.path()).unwrap().count(), 0);
+        std::fs::remove_file(&directory).unwrap();
+        link.save(root.path(), "first-key").unwrap();
+        let path = std::fs::read_dir(&directory)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        let sentinel = outside.path().join("sentinel");
+        std::fs::write(&sentinel, b"do not touch").unwrap();
+        std::fs::remove_file(&path).unwrap();
+        symlink(&sentinel, &path).unwrap();
+        assert!(matches!(
+            link.read_key(root.path()),
+            Err(Error::CredentialStorage)
+        ));
+        assert!(matches!(
+            link.save(root.path(), "new-key"),
+            Err(Error::CredentialStorage)
+        ));
+        assert!(matches!(
+            disconnect(root.path()),
+            Err(Error::CredentialStorage)
+        ));
+        assert_eq!(LinkConfig::load(root.path()).unwrap(), Some(link));
+        assert_eq!(std::fs::read(sentinel).unwrap(), b"do not touch");
     }
 
     async fn server(status: u16, body: &'static str) -> (String, tokio::task::JoinHandle<String>) {

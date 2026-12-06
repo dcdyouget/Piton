@@ -6,7 +6,7 @@ The first release targets macOS only. See [current build requirements and result
 
 ## Running it
 
-No Piton account is required. New installations open local Provider setup and then the workspace. **Settings → Link** connects your own HTTPS endpoint using a key stored in macOS Keychain. Both release and development builds have no official Zeron endpoint or product sign-in client.
+No Piton account is required. New installations open local Provider setup and then the workspace. **Settings → Link** connects your own HTTPS endpoint using a key stored in a private local JSON file under the Piton data directory. Both release and development builds have no official Zeron endpoint or product sign-in client.
 
 - Release (`--features beta`): `~/.piton`, IPC 28654, `com.dcdyouget.piton`.
 - Development: `~/.piton-staging`, IPC 28871, `com.dcdyouget.piton.staging`.

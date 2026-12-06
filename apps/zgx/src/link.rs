@@ -294,7 +294,7 @@ impl Link {
             "disconnected"
         });
         *self.config.borrow_mut() = config;
-        // Resume only after Keychain and the non-secret startup config are committed.
+        // Resume only after the private credential and non-secret startup config are committed.
         drop(pause);
         Ok(())
     }

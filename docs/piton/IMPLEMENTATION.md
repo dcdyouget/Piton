@@ -6,7 +6,7 @@
 
 1. 建立产品身份、存储和进程隔离，再启动程序。正式 `.piton` / 开发 `.piton-staging`，IPC 28654 / 28871，bundle `com.dcdyouget.piton`，只接受 `PITON_*` 应用变量。保留内部 Rust crate 名及第三方工具目录。
 2. 独立 workerd 入口复用原 RegistryRoom、DeviceRoom、ChatRoom 协议，验证 SQLite 持久化及附件适配。`GET /link/identity` 用 Authorization header 验证随机密钥，返回稳定 server/space/user 身份。
-3. Keychain 保存密钥，非秘密配置保存 endpoint 与稳定身份。按 engine 启动时的 local/synced 边界切换；不自动导入本地历史。UI 设置入口为“链接”。切换拒绝仍有运行任务或终端的 engine。
+3. 链接密钥按用户最新决定改用本地私有 JSON 文件，非秘密配置保存 endpoint 与稳定身份；不再使用 Keychain。按 engine 启动时的 local/synced 边界切换；不自动导入本地历史。UI 设置入口为“链接”。切换拒绝仍有运行任务或终端的 engine。
 4. 从 UI 与后台入口一起裁掉账户、商业 Cloud/Vault、计费、公开卡片、远程网页预览；保留 Provider 登录及本机 MCP、插件、模板、终端和 Git。
 5. 本机隔离回归与 macOS 打包。部署前产出独立监听、Caddy 路由、备份和回滚配置；仅在缺少必要认证时提出具体阻塞。原服务器现有服务及 GitHub Actions 维持原状态。
 
@@ -23,9 +23,9 @@
 
 ## 当前已验证
 
-最小端到端切片已跑通，并继续完成了后端裁剪、产品改名、独立云端运行包与 macOS 打包流程。首期仍未全部验收；外部部署、真实设备及生产签名/登录 Keychain 限制见下文。
+最小端到端切片已跑通，并继续完成了后端裁剪、产品改名、独立云端运行包与 macOS 打包流程。首期仍未全部验收；外部部署、真实设备及生产签名限制见下文。
 
-- 同机两个真实 engine + workerd + 独立临时 Keychain 的 **12 组端到端断言全部通过**：本地完整历史隔离、设备互见、远程文件、远程终端、远程任务与转录同步、云端重启、密钥撤销与轮换、断开回本地及重新链接。详见 E2E.md。
+- 最初 Keychain 版本的同机两个真实 engine + workerd + 独立临时 Keychain **12 组端到端断言全部通过**（历史记录，当前本地文件版本须另行验证）：本地完整历史隔离、设备互见、远程文件、远程终端、远程任务与转录同步、云端重启、密钥撤销与轮换、断开回本地及重新链接。详见 E2E.md。
 
 - 根 Rust workspace `cargo check -p zeron --tests` 与 macOS 独立 workspace `cargo check --features beta --bin piton-zgx` 通过；debug engine、测试 probe 与桌面程序已实际构建。
 - 修复第一轮发现的测试 fixture/内部符号遗漏后，身份路径、CLI 入口、safe-stop、linked profile、显式导入、插件/模板、Preview 保留边界及 client 编译回归通过。完整命令和数量见 BUILD.md。
@@ -39,6 +39,6 @@
 ## 验收限制与外部条件
 
 - CUA 能发现 Piton 应用，但读取该窗口返回 `cgWindowNotFound`，因此尚未验证真实窗口视觉、设置点击或桌面密钥输入。启动/IPC 正常不等于完成 UI 验收。
-- 用户登录 Keychain 当前锁定。已请求用户在 macOS 中自行解锁；未获取密码或改动用户默认 Keychain。独立临时 Keychain 用于测试 ACL/授权/拒绝/轮换/清理，不冒充默认登录 Keychain 验收。
+- 用户已决定取消链接 Keychain，改用原版桌面的本地私有 JSON 凭据方式。登录 Keychain 解锁不再是链接验收或部署的前置条件；不迁移、读取或删除此前 Keychain 条目，已有旧版链接需重新输入密钥一次。Provider 自己的原生登录凭据流程保持原样。
 - SSH BatchMode 到目标服务器返回认证失败，已请求用户配置 SSH 密钥登录。未部署、未修改 Caddy/容器/系统服务。拟用独立子域 `piton.dcdyouget.top` 尚无 A 记录，部署前需确认 DNS 和 TLS。
 - 两台真实 macOS（含跨机交互终端）、真实 Provider OAuth、Linux 资源测量、签名升级及安装/卸载并存验收仍需完成。现有同机双 engine 的远程 PTY 测试已通过，但不冒充跨设备网络验收。

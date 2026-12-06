@@ -1,4 +1,4 @@
-//! Tests use temporary Piton roots and never access the user's Keychain.
+//! Tests use temporary Piton roots and never access the user's credentials.
 use std::path::Path;
 use zeron_engine::{Engine, EngineConfig, EngineProfile};
 use zeron_proto::{HarnessId, WorkspaceScope};
@@ -45,7 +45,7 @@ async fn no_link_is_local_even_without_workos_configuration() {
 }
 
 #[tokio::test]
-async fn linked_profile_opens_offline_without_reading_keychain_or_importing_local_data() {
+async fn linked_profile_opens_offline_without_reading_credentials_or_importing_local_data() {
     let root = tempfile::tempdir().unwrap();
     let config = config(root.path());
     let local = EngineProfile::local(root.path()).unwrap();
