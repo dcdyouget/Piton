@@ -1,14 +1,17 @@
-# Add a separate host block to the existing Caddy configuration; do not replace it.
-# Intended host: piton.dcdyouget.top. Check its A/AAAA records before deployment.
-# Preflight found no A record for that host; keep this template until DNS is ready.
-piton.example.com {
+# Add this site block to the existing Caddy configuration; do not replace it.
+# Replace example.com with an existing domain served by this Caddy instance.
+# Keep the existing main site's :80/:443 blocks and global port options intact.
+# Clients use https://example.com:40014; allow inbound TCP 40014.
+# Certificate issuance/renewal still uses the existing :80/:443 ACME challenge
+# paths (or an already configured DNS challenge), independently of service port.
+https://example.com:40014 {
   reverse_proxy 127.0.0.1:28740 {
     header_up X-Real-IP {remote_host}
   }
   header {
-    Strict-Transport-Security "max-age=31536000"
     X-Content-Type-Options nosniff
     Referrer-Policy no-referrer
   }
   # Do not enable request-body/header logging. Authorization is never in a URL.
+  # Leave host-wide HSTS policy to the existing main site's configuration.
 }

@@ -19,7 +19,7 @@ try {
   const lock = spawnSync('npm', ['install', '--package-lock-only', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: root, stdio: 'inherit' });
   if (lock.status !== 0) throw new Error('Runtime lockfile generation failed');
   const output = resolve(edgeRoot, 'dist/piton-edge-runtime.tar.gz');
-  const archive = spawnSync('tar', ['-czf', output, '-C', staging, 'piton-edge'], { stdio: 'inherit' });
+  const archive = spawnSync('tar', ['-czf', output, '-C', staging, 'piton-edge'], { stdio: 'inherit', env: { ...process.env, COPYFILE_DISABLE: '1' } });
   if (archive.status !== 0) throw new Error('Runtime archive creation failed');
   console.log(`Runtime package: ${output}`);
 } finally { await rm(staging, { recursive: true, force: true }); }

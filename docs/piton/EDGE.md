@@ -69,11 +69,29 @@ npm run self-hosted:package
 
 包内只含预编译 Worker、启动/运维文件、README 与仅依赖固定 workerd 版本的 npm lockfile，不包含身份、密钥、数据库或 macOS node_modules。Linux 机器解压后运行 `npm ci --omit=dev`，按目标 Linux 架构安装 workerd 二进制（Node.js >=20.20.2）；这一步需要 npm 下载网络。用 `npm run init -- --state-dir /var/lib/piton` 初始化一次，`npm start -- --state-dir /var/lib/piton --port 28740` 运行预编译包。
 
-`edge/self-hosted/piton.service` 作为非 root 独立用户 piton 运行，安装目录示例 `/opt/piton/edge`，持久目录 `/var/lib/piton`。`Caddyfile.example` 是**新增独立域名块**，不是替换现有 Caddyfile；域名/端口需根据实际服务器已有服务确认，不覆盖主站。先 `caddy validate`，再由运维安全 reload。systemd/Caddy 文件只已生成供审查，尚未在目标 Linux 服务器安装或验证 TLS。
+`edge/self-hosted/piton.service` 作为非 root 独立用户 piton 运行，安装目录示例 `/opt/piton/edge`，持久目录 `/var/lib/piton`。`Caddyfile.example` 是向**现有 Caddy 配置追加独立端口站点块**的示例，不替换现有 Caddyfile，也不启动另一个争用 80/443 的 Caddy 实例。外部 HTTPS 端口可以是 `40014`，内部仍使用 `127.0.0.1:28740`；不要为了外部端口修改 workerd 监听地址或 Caddy 全局 `http_port` / `https_port`。合并配置后先 `caddy validate`，再由运维安全 reload，并确认主站内容及原 HTTP 重定向仍指向预期地址。systemd/Caddy 文件只已生成供审查，尚未在目标 Linux 服务器安装或验证 TLS。
+
+例如，已有主域名 `dcdyouget.top` 由同一 Caddy 在 80/443 提供网站及 TLS 时，可以追加以下片段，保留原主站块与全局选项。通用模板中的 `example.com` 替换为该域名即可，无须另建子域名：
+
+```caddyfile
+https://dcdyouget.top:40014 {
+  reverse_proxy 127.0.0.1:28740 {
+    header_up X-Real-IP {remote_host}
+  }
+  header {
+    X-Content-Type-Options nosniff
+    Referrer-Policy no-referrer
+  }
+}
+```
+
+客户端填写 `https://dcdyouget.top:40014`，不附加路径或密钥；公开检查地址为 `https://dcdyouget.top:40014/health`。Link 的 endpoint 规范化保留非默认端口，身份验证在该 origin 下请求 `/link/identity`；同步 WebSocket 只把 `https` 换成 `wss`，继续使用 `40014`。同域不同端口是不同 origin，已有 endpoint 的端口变更也会改变客户端 profile 隔离标识。
+
+部署前确认该域名的 A/AAAA 指向预期入口，40014 未被其他进程占用，并允许外部 TCP 40014 到达 Caddy；不对公网开放 28740。已有域名若经过 CDN/代理，还需确认它允许该端口转发。**服务端口与证书验证端口独立**：HTTPS 可以在 40014 提供服务，但 ACME HTTP-01 仍从公网 80 验证，TLS-ALPN-01 仍从公网 443 验证；DNS challenge 是另一种已配置时可用的方式。保留现有 Caddy 的证书存储、TLS 策略及续期路径，让同域证书用于新监听端口。只开放 40014 并不保证证书能签发或续期。片段不设置 HSTS，因为同域 HSTS 会影响其他端口，应由主站统一管理。
 
 服务单元使用原型起始限制：`MemoryHigh=256M`、`MemoryMax=384M`、`TasksMax=128`、`CPUQuota=75%`、`LimitNOFILE=8192`。这些仅作用于 Piton 服务及其子进程，不修改系统全局配置或现有网站。预检约 714 MiB 可用内存只是当时观测，部署前必须重新检查。这些限制尚未在 Linux 实测：MemoryHigh 和 CPUQuota 主要触发回收/限速；若达到内存硬上限并发生 OOM，`OOMPolicy=kill` 终止整个 Piton 服务组，`Restart=on-failure` 尝试重启，连接会中断。需要观察 `systemctl status piton`、`journalctl -u piton` 及独立日志 namespace 中的 OOM/重启记录，核对实际内存、CPU、任务和文件描述符使用；持续超限可能导致重启循环或触发 systemd 启动速率限制，不能把自动重启视为容量保障。
 
-拟用独立主机 `piton.dcdyouget.top`；交接预检时该主机没有 A 记录，主域名已有用途。模板仍保留 `piton.example.com`，部署前重新执行 `dig +short A piton.dcdyouget.top` 和 `dig +short AAAA piton.dcdyouget.top`，确认只指向预期服务器，再替换模板中的域名并检查独立路由、端口和证书签发条件。不要更改或覆盖现有主站。实际部署仍等待用户配置 SSH 访问；本次未连接或修改目标服务器。
+早先拟用 `piton.dcdyouget.top`，交接预检时该子域名没有 A 记录；这不阻碍使用已有主域名加独立端口的方案。目标示例为 `https://dcdyouget.top:40014`，部署前仍需重新确认主域名解析、端口、已有 Caddy 配置与证书条件。本节配置准备未连接或修改目标服务器；远端检查与实际部署状态应以当次执行记录为准。
 
 轮换加入密钥（默认撤销全部旧加入密钥），或管理密钥：
 
@@ -121,5 +139,7 @@ npm run self-hosted:rotate-key -- --state-dir /var/lib/piton --admin
 - [SQLite Durable Object 存储](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/)
 - [systemd 服务资源控制](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html)
 - [systemd 服务重启与 OOM 策略](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html)
+- [Caddy 自动 HTTPS 与 ACME 验证端口](https://caddyserver.com/docs/automatic-https)
+- [Caddy 站点地址与非标准 HTTPS 端口](https://caddyserver.com/docs/caddyfile/concepts#addresses)
 
 实现时已查阅官方资料，并以锁文件中实际运行时 schema 为准。
