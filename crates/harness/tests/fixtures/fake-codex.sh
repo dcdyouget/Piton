@@ -14,7 +14,7 @@ fail_turn() {
 read -r line || exit 1
 has "$line" '"method":"initialize"' || exit 1
 has "$line" '"experimentalApi":true' || exit 1
-has "$line" '"name":"zeron-native"' || exit 1
+has "$line" '"name":"piton-native"' || exit 1
 if [ -n "$FAKE_CODEX_REJECT_OPT_OUT" ] && has "$line" 'optOutNotificationMethods'; then
   emit "{\"id\":$(rid "$line"),\"error\":{\"code\":-32602,\"message\":\"unknown field optOutNotificationMethods\"}}"
   read -r line || exit 1
@@ -199,12 +199,13 @@ case "$turnline" in
   ;;
 
 *scenario:title*)
+  has "$thread_line" 'Simplified Chinese' || { fail_turn "$tid" "missing Chinese title instruction"; exit 0; }
   for want in '"sandbox":"read-only"' '"ephemeral":true' '"baseInstructions":"You generate session titles.' '"features.shell_tool":false' '"mcp_servers.test.enabled":false' '"features.multi_agent":false' '"features.multi_agent_v2":false' '"agents.enabled":false'; do
     has "$thread_line" "$want" || { fail_turn "$tid" "title restriction missing"; exit 0; }
   done
   has "$turnline" '"sandboxPolicy":{"type":"readOnly"}' || { fail_turn "$tid" "title turn not read-only"; exit 0; }
   emit "{\"id\":$tid,\"result\":{\"turn\":{\"id\":\"t-1\"}}}"
-  emit '{"method":"item/agentMessage/delta","params":{"threadId":"th-1","delta":"Fix Login Flow"}}'
+  emit '{"method":"item/agentMessage/delta","params":{"threadId":"th-1","delta":"修复登录流程"}}'
   emit '{"method":"turn/completed","params":{"threadId":"th-1","turn":{"id":"t-1"}}}'
   ;;
 

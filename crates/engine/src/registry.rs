@@ -157,7 +157,6 @@ enum Slot {
 }
 
 pub struct HarnessRegistry {
-    pub(crate) installs: crate::rpc::Installations,
     slots: Mutex<HashMap<HarnessId, Slot>>,
     order: Mutex<Vec<HarnessId>>,
     prefs: Mutex<HarnessPrefsFile>,
@@ -259,7 +258,6 @@ impl HarnessRegistry {
     pub fn new() -> Self {
         let (update_generation, _) = tokio::sync::watch::channel(0);
         Self {
-            installs: Default::default(),
             slots: Mutex::new(HashMap::new()),
             order: Mutex::new(Vec::new()),
             prefs: Mutex::new(HarnessPrefsFile::default()),
@@ -824,8 +822,8 @@ impl HarnessRegistry {
                     },
                     None => return None,
                 };
+                descriptor.can_install = false;
                 descriptor.enabled = Some(enabled.contains(id));
-                descriptor.can_install = zeron_harness::install::can_install(*id);
                 if descriptor.icon.is_none()
                     && let Some(agent) = id.registry()
                 {

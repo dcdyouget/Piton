@@ -176,8 +176,10 @@ mod registry_slug_tests {
 #[serde(rename_all = "kebab-case")]
 pub enum HarnessUpdatePolicy {
     #[default]
+    // Older devices and saved preferences may still request automatic updates.
+    // Treat those requests as reminders without retaining an execution policy.
+    #[serde(alias = "auto-when-idle")]
     Notify,
-    AutoWhenIdle,
     Off,
 }
 
@@ -1274,12 +1276,12 @@ mod tests {
             latest_version: Some("1.1.0".into()),
             channel: Some("stable".into()),
             source: HarnessInstallSource::Npm,
-            policy: HarnessUpdatePolicy::AutoWhenIdle,
-            phase: HarnessUpdatePhase::WaitingForIdle,
+            policy: HarnessUpdatePolicy::Notify,
+            phase: HarnessUpdatePhase::Available,
             progress: None,
             checked_at: Some(42),
             error: None,
-            can_apply: true,
+            can_apply: false,
             manual_command: Some("claude update".into()),
             wait_reason: None,
             compatibility: None,
@@ -1289,9 +1291,9 @@ mod tests {
         assert!(json.get("compatibility").is_none() && json.get("heldBack").is_none());
         assert_eq!(json["harness"], "claude-code");
         assert_eq!(json["installedVersion"], "1.0.0");
-        assert_eq!(json["policy"], "auto-when-idle");
-        assert_eq!(json["phase"], "waiting-for-idle");
-        assert_eq!(json["canApply"], true);
+        assert_eq!(json["policy"], "notify");
+        assert_eq!(json["phase"], "available");
+        assert_eq!(json["canApply"], false);
         assert_eq!(
             serde_json::from_value::<HarnessUpdateStatus>(json.clone()).unwrap(),
             status
@@ -1303,6 +1305,25 @@ mod tests {
                 .unwrap()
                 .can_apply
         );
+    }
+
+    #[test]
+    fn legacy_automatic_update_policy_becomes_a_reminder() {
+        let policy: HarnessUpdatePolicy = serde_json::from_str("\"auto-when-idle\"").unwrap();
+        assert_eq!(policy, HarnessUpdatePolicy::Notify);
+        assert_eq!(serde_json::to_string(&policy).unwrap(), "\"notify\"");
+
+        let status: HarnessUpdateStatus = serde_json::from_value(serde_json::json!({
+            "harness": "claude-code",
+            "policy": "auto-when-idle",
+            "phase": "waiting-for-idle",
+            "canApply": true
+        }))
+        .unwrap();
+        assert_eq!(status.policy, HarnessUpdatePolicy::Notify);
+        assert_eq!(status.phase, HarnessUpdatePhase::WaitingForIdle);
+        assert!(status.show_update_notice());
+        assert_eq!(serde_json::to_value(status).unwrap()["policy"], "notify");
     }
 
     #[test]

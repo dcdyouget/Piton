@@ -1,27 +1,12 @@
 #![cfg(unix)]
 
-use std::io::Write;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use zeron_engine::EngineCore;
 use zeron_proto::HarnessId;
 use zeron_rpc::methods;
-
-fn fake_agent() -> Vec<u8> {
-    let script = std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../harness/tests/fixtures/fake-acp.sh")).unwrap();
-    let mut tar = tar::Builder::new(Vec::new());
-    let mut header = tar::Header::new_gnu();
-    header.set_size(script.len() as u64);
-    header.set_mode(0o755);
-    header.set_cksum();
-    tar.append_data(&mut header, "agent", &script[..]).unwrap();
-    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
-    gz.write_all(&tar.into_inner().unwrap()).unwrap();
-    gz.finish().unwrap()
-}
 
 async fn serve(files: Vec<(String, Vec<u8>)>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -61,14 +46,12 @@ fn find<'a>(list: &'a Value, key: &str, id: &str) -> Option<&'a Value> {
 }
 
 #[tokio::test]
-async fn registry_agents_are_listed_added_as_harnesses_and_removed() {
+async fn registry_agents_are_discovered_with_passive_updates_and_removed() {
     let dir = tempfile::tempdir().unwrap();
     unsafe {
         std::env::set_var("PITON_ACP_REGISTRY_LOOPBACK", "1");
         std::env::set_var("PITON_AGENTS_DIR", dir.path().join("agents"));
     }
-    let build = fake_agent();
-    let sha = format!("{:x}", Sha256::digest(&build));
     let platform = zeron_harness::acp_registry::platform().unwrap();
     let index = json!({
         "version": "1.0.0",
@@ -76,7 +59,7 @@ async fn registry_agents_are_listed_added_as_harnesses_and_removed() {
             { "id": "fake-agent", "name": "Fake Agent", "version": "2.0.0", "description": "Answers in scripts.",
               "authors": ["Piton tests <tests@zeron.sh>"], "license": "MIT", "repository": "https://github.com/zeronsh/fake-agent",
               "icon": "http://127.0.0.1:PORT/fake-agent.svg",
-              "distribution": { "binary": { platform: { "archive": "http://127.0.0.1:PORT/fake.tar.gz", "cmd": "./agent", "sha256": sha } } } },
+              "distribution": { "binary": { platform: { "archive": "http://127.0.0.1:PORT/fake.tar.gz", "cmd": "./agent", "sha256": "0".repeat(64) } } } },
             { "id": "claude-acp", "name": "Claude Agent", "version": "0.99.1", "description": "Built in.",
               "distribution": { "npx": { "package": "@agentclientprotocol/claude-agent-acp@0.99.1" } } }
         ]
@@ -86,14 +69,28 @@ async fn registry_agents_are_listed_added_as_harnesses_and_removed() {
     serve(vec![
         ("/registry.json".into(), index.to_string().into_bytes()),
         ("/registry-newer.json".into(), newer.to_string().into_bytes()),
-        ("/fake.tar.gz".into(), build),
         ("/fake-agent.svg".into(), b"<svg viewBox=\"0 0 16 16\"><path fill=\"currentColor\" d=\"M0 0h16v16H0z\"/></svg>".to_vec()),
     ])
     .await;
 
+    // Discover an agent already present on disk without invoking an installer.
+    let agent_dir = dir.path().join("agents/fake-agent");
+    let program = agent_dir.join("2.0.0/agent");
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    std::fs::copy(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../harness/tests/fixtures/fake-acp.sh"),
+        &program,
+    ).unwrap();
+    let record: zeron_harness::acp_registry::Record = serde_json::from_value(json!({
+        "id": "fake-agent", "name": "Fake Agent", "version": "2.0.0", "kind": "binary",
+        "program": program,
+        "iconSvg": "<svg viewBox=\"0 0 16 16\"><path d=\"M0 0h16v16H0z\"/></svg>",
+        "verified": true
+    })).unwrap();
+    std::fs::write(agent_dir.join("agent.json"), serde_json::to_vec(&record).unwrap()).unwrap();
+
     let core = EngineCore::assemble(dir.path(), zeron_engine::registry::default_registry().into(), HarnessId::Mock, None)
         .expect("an isolated engine");
-    zeron_engine::acp_registry::start(dir.path(), &core.registry);
     let client = zeron_rpc::memory_client(core.rpc_service());
 
     let listed = client.call(methods::LIST_ACP_REGISTRY, json!({ "refresh": true })).await.unwrap();
@@ -104,16 +101,13 @@ async fn registry_agents_are_listed_added_as_harnesses_and_removed() {
     assert_eq!(fake["readiness"], "ready");
     assert_eq!(fake["host"], "127.0.0.1");
     assert!(fake["icon"].as_str().is_some_and(|i| i.contains("<svg")), "{fake}");
-    assert!(fake.get("added").is_none());
+    assert_eq!(fake["added"], "2.0.0");
     assert_eq!(find(&listed["agents"], "id", "claude-acp").unwrap()["builtIn"], "claude-code");
-    assert!(client.call(methods::ADD_ACP_AGENT, json!({ "id": "claude-acp" })).await.is_err());
-
-    let added = client.call(methods::ADD_ACP_AGENT, json!({ "id": "fake-agent" })).await.unwrap();
-    assert_eq!(added["agent"]["added"], "2.0.0", "{added}");
-    let harness = find(&added["harnesses"], "id", "acp.fake-agent").expect("a harness now");
-    assert_eq!(harness["installed"], true);
-    assert_eq!(harness["enabled"], true);
-    assert!(harness["icon"].as_str().is_some());
+    for method in ["AddAcpAgent", "InstallHarness", "ApplyHarnessUpdate", "CancelHarnessUpdate", "CancelInstall"] {
+        let error = client.call(method, json!({ "id": "uninstalled-agent", "harness": "acp.uninstalled-agent" })).await.unwrap_err();
+        assert!(matches!(error, zeron_rpc::RpcError::UnknownMethod(ref name) if name == method), "{method}: {error}");
+    }
+    assert!(!dir.path().join("agents/uninstalled-agent").exists());
 
     let old = client.call(methods::LIST_HARNESSES, json!({})).await.unwrap();
     assert!(find(&old, "id", "acp.fake-agent").is_none());
@@ -143,8 +137,8 @@ async fn registry_agents_are_listed_added_as_harnesses_and_removed() {
     assert_eq!(status["installedVersion"], "2.0.0", "{status}");
     assert_eq!(status["latestVersion"], "2.0.0");
     assert_eq!(status["phase"], "current");
-    assert_eq!(status["source"], "managed-by-piton");
-    assert_eq!(status["canApply"], true);
+    assert_eq!(status["source"], "managed-by-zeron");
+    assert_eq!(status["canApply"], false);
     let url = std::env::var("PITON_ACP_REGISTRY_URL").unwrap();
     unsafe { std::env::set_var("PITON_ACP_REGISTRY_URL", url.replace("registry.json", "registry-newer.json")) };
     client.call(methods::LIST_ACP_REGISTRY, json!({ "refresh": true })).await.unwrap();
@@ -155,25 +149,21 @@ async fn registry_agents_are_listed_added_as_harnesses_and_removed() {
     let status = find(&statuses, "harness", "acp.fake-agent").unwrap();
     assert_eq!(status["latestVersion"], "2.1.0", "{status}");
     assert_eq!(status["phase"], "available");
-    client
+    let policy = client
         .call(methods::SET_HARNESS_UPDATE_POLICY, json!({ "harness": "acp.fake-agent", "policy": "auto-when-idle" }))
         .await
-        .expect("a policy for a registry agent");
+        .expect("legacy automatic policy becomes a reminder");
+    assert_eq!(policy["policy"], "notify");
+    assert_eq!(policy["canApply"], false);
     let agent0 = zeron_proto::RegistryAgent::new("fake-agent").unwrap();
-    let mut version = String::new();
-    for _ in 0..100 {
-        version = zeron_harness::acp_registry::record(agent0).unwrap().version;
-        if version == "2.1.0" {
-            break;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    }
-    assert_eq!(version, "2.1.0", "updated automatically");
+    assert_eq!(zeron_harness::acp_registry::record(agent0).unwrap().version, "2.0.0");
     let statuses = client.call(methods::CHECK_HARNESS_UPDATES, json!({ "harness": "acp.fake-agent" })).await.unwrap();
     let status = find(&statuses, "harness", "acp.fake-agent").unwrap();
-    assert_eq!(status["installedVersion"], "2.1.0", "{status}");
-    assert_eq!(status["phase"], "current");
-    assert!(dir.path().join("agents/fake-agent/2.1.0").is_dir());
+    assert_eq!(status["installedVersion"], "2.0.0", "{status}");
+    assert_eq!(status["latestVersion"], "2.1.0");
+    assert_eq!(status["phase"], "available");
+    assert_eq!(status["canApply"], false);
+    assert!(!dir.path().join("agents/fake-agent/2.1.0").exists());
 
     assert!(client
         .call(methods::SET_ACP_AGENT_ENV, json!({ "id": "fake-agent", "env": "not a pair" }))

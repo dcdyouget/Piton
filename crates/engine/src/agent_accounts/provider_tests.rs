@@ -761,28 +761,9 @@ done
     assert!(devin[0].active);
 }
 
-fn installer(
-    installed: Arc<std::sync::atomic::AtomicBool>,
-    takes: impl Fn() -> futures::future::BoxFuture<'static, Result<(), String>> + Send + Sync + 'static,
-) -> SignInInstaller {
-    let flag = installed.clone();
-    let takes = Arc::new(takes);
-    SignInInstaller {
-        installed: Arc::new(move |_| flag.load(Ordering::SeqCst)),
-        install: Arc::new(move |_| {
-            let (installed, takes) = (installed.clone(), takes.clone());
-            Box::pin(async move {
-                takes().await?;
-                installed.store(true, Ordering::SeqCst);
-                Ok(())
-            })
-        }),
-    }
-}
-
 #[cfg(unix)]
 #[tokio::test]
-async fn a_sign_in_installs_its_agent_first_then_relays_the_agents_own_sign_in() {
+async fn a_sign_in_relays_the_installed_agents_own_sign_in() {
     let tmp = tempfile::tempdir().unwrap();
     let (accounts, config) = accounts_with(tmp.path(), ProbeEndpoints::default());
     let cli = script(
@@ -796,28 +777,13 @@ printf '{"active_provider":"openai-codex","credential_pool":{"openai-codex":[{"i
 "#,
     );
     accounts.override_cli(HarnessId::Hermes, cli);
-    let installed = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    accounts.override_installer(installer(installed.clone(), || {
-        Box::pin(async {
-            tokio::time::sleep(Duration::from_millis(200)).await;
-            Ok(())
-        })
-    }));
     let start = accounts.start_login(HarnessId::Hermes).await.unwrap();
-    assert_eq!(start.url, "");
-    let first = accounts.poll_login(&start.login_id).await.unwrap();
-    assert_eq!(first.status, AgentLoginStatus::Pending);
-    assert_eq!(
-        first.message.as_deref(),
-        Some("Installing Hermes on this computer…")
-    );
     let polls = settle(&accounts, &start.login_id).await;
     assert_eq!(
         polls.last().unwrap().status,
         AgentLoginStatus::Done,
         "{polls:?}"
     );
-    assert!(installed.load(Ordering::SeqCst));
     assert!(
         polls
             .iter()
@@ -832,74 +798,8 @@ printf '{"active_provider":"openai-codex","credential_pool":{"openai-codex":[{"i
     assert!(lock(&accounts.inner.flows).is_empty());
 }
 
-#[tokio::test]
-async fn a_sign_in_whose_agent_wont_install_says_why() {
-    let tmp = tempfile::tempdir().unwrap();
-    let (accounts, _) = accounts_with(tmp.path(), ProbeEndpoints::default());
-    let installed = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    accounts.override_installer(installer(installed, || {
-        Box::pin(async { Err("curl is missing".to_string()) })
-    }));
-    let start = accounts
-        .start_login_with(HarnessId::Hermes, Some("nous"), None)
-        .await
-        .unwrap();
-    let polls = settle(&accounts, &start.login_id).await;
-    let last = polls.last().unwrap();
-    assert_eq!(last.status, AgentLoginStatus::Error);
-    assert_eq!(
-        last.message.as_deref(),
-        Some(
-            "Couldn't install Hermes on this computer (curl is missing) — install it first, \
-             then sign in again."
-        )
-    );
-}
-
-#[tokio::test]
-async fn cancelling_a_sign_in_mid_install_stops_the_install() {
-    struct Dropped(Arc<std::sync::atomic::AtomicUsize>);
-    impl Drop for Dropped {
-        fn drop(&mut self) {
-            self.0.fetch_add(1, Ordering::SeqCst);
-        }
-    }
-    let tmp = tempfile::tempdir().unwrap();
-    let (accounts, _) = accounts_with(tmp.path(), ProbeEndpoints::default());
-    let dropped = Arc::new(std::sync::atomic::AtomicUsize::new(0));
-    let counter = dropped.clone();
-    accounts.override_installer(installer(
-        Arc::new(std::sync::atomic::AtomicBool::new(false)),
-        move || {
-            let guard = Dropped(counter.clone());
-            Box::pin(async move {
-                let _guard = guard;
-                futures::future::pending::<()>().await;
-                Ok(())
-            })
-        },
-    ));
-    let start = accounts.start_login(HarnessId::Grok).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    accounts.cancel_login(&start.login_id);
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(dropped.load(Ordering::SeqCst), 1, "the install was dropped");
-    assert!(accounts.poll_login(&start.login_id).await.is_err());
-    let first = accounts.start_login(HarnessId::Grok).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    let second = accounts.start_login(HarnessId::Grok).await.unwrap();
-    tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(dropped.load(Ordering::SeqCst), 2);
-    assert!(accounts.poll_login(&first.login_id).await.is_err());
-    assert_eq!(
-        accounts.poll_login(&second.login_id).await.unwrap().status,
-        AgentLoginStatus::Pending
-    );
-    accounts.cancel_login(&second.login_id);
-}
-
 #[test]
-fn only_sign_ins_that_run_the_agents_cli_install_it() {
+fn only_cli_sign_ins_require_an_installed_agent() {
     for harness in [
         HarnessId::Codex,
         HarnessId::Cursor,
@@ -1049,11 +949,19 @@ async fn antigravity_set_to_another_method_keeps_its_servers_own_sign_in() {
         tmp.path(),
         "agy",
         r#"#!/bin/sh
+case " $* " in
+  *" --gemini-dir $GEMINI_HOME --app-data-dir antigravity-acp "*) ;;
+  *) exit 2 ;;
+esac
+[ -f "$GEMINI_HOME/antigravity-acp/settings.json" ] && [ "$AGY_CLI_DISABLE_AUTO_UPDATE" = 1 ] || exit 3
 while read -r line; do
   id=$(printf '%s' "$line" | sed 's/.*"id":\([0-9]*\).*/\1/')
   case "$line" in
     *'"method":"initialize"'*)
       printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"authMethods":[{"id":"oauth-personal","name":"Google"},{"id":"oauth-business","name":"Gemini Enterprise"}]}}\n' "$id" ;;
+    *'"method":"authenticate"'*)
+      case "$line" in *'"methodId":"oauth-business"'*) ;; *) exit 4 ;; esac
+      printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id" ;;
     *'"id":'*)
       printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id" ;;
   esac

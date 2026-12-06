@@ -966,14 +966,10 @@
       "failed_hint": "The browser didn't finish. Nothing was changed.",
       "dismiss": "Dismiss",
       "try_again": "Try again",
-      "version_available": "v{v} · v{latest} available",
-      "update": "Update",
+      "version_available": "v{v} · v{latest} available. Update outside Piton.",
       "settings": "{name} settings",
       "enabled": "{name} on",
-      "installing_named": "Installing {name}",
-      "installing": "Installing",
-      "install": "Install",
-      "manual": "Install {name} yourself to use it.",
+      "manual": "Install {name} outside Piton, then refresh to use it.",
       "unavailable": "Couldn't check {where} for agents",
       "unavailable_hint": "Agents already set up keep working. Piton will look again when it can.",
       "sign_in": "Sign in to {name}",
@@ -1567,8 +1563,8 @@
         "description": "Run multi-step tool calls as code in one turn."
       },
       "update_policy": {
-        "label": "Update policy",
-        "terms": "automatic upgrade version cli"
+        "label": "Update checks",
+        "terms": "check notify version cli"
       },
       "skills_dollar": {
         "label": "Use $ for skills",
@@ -1583,7 +1579,7 @@
       "more": {
         "label": "More agents",
         "terms": "install add new",
-        "description": "Install one and it appears above, ready to sign in."
+        "description": "Install agents outside Piton, then refresh to connect their accounts."
       },
       "this_mac": "this computer",
       "couldnt_update": "Couldn't update {name}",
@@ -1591,10 +1587,8 @@
       "try_later": "Try again in a moment.",
       "policy": {
         "notify": "Notify",
-        "auto": "Auto when idle",
         "off": "Off",
-        "notify_note": "Only when you choose Update.",
-        "auto_note": "On its own, once no chat runs on it.",
+        "notify_note": "Check for new versions and remind you to update outside Piton.",
         "off_note": "New versions aren't looked for."
       },
       "dialog_body": "On {device}. Changes apply as you make them.",
@@ -1630,12 +1624,12 @@
           "license": "License",
           "source": "Source",
           "runs": "Runs",
-          "checked": "Checked",
+          "checked": "Registry package",
           "models": "Models",
           "sign_in": "Sign-in"
         },
         "runs": {
-          "binary": "Downloads its build for {device} from {host}.",
+          "binary": "A build for {device} is available from {host}.",
           "npx": "With Node.js, which {device} has.",
           "npx_missing": "Needs Node.js on {device}, which isn't there yet.",
           "uvx": "With uv, which {device} has.",
@@ -1643,9 +1637,9 @@
           "none": "There's no build for {device}."
         },
         "checked": {
-          "sha": "Against the checksum the registry publishes.",
+          "sha": "The registry publishes a checksum for this build.",
           "none": "The registry publishes no checksum for this build.",
-          "npm": "Version {version} exactly, from npm, without its install scripts.",
+          "npm": "Version {version} is published on npm.",
           "pypi": "Version {version} exactly, from PyPI."
         },
         "models": "{name}'s own, once it's added.",
@@ -1691,7 +1685,9 @@
           "body": "Its sign-in runs on {device}. Answer what it asks, then choose Done.",
           "label": "{name}'s sign-in"
         },
-        "remove_row_description": "Chats that used it stay."
+        "remove_row_description": "Chats that used it stay.",
+        "manual_install": "Install {name} outside Piton, then connect its command using Run your own agent.",
+        "manual_update": "Update {name} outside Piton, then refresh to detect the installed version."
       },
       "couldnt_switch": "Couldn't switch accounts",
       "cloud": "Cloud",
@@ -1701,7 +1697,8 @@
         "description": "Hide {name}'s own MCP servers and connectors, so it uses the ones in Settings → MCP without duplicates or extra tokens.",
         "unavailable": "{name} can't hide its own MCP servers, so it keeps them beside Piton's.",
         "terms": "mcp servers connectors built-in duplicates tokens chatgpt apps claude.ai own hide"
-      }
+      },
+      "refresh": "Refresh"
     },
     "devices": {
       "title": "Devices",
@@ -3115,11 +3112,11 @@
       "failed_body": "{says} Try again in a moment."
     },
     "providers": {
-      "title_install": "Install an agent",
+      "title_install": "Set up an agent",
       "title": "Your agents",
       "looking": "Looking for coding agents on this computer…",
       "unavailable": "Piton runs the coding agents you already use.",
-      "none": "None are on this computer yet. Install one to continue.",
+      "none": "No agents found. Install one outside Piton, then refresh, or skip for now.",
       "found": "{n, plural, one {Found # agent on this computer. Sign in to any you'd like to use.} other {Found # agents on this computer. Sign in to any you'd like to use.}}",
       "this_mac": "this computer"
     },

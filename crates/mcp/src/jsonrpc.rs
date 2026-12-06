@@ -75,12 +75,12 @@ pub fn cli_instructions(
         }
     } else {
         String::from(
-            "You are running in a Piton chat. Use the `piton` CLI in your shell for Piton tools (chats, devices, projects, remote commands, visuals, images, themes, plugins) and connected external MCP servers — fast and stateless, automatically authenticated as this chat:\n\
+            "You are running in a Piton chat. Use the `piton` CLI in your shell for Piton tools (devices, projects, remote commands, visuals, images, themes, plugins) and connected external MCP servers — fast and stateless, automatically authenticated as this chat:\n\
              - `piton tool list [--search <q>]` — list available Piton tools\n\
              - `piton tool schema <name>` — inspect a tool's full schema and guide (run before `show_visual`)\n\
              - `piton tool call <name> --stdin` (preferred for prompts, messages, scripts, or sensitive payloads via heredoc/pipe) or `piton tool call <name> '<json>'` for tiny calls (e.g. `piton tool call whoami`)\n\
              - `piton mcp servers` / `piton mcp tools [server] [--search <q>]` / `piton mcp schema <server> <tool>` / `piton mcp call <server> <tool> --stdin` — discover and call external MCP server tools\n\
-             Chats are named by id, unique id prefix, or exact title; `whoami` gives yours. \
+             `whoami` identifies your current chat and device. \
              Show charts, tables, diagrams, dashboards, or 3D views with `show_visual` (inspect its schema first) and image files with `show_image`, before your final reply.",
         )
     };
@@ -89,16 +89,19 @@ pub fn cli_instructions(
         out.push_str(&external_servers.join(", "));
         out.push('.');
     }
-    match delegation {
-        crate::Delegation::Off => {}
-        crate::Delegation::Parent => {
+    match (sandboxed_bridge, delegation) {
+        (true, crate::Delegation::Parent) => {
             out.push_str("\n\n");
             out.push_str(DELEGATES);
         }
-        crate::Delegation::Child => {
+        (true, crate::Delegation::Child) => {
             out.push_str("\n\n");
             out.push_str(DELEGATE);
         }
+        (false, _) if !side_chats_only => {
+            out.push_str("\n\nUse the provider's native subagents for parallel work when available.");
+        }
+        _ => {}
     }
     if waits {
         out.push_str("\n\nBefore ending a turn while background work you'll come back to is still running (tests, a build, a long check), call `wait_on_background` with its task id");
@@ -109,7 +112,7 @@ pub fn cli_instructions(
         }
         out.push_str(" so this chat reads as waiting rather than finished; never for a dev server or a watcher.");
     }
-    if side_chats_only {
+    if sandboxed_bridge && side_chats_only {
         out.push_str(SIDE_CHATS_ONLY);
     }
     out
@@ -688,6 +691,18 @@ mod tests {
         let side_chats = instructions(false, true, crate::Delegation::Off, &[]);
         assert!(side_chats.starts_with(INSTRUCTIONS));
         assert!(side_chats.ends_with("with `create_chats` (or `create_chat`)."));
+    }
+
+    #[test]
+    fn cli_prompt_only_suggests_available_delegation_tools() {
+        for mode in [crate::Delegation::Parent, crate::Delegation::Child, crate::Delegation::Off] {
+            for disabled in [false, true] {
+                let prompt = cli_instructions(true, disabled, mode, &[], false, false);
+                assert!(!prompt.contains("create_chat") && !prompt.contains(DELEGATE));
+                assert_eq!(prompt.contains("native subagents"), !disabled);
+                assert!(prompt.contains("wait_on_background"));
+            }
+        }
     }
 
     #[test]

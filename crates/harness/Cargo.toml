@@ -7,7 +7,6 @@ publish.workspace = true
 
 [features]
 native-fixture = []
-installer-fixture = []
 
 [[bin]]
 name = "harness-native-fixture"
@@ -23,7 +22,7 @@ required-features = ["native-fixture"]
 zeron-voice-media.workspace = true
 zeron-proto.workspace = true
 base64 = "0.22"
-reqwest.workspace = true
+reqwest = { workspace = true, features = ["socks"] }
 tokio.workspace = true
 tokio-util = { workspace = true, features = ["io-util", "codec"] }
 uuid.workspace = true
@@ -41,16 +40,15 @@ sha2.workspace = true
 semver = "1"
 chrono.workspace = true
 filetime = "0.2"
-zip.workspace = true
-tar = "0.4"
-flate2 = "1"
-bzip2 = "0.6"
 
 [target.'cfg(unix)'.dependencies]
 libc.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+system-configuration = "0.7"
+
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Security_Cryptography", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_Security_WinTrust", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["test-util"] }

@@ -311,13 +311,6 @@ enum LoginFlow {
         capture: Option<CaptureSink>,
         catalog: Option<CatalogPublisher>,
     },
-    Installing {
-        harness: HarnessId,
-        started_at: Instant,
-        state: Arc<Mutex<TaskLoginState>>,
-        handle: tokio::task::JoinHandle<()>,
-        inner: Arc<Mutex<Option<String>>>,
-    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -334,17 +327,6 @@ struct TaskLoginState {
     outcome: Option<Result<(), String>>,
     requester: Option<String>,
 }
-
-#[derive(Clone)]
-#[doc(hidden)]
-pub struct SignInInstaller {
-    pub installed: Arc<dyn Fn(HarnessId) -> bool + Send + Sync>,
-    pub install: Arc<
-        dyn Fn(HarnessId) -> futures::future::BoxFuture<'static, Result<(), String>> + Send + Sync,
-    >,
-}
-
-const INSTALLED_SIGN_IN_POLL: Duration = Duration::from_millis(500);
 
 fn sign_in_runs_cli(harness: HarnessId) -> bool {
     matches!(
@@ -365,8 +347,7 @@ impl LoginFlow {
             LoginFlow::Claude { started_at, .. }
             | LoginFlow::Spawned { started_at, .. }
             | LoginFlow::Task { started_at, .. }
-            | LoginFlow::AntigravityPaste { started_at, .. }
-            | LoginFlow::Installing { started_at, .. } => *started_at,
+            | LoginFlow::AntigravityPaste { started_at, .. } => *started_at,
         }
     }
 }
@@ -592,7 +573,6 @@ struct Inner {
     callback_routes: zeron_preview::login::CallbackRoutes,
     identities: Mutex<HashMap<String, IdentityLookup>>,
     cli_overrides: Mutex<HashMap<HarnessId, PathBuf>>,
-    installer: Mutex<Option<SignInInstaller>>,
     snapshots: tokio::sync::watch::Sender<Option<AgentAccountsSnapshot>>,
     pins: Mutex<pins::PinState>,
     pin_hook: Mutex<Option<PinHook>>,
@@ -676,7 +656,6 @@ impl AgentAccounts {
                 callback_routes,
                 identities: Mutex::new(HashMap::new()),
                 cli_overrides: Mutex::new(HashMap::new()),
-                installer: Mutex::new(None),
                 snapshots: tokio::sync::watch::channel(None).0,
                 pins: Mutex::new(pins),
                 pin_hook: Mutex::new(None),
@@ -716,30 +695,9 @@ impl AgentAccounts {
         lock(&self.inner.cli_overrides).insert(harness, path.into());
     }
 
-    #[doc(hidden)]
-    pub fn override_installer(&self, installer: SignInInstaller) {
-        *lock(&self.inner.installer) = Some(installer);
-    }
-
     fn agent_installed(&self, harness: HarnessId) -> bool {
-        if let Some(installer) = lock(&self.inner.installer).as_ref() {
-            return (installer.installed)(harness);
-        }
         lock(&self.inner.cli_overrides).contains_key(&harness)
             || zeron_harness::install::installed(harness)
-    }
-
-    async fn install_agent(&self, harness: HarnessId) -> Result<(), String> {
-        let seam = lock(&self.inner.installer).as_ref().map(|i| i.install.clone());
-        match seam {
-            Some(install) => install(harness).await,
-            None => zeron_harness::install::install_harness(
-                harness,
-                zeron_harness::CancellationToken::new(),
-            )
-            .await
-            .map_err(|error| error.to_string()),
-        }
     }
 
     fn acp_harness(&self, harness: HarnessId) -> Option<zeron_harness::AcpHarness> {
@@ -1370,19 +1328,11 @@ impl AgentAccounts {
         requester: Option<&str>,
     ) -> Result<AgentLoginStart, EngineError> {
         self.sweep_flows();
-        self.reap_installing_flows(harness);
         if sign_in_runs_cli(harness) && !self.agent_installed(harness) {
-            if harness == HarnessId::Antigravity {
-                if let Err(error) = self.install_agent(harness).await {
-                    tracing::warn!(?harness, %error, "installing Antigravity for sign-in failed");
-                    return Err(EngineError::Other(format!(
-                        "Couldn't install Antigravity on this computer ({error}) — install it first, \
-                         then sign in again."
-                    )));
-                }
-            } else {
-                return Ok(self.start_installing_login(harness, provider, requester));
-            }
+            let name = zeron_proto::providers::provider_name(harness);
+            return Err(EngineError::Other(format!(
+                "{name} is not installed on this computer. Install it yourself, then sign in again."
+            )));
         }
         self.start_installed_login(harness, provider, requester)
             .await
@@ -1599,103 +1549,6 @@ impl AgentAccounts {
             url,
             mode: AgentLoginMode::PasteCode,
             callback_port: None,
-        }
-    }
-
-    fn start_installing_login(
-        &self,
-        harness: HarnessId,
-        provider: Option<&str>,
-        requester: Option<&str>,
-    ) -> AgentLoginStart {
-        let login_id = new_id();
-        let name = zeron_proto::providers::provider_name(harness);
-        let state = Arc::new(Mutex::new(TaskLoginState {
-            message: Some(format!("Installing {name} on this computer…")),
-            requester: requester.map(str::to_string),
-            ..Default::default()
-        }));
-        let inner: Arc<Mutex<Option<String>>> = Arc::default();
-        let (provider, requester) = (provider.map(str::to_string), requester.map(str::to_string));
-        let (this, task_state, task_inner) = (self.clone(), state.clone(), inner.clone());
-        let handle = tokio::spawn(async move {
-            let outcome = async {
-                if let Err(error) = this.install_agent(harness).await {
-                    tracing::warn!(?harness, %error, "installing an agent for its sign-in failed");
-                    return Err(format!(
-                        "Couldn't install {name} on this computer ({error}) — install it first, \
-                         then sign in again."
-                    ));
-                }
-                lock(&task_state).message = None;
-                let start = this
-                    .start_installed_login(harness, provider.as_deref(), requester.as_deref())
-                    .await
-                    .map_err(|error| error.to_string())?;
-                *lock(&task_inner) = Some(start.login_id.clone());
-                if !start.url.is_empty() {
-                    lock(&task_state).url = Some(start.url);
-                }
-                loop {
-                    let poll = this
-                        .poll_login(&start.login_id)
-                        .await
-                        .map_err(|error| error.to_string())?;
-                    let finished = {
-                        let mut followed = lock(&task_state);
-                        if poll.url.is_some() {
-                            followed.url = poll.url;
-                        }
-                        followed.code = poll.code;
-                        match poll.status {
-                            AgentLoginStatus::Pending => {
-                                followed.message = poll.message;
-                                None
-                            }
-                            AgentLoginStatus::Done => Some(Ok(())),
-                            AgentLoginStatus::Error => Some(Err(poll
-                                .message
-                                .unwrap_or_else(|| format!("The {name} sign-in failed.")))),
-                        }
-                    };
-                    if let Some(finished) = finished {
-                        return finished;
-                    }
-                    tokio::time::sleep(INSTALLED_SIGN_IN_POLL).await;
-                }
-            }
-            .await;
-            *lock(&task_inner) = None;
-            lock(&task_state).outcome = Some(outcome);
-        });
-        lock(&self.inner.flows).insert(
-            login_id.clone(),
-            LoginFlow::Installing {
-                harness,
-                started_at: Instant::now(),
-                state,
-                handle,
-                inner,
-            },
-        );
-        AgentLoginStart {
-            login_id,
-            url: String::new(),
-            mode: AgentLoginMode::Browser,
-            callback_port: None,
-        }
-    }
-
-    fn reap_installing_flows(&self, harness: HarnessId) {
-        let stale: Vec<String> = lock(&self.inner.flows)
-            .iter()
-            .filter(|(_, f)| {
-                matches!(f, LoginFlow::Installing { harness: h, .. } if *h == harness)
-            })
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in stale {
-            self.cancel_login(&id);
         }
     }
 
@@ -2084,11 +1937,9 @@ impl AgentAccounts {
     ) -> Result<AgentLoginStart, EngineError> {
         self.reap_spawned_flows(HarnessId::Antigravity);
         if !self.agent_installed(HarnessId::Antigravity) {
-            if let Err(error) = self.install_agent(HarnessId::Antigravity).await {
-                return Err(EngineError::Other(format!(
-                    "Couldn't install Antigravity's sign-in on this computer: {error}"
-                )));
-            }
+            return Err(EngineError::Other(
+                "Antigravity is not installed on this computer. Install it yourself, then sign in again.".into(),
+            ));
         }
         let acp = self
             .acp_harness(HarnessId::Antigravity)
@@ -2497,11 +2348,19 @@ impl AgentAccounts {
         let acp = self
             .acp_harness(HarnessId::Antigravity)
             .unwrap_or_else(zeron_harness::AcpHarness::antigravity);
+        let options = zeron_harness::acp::SignInOptions {
+            browser,
+            env: home
+                .iter()
+                .map(|home| ("GEMINI_HOME".into(), home.as_os_str().to_owned()))
+                .collect(),
+            ..Default::default()
+        };
         let task_state = state.clone();
         let handle = tokio::spawn(async move {
             let progress_state = task_state.clone();
             let mut outcome = acp
-                .sign_in(browser, move |progress| {
+                .sign_in_with(options, move |progress| {
                     if let zeron_harness::acp::SignInProgress::OpenBrowser(url) = progress {
                         lock(&progress_state).url = Some(url);
                     }
@@ -2847,7 +2706,7 @@ impl AgentAccounts {
                         callback_port: None,
                     });
                 }
-                Some(LoginFlow::Task { .. } | LoginFlow::Installing { .. }) => {
+                Some(LoginFlow::Task { .. }) => {
                     unreachable!("task logins poll above")
                 }
                 Some(LoginFlow::Spawned {
@@ -2956,7 +2815,7 @@ impl AgentAccounts {
 
     fn poll_task_login(&self, login_id: &str) -> Option<AgentLoginPoll> {
         let state = match lock(&self.inner.flows).get(login_id) {
-            Some(LoginFlow::Task { state, .. } | LoginFlow::Installing { state, .. }) => {
+            Some(LoginFlow::Task { state, .. }) => {
                 state.clone()
             }
             _ => return None,
@@ -3090,19 +2949,6 @@ impl AgentAccounts {
                     let _ = std::fs::remove_dir_all(&home);
                 }
             }
-            Some(LoginFlow::Installing {
-                handle,
-                inner,
-                harness,
-                ..
-            }) => {
-                tracing::info!(%login_id, ?harness, "agent install for its sign-in cancelled");
-                handle.abort();
-                let started = lock(&inner).take();
-                if let Some(started) = started {
-                    self.cancel_login(&started);
-                }
-            }
             Some(LoginFlow::AntigravityPaste { login, home, .. }) => {
                 tracing::info!(%login_id, "Antigravity paste sign-in cancelled");
                 if let Ok(handle) = tokio::runtime::Handle::try_current() {
@@ -3127,7 +2973,7 @@ impl AgentAccounts {
                 return false;
             }
             match flow {
-                LoginFlow::Task { state, .. } | LoginFlow::Installing { state, .. } => {
+                LoginFlow::Task { state, .. } => {
                     lock(state).outcome.is_none()
                 }
                 // A spawned CLI can finish before its credentials are adopted

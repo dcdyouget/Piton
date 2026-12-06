@@ -5,8 +5,6 @@ use std::time::Duration;
 
 use futures::StreamExt;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-use tokio::io::AsyncWriteExt;
 use zeron_proto::RegistryAgent;
 
 use crate::HarnessError;
@@ -17,12 +15,6 @@ pub const ICON_ORIGIN: &str = "https://cdn.agentclientprotocol.com/";
 const MAX_INDEX_BYTES: usize = 1024 * 1024;
 const MAX_AGENTS: usize = 512;
 pub const MAX_ICON_BYTES: usize = 16 * 1024;
-const MAX_ARCHIVE_BYTES: u64 = 1024 * 1024 * 1024;
-const MAX_EXTRACTED_BYTES: u64 = 3 * 1024 * 1024 * 1024;
-const MAX_ARCHIVE_ENTRIES: usize = 20_000;
-const STALL_TIMEOUT: Duration = Duration::from_secs(60);
-const UV_TIMEOUT: Duration = Duration::from_secs(600);
-const MARKER: &str = ".piton-install-ok";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
@@ -393,7 +385,7 @@ pub fn launch(agent: RegistryAgent) -> Result<(PathBuf, Vec<String>, Vec<(String
     })?;
     if !record.program.is_file() {
         return Err(HarnessError::NotInstalled(format!(
-            "{}'s install is missing ({}); add it again",
+            "{}'s executable is missing ({}); install it yourself, then reconnect its command",
             record.name,
             record.program.display()
         )));
@@ -612,95 +604,6 @@ pub fn remove(agent: RegistryAgent) -> Result<(), HarnessError> {
     }
 }
 
-pub async fn install(entry: &Entry, icon_svg: Option<String>) -> Result<Record, HarnessError> {
-    let agent = RegistryAgent::new(&entry.id)
-        .ok_or_else(|| HarnessError::Install(format!("{:?} isn't a registry id", entry.id)))?;
-    if built_in(&entry.id).is_some() {
-        return Err(HarnessError::Install(format!("{} is built in", entry.name)));
-    }
-    if !valid(entry) {
-        return Err(HarnessError::Install(format!("{}'s registry entry isn't usable", entry.name)));
-    }
-    let choice = choose(entry).ok_or_else(|| {
-        HarnessError::NotInstalled(format!("{} has no build for this device", entry.name))
-    })?;
-    let dir = agent_dir(agent)
-        .ok_or_else(|| HarnessError::Install("no data directory for agents on this device".into()))?;
-    std::fs::create_dir_all(&dir)?;
-    let _guard = crate::adapter_install::install_lock().lock().await;
-    let version_dir = dir.join(safe_component(&entry.version));
-    let in_place = choice.kind() == Kind::Uvx;
-    let tmp = if in_place {
-        version_dir.clone()
-    } else {
-        dir.join(format!(".tmp-{}-{}", safe_component(&entry.version), std::process::id()))
-    };
-    let _ = std::fs::remove_dir_all(&tmp);
-    std::fs::create_dir_all(&tmp)?;
-    let staged = stage(entry, &choice, &tmp).await;
-    let (relative, verified) = match staged {
-        Ok(found) => found,
-        Err(e) => {
-            let _ = std::fs::remove_dir_all(&tmp);
-            return Err(e);
-        }
-    };
-    std::fs::write(tmp.join(MARKER), &entry.version)?;
-    if !in_place {
-        if version_dir.exists() {
-            let _ = std::fs::remove_dir_all(&version_dir);
-        }
-        crate::adapter_install::rename_into_place(&tmp, &version_dir).await?;
-    }
-    let (args, env) = match &choice {
-        Choice::Binary(t) => (t.args.clone(), t.env.clone()),
-        Choice::Npx(p) | Choice::Uvx(p) => (p.args.clone(), p.env.clone()),
-    };
-    let record = Record {
-        id: entry.id.clone(),
-        name: entry.name.clone(),
-        version: entry.version.clone(),
-        kind: choice.kind(),
-        description: entry.description.clone(),
-        authors: entry.authors.clone(),
-        program: version_dir.join(relative),
-        args,
-        env,
-        icon_svg,
-        verified,
-    };
-    let previous = record_in(&dir).map(|r| r.program);
-    write_record(&dir, &record)?;
-    if let Ok(children) = std::fs::read_dir(&dir) {
-        let running = crate::acp::running_command_lines();
-        for child in children.filter_map(Result::ok) {
-            let path = child.path();
-            let kept = path == version_dir
-                || version_in_use(&path, running.as_deref())
-                || previous.as_ref().is_some_and(|p| p.starts_with(&path));
-            if path.is_dir() && !kept && !child.file_name().to_string_lossy().starts_with('.') {
-                let _ = std::fs::remove_dir_all(path);
-            }
-        }
-    }
-    Ok(record)
-}
-
-fn version_in_use(version_dir: &Path, running: Option<&[String]>) -> bool {
-    running.is_none_or(|lines| {
-        let dir = version_dir.to_string_lossy();
-        lines.iter().any(|line| line.contains(&*dir))
-    })
-}
-
-fn safe_component(text: &str) -> String {
-    text.chars()
-        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+') { c } else { '_' })
-        .collect::<String>()
-        .trim_start_matches('.')
-        .to_owned()
-}
-
 fn write_record(dir: &Path, record: &Record) -> Result<(), HarnessError> {
     let tmp = dir.join(format!(".agent.json.{}", std::process::id()));
     let mut file = std::fs::File::create(&tmp)?;
@@ -708,290 +611,6 @@ fn write_record(dir: &Path, record: &Record) -> Result<(), HarnessError> {
     file.sync_all()?;
     drop(file);
     std::fs::rename(&tmp, dir.join("agent.json"))?;
-    Ok(())
-}
-
-async fn stage(entry: &Entry, choice: &Choice<'_>, tmp: &Path) -> Result<(PathBuf, bool), HarnessError> {
-    match choice {
-        Choice::Binary(t) => {
-            let download = tmp.join(".download");
-            download_checked(&t.archive, t.sha256.as_deref(), &download, &entry.name).await?;
-            let cmd = relative_cmd(&t.cmd)
-                .ok_or_else(|| HarnessError::Install(format!("{}'s command leaves its archive", entry.name)))?;
-            let url = t.archive.split(['?', '#']).next().unwrap_or_default().to_ascii_lowercase();
-            let (from, to) = (download.clone(), tmp.to_owned());
-            let cmd_name = cmd.clone();
-            tokio::task::spawn_blocking(move || extract(&url, &from, &to, &cmd_name))
-                .await
-                .map_err(|e| HarnessError::Install(format!("extraction task failed: {e}")))??;
-            let _ = std::fs::remove_file(&download);
-            let program = tmp.join(&cmd);
-            let inside = program
-                .canonicalize()
-                .ok()
-                .zip(tmp.canonicalize().ok())
-                .is_some_and(|(p, root)| p.starts_with(root));
-            if !program.is_file() || !inside {
-                return Err(HarnessError::Install(format!(
-                    "{}'s download has no {} in it",
-                    entry.name, t.cmd
-                )));
-            }
-            make_executable(&program)?;
-            Ok((cmd, t.sha256.is_some()))
-        }
-        Choice::Npx(p) => {
-            let (name, version) = npm_pin(&p.package)
-                .ok_or_else(|| HarnessError::Install(format!("{} isn't pinned", p.package)))?;
-            let npm = crate::adapter_install::find_npm().ok_or_else(|| {
-                HarnessError::NotInstalled(format!("Node.js (npm), to install {}", entry.name))
-            })?;
-            let pin = crate::adapter_install::NpmPin {
-                name: Box::leak(name.to_owned().into_boxed_str()),
-                version: Box::leak(version.to_owned().into_boxed_str()),
-            };
-            let cache = agents_root().map(|r| r.join(".npm-cache")).unwrap_or_else(|| tmp.join(".npm-cache"));
-            crate::adapter_install::install_into(&npm, &pin, tmp, &cache, &entry.name, true).await?;
-            let bin = name.rsplit('/').next().unwrap_or(name);
-            let entry_path = crate::adapter_install::bin_entry(tmp, &pin, bin).ok_or_else(|| {
-                HarnessError::Install(format!("{} has nothing to run", p.package))
-            })?;
-            let relative = entry_path
-                .strip_prefix(tmp)
-                .map(Path::to_path_buf)
-                .map_err(|_| HarnessError::Install(format!("{}'s entry leaves its install", p.package)))?;
-            Ok((relative, false))
-        }
-        Choice::Uvx(p) => {
-            let (name, _) = uv_pin(&p.package)
-                .ok_or_else(|| HarnessError::Install(format!("{} isn't pinned", p.package)))?;
-            let uv = find_uv()
-                .ok_or_else(|| HarnessError::NotInstalled(format!("uv, to install {}", entry.name)))?;
-            let mut cmd = crate::process::Command::new(&uv);
-            cmd.args(["tool", "install", "--force", "--quiet", &p.package])
-                .env("UV_TOOL_DIR", tmp.join("tools"))
-                .env("UV_TOOL_BIN_DIR", tmp.join("bin"))
-                .stdin(crate::process::Stdio::null())
-                .stdout(crate::process::Stdio::piped())
-                .stderr(crate::process::Stdio::piped())
-                .kill_on_drop(true);
-            crate::compose_child_path(&mut cmd, &uv);
-            let output = tokio::time::timeout(UV_TIMEOUT, cmd.output())
-                .await
-                .map_err(|_| HarnessError::Install(format!("uv took too long to install {}", entry.name)))??;
-            if !output.status.success() {
-                let err = String::from_utf8_lossy(&output.stderr);
-                return Err(HarnessError::Install(format!(
-                    "uv couldn't install {}: {}",
-                    p.package,
-                    err.trim().lines().last().unwrap_or("no reason given")
-                )));
-            }
-            let exe = |n: &str| if cfg!(windows) { format!("{n}.exe") } else { n.to_owned() };
-            let bin = tmp.join("bin");
-            let named = bin.join(exe(name));
-            let program = if named.is_file() {
-                named
-            } else {
-                let mut found: Vec<PathBuf> = std::fs::read_dir(&bin)
-                    .into_iter()
-                    .flatten()
-                    .filter_map(Result::ok)
-                    .map(|e| e.path())
-                    .filter(|p| p.is_file() || p.is_symlink())
-                    .collect();
-                found.sort();
-                if found.len() != 1 {
-                    return Err(HarnessError::Install(format!("{} installed no single command to run", p.package)));
-                }
-                found.remove(0)
-            };
-            Ok((program.strip_prefix(tmp).map(Path::to_path_buf).unwrap_or(program), false))
-        }
-    }
-}
-
-async fn download_checked(url: &str, sha256: Option<&str>, dest: &Path, name: &str) -> Result<(), HarnessError> {
-    let failed = |detail: String| HarnessError::Install(format!("{name}'s download didn't finish: {detail}"));
-    if !safe_url(url) {
-        return Err(failed("not an https address".into()));
-    }
-    let client = reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|e| failed(e.to_string()))?;
-    let response = client
-        .get(url)
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(|e| failed(e.to_string()))?;
-    if response.content_length().is_some_and(|n| n > MAX_ARCHIVE_BYTES) {
-        return Err(failed("it's larger than Piton takes".into()));
-    }
-    let mut body = response.bytes_stream();
-    let mut file = tokio::fs::File::create(dest).await?;
-    let mut received = 0_u64;
-    let mut digest = Sha256::new();
-    loop {
-        let chunk = tokio::time::timeout(STALL_TIMEOUT, body.next())
-            .await
-            .map_err(|_| failed(format!("no data for {}s", STALL_TIMEOUT.as_secs())))?;
-        match chunk {
-            Some(Ok(bytes)) => {
-                received = received.saturating_add(bytes.len() as u64);
-                if received > MAX_ARCHIVE_BYTES {
-                    return Err(failed("it's larger than Piton takes".into()));
-                }
-                digest.update(&bytes);
-                file.write_all(&bytes).await?;
-            }
-            Some(Err(e)) => return Err(failed(e.to_string())),
-            None => break,
-        }
-    }
-    file.flush().await?;
-    let actual = format!("{:x}", digest.finalize());
-    if let Some(expected) = sha256
-        && !actual.eq_ignore_ascii_case(expected)
-    {
-        return Err(HarnessError::Install(format!(
-            "{name}'s download doesn't match the registry's checksum (expected {expected}, got {actual})"
-        )));
-    }
-    Ok(())
-}
-
-fn extract(url: &str, archive: &Path, dest: &Path, cmd: &Path) -> Result<(), HarnessError> {
-    let file = || std::fs::File::open(archive);
-    if url.ends_with(".zip") {
-        return extract_zip(archive, dest);
-    }
-    if url.ends_with(".tar.gz") || url.ends_with(".tgz") {
-        return extract_tar(flate2::read::GzDecoder::new(file()?), dest);
-    }
-    if url.ends_with(".tar.bz2") || url.ends_with(".tbz2") || url.ends_with(".tbz") {
-        return extract_tar(bzip2::read::BzDecoder::new(file()?), dest);
-    }
-    if url.ends_with(".tar") {
-        return extract_tar(file()?, dest);
-    }
-    if url.ends_with(".tar.xz") || url.ends_with(".txz") || url.ends_with(".dmg") || url.ends_with(".pkg") || url.ends_with(".msi") {
-        return Err(HarnessError::Install("the build comes in a format Piton can't unpack".into()));
-    }
-    let target = dest.join(cmd);
-    if let Some(parent) = target.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    std::fs::rename(archive, &target).or_else(|_| std::fs::copy(archive, &target).map(|_| ()))?;
-    Ok(())
-}
-
-fn enclosed(dest: &Path, name: &Path) -> Result<PathBuf, HarnessError> {
-    use std::path::Component;
-    let mut out = PathBuf::new();
-    for part in name.components() {
-        match part {
-            Component::Normal(p) => out.push(p),
-            Component::CurDir => {}
-            _ => return Err(HarnessError::Install(format!("the archive has an unsafe path ({})", name.display()))),
-        }
-    }
-    Ok(dest.join(out))
-}
-
-fn extract_tar(reader: impl std::io::Read, dest: &Path) -> Result<(), HarnessError> {
-    let bad = |e: std::io::Error| HarnessError::Install(format!("the archive is damaged: {e}"));
-    let mut archive = tar::Archive::new(reader);
-    let mut total = 0_u64;
-    for (count, entry) in archive.entries().map_err(bad)?.enumerate() {
-        if count >= MAX_ARCHIVE_ENTRIES {
-            return Err(HarnessError::Install("the archive has too many files".into()));
-        }
-        let mut entry = entry.map_err(bad)?;
-        let path = entry.path().map_err(bad)?.into_owned();
-        let output = enclosed(dest, &path)?;
-        let kind = entry.header().entry_type();
-        if kind.is_dir() {
-            std::fs::create_dir_all(&output)?;
-            continue;
-        }
-        if kind.is_pax_global_extensions() || kind.is_pax_local_extensions() || kind.is_gnu_longname() {
-            continue;
-        }
-        if !kind.is_file() {
-            return Err(HarnessError::Install(format!("the archive has a link or special file ({})", path.display())));
-        }
-        total = total.saturating_add(entry.size());
-        if total > MAX_EXTRACTED_BYTES {
-            return Err(HarnessError::Install("the archive unpacks larger than Piton takes".into()));
-        }
-        if let Some(parent) = output.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let mut out = std::fs::File::create(&output)?;
-        std::io::copy(&mut entry, &mut out)?;
-        #[cfg(unix)]
-        if let Ok(mode) = entry.header().mode() {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&output, std::fs::Permissions::from_mode(mode & 0o755 | 0o600));
-        }
-    }
-    Ok(())
-}
-
-fn extract_zip(archive: &Path, dest: &Path) -> Result<(), HarnessError> {
-    let mut zip = zip::ZipArchive::new(std::fs::File::open(archive)?)
-        .map_err(|e| HarnessError::Install(format!("the archive is damaged: {e}")))?;
-    if zip.len() > MAX_ARCHIVE_ENTRIES {
-        return Err(HarnessError::Install("the archive has too many files".into()));
-    }
-    let mut total = 0_u64;
-    for i in 0..zip.len() {
-        let mut entry = zip
-            .by_index(i)
-            .map_err(|e| HarnessError::Install(format!("the archive is damaged: {e}")))?;
-        let name = entry
-            .enclosed_name()
-            .ok_or_else(|| HarnessError::Install("the archive has an unsafe path".into()))?;
-        let output = enclosed(dest, &name)?;
-        if let Some(mode) = entry.unix_mode()
-            && !matches!(mode & 0o170000, 0 | 0o040000 | 0o100000)
-        {
-            return Err(HarnessError::Install(format!("the archive has a link or special file ({})", name.display())));
-        }
-        if entry.is_dir() {
-            std::fs::create_dir_all(&output)?;
-            continue;
-        }
-        total = total.saturating_add(entry.size());
-        if total > MAX_EXTRACTED_BYTES {
-            return Err(HarnessError::Install("the archive unpacks larger than Piton takes".into()));
-        }
-        if let Some(parent) = output.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        let mut out = std::fs::File::create(&output)?;
-        std::io::copy(&mut entry, &mut out)?;
-        #[cfg(unix)]
-        if let Some(mode) = entry.unix_mode() {
-            use std::os::unix::fs::PermissionsExt;
-            let _ = std::fs::set_permissions(&output, std::fs::Permissions::from_mode(mode & 0o755 | 0o600));
-        }
-    }
-    Ok(())
-}
-
-fn make_executable(path: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        let mut permissions = std::fs::metadata(path)?.permissions();
-        permissions.set_mode(permissions.mode() | 0o755);
-        std::fs::set_permissions(path, permissions)?;
-    }
-    #[cfg(not(unix))]
-    let _ = path;
     Ok(())
 }
 
@@ -1106,16 +725,6 @@ mod tests {
     }
 
     #[test]
-    fn a_version_a_chat_runs_from_is_kept() {
-        let dir = std::path::Path::new("/data/acp-registry/agent/1.0.0");
-        let running = |line: &str| vec![line.to_owned()];
-        assert!(version_in_use(dir, Some(&running("/data/acp-registry/agent/1.0.0/bin/agent --acp"))));
-        assert!(!version_in_use(dir, Some(&running("/data/acp-registry/agent/2.0.0/bin/agent --acp"))));
-        assert!(!version_in_use(dir, Some(&[])));
-        assert!(version_in_use(dir, None));
-    }
-
-    #[test]
     fn the_index_keeps_every_entry_that_holds_up() {
         let entries = parse_index(&serde_json::to_vec(&index()).unwrap()).unwrap();
         let ids: Vec<&str> = entries.iter().map(|e| e.id.as_str()).collect();
@@ -1192,28 +801,7 @@ mod tests {
     }
 
     #[test]
-    fn tar_archives_unpack_inside_and_refuse_links() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut built = tar::Builder::new(Vec::new());
-        let mut header = tar::Header::new_gnu();
-        header.set_size(4);
-        header.set_mode(0o755);
-        header.set_cksum();
-        built.append_data(&mut header, "pkg/agent", &b"#!/x"[..]).unwrap();
-        let bytes = built.into_inner().unwrap();
-        extract_tar(&bytes[..], dir.path()).unwrap();
-        assert!(dir.path().join("pkg/agent").is_file());
-
-        let mut linked = tar::Builder::new(Vec::new());
-        let mut header = tar::Header::new_gnu();
-        header.set_entry_type(tar::EntryType::Symlink);
-        header.set_size(0);
-        header.set_cksum();
-        linked.append_link(&mut header, "evil", "/etc/passwd").unwrap();
-        let bytes = linked.into_inner().unwrap();
-        assert!(extract_tar(&bytes[..], dir.path()).is_err());
-        assert!(enclosed(dir.path(), Path::new("../x")).is_err());
-        assert!(enclosed(dir.path(), Path::new("/etc/x")).is_err());
+    fn registry_commands_remain_inside_their_archive() {
         assert_eq!(relative_cmd("./goose-package\\goose.exe"), Some(PathBuf::from("goose-package/goose.exe")));
         assert_eq!(relative_cmd("../sh"), None);
         assert_eq!(relative_cmd("C:/x"), None);

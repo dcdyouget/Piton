@@ -38,7 +38,31 @@ const TOOL_USAGE: &str = "\
 Usage:
   piton tool list [--search <query>] [--json]
   piton tool schema <name> [--json]
-  piton tool call <name> [<json_args>] [--stdin] [--json]";
+  piton tool call <name> [<json_args>] [--stdin] [--json]
+
+Chat/session operations are unavailable through this CLI. Use your provider's native subagents for delegation when available.";
+
+// Keep this client-side: an older engine may still advertise these tools.
+// Exact builtin names leave external MCP and plugin namespaces unchanged.
+const CLI_UNAVAILABLE_TOOLS: &[&str] = &[
+    "list_chats", "get_chat", "read_chat", "create_chat", "create_chats",
+    "send_message", "send_messages", "wait_for_turn", "respond_to_input",
+    "interrupt_chat", "archive_chat", "task_status", "cancel_task",
+    "piton_discover", "piton_call", // MCP bridge entry points, not CLI tools.
+];
+
+fn unavailable_cli_tool(name: &str) -> bool {
+    CLI_UNAVAILABLE_TOOLS.iter().any(|blocked| name.trim().eq_ignore_ascii_case(blocked))
+}
+
+fn check_cli_tool(name: &str) -> anyhow::Result<()> {
+    if matches!(name.trim(), "piton_discover" | "piton_call") {
+        anyhow::bail!("Use `piton tool list/schema/call` for Piton tools or `piton mcp tools/schema/call` for external tools; `{name}` is an MCP bridge entry point.");
+    }
+    anyhow::ensure!(!unavailable_cli_tool(name),
+        "Piton chat/session tool '{name}' is unavailable through the CLI. Use your provider's native subagents for delegation when available.");
+    Ok(())
+}
 
 pub fn try_fast_path() -> Option<anyhow::Result<()>> {
     let mut os_args = std::env::args_os().skip(1);
@@ -123,6 +147,11 @@ pub fn run_tool_command(args: &[String]) -> anyhow::Result<()> {
     if wants_help(args) {
         writeln!(stdout, "{TOOL_USAGE}")?;
         return Ok(());
+    }
+    if matches!(args.first().map(String::as_str), Some("schema" | "call"))
+        && let Some(name) = args.iter().skip(1).find(|arg| !arg.starts_with('-'))
+    {
+        check_cli_tool(name)?;
     }
     let endpoint = ClientEndpoint::from_env()?;
     exec_tool(&endpoint, args, None, &mut stdout, &mut stderr)
@@ -1103,6 +1132,9 @@ fn exec_tool(
                 .unwrap_or_default()
             {
                 let name = tool.get("name").and_then(Value::as_str).unwrap_or("");
+                if unavailable_cli_tool(name) {
+                    continue;
+                }
                 let desc = tool.get("description").and_then(Value::as_str).unwrap_or("");
                 if let Some(ref q) = needle
                     && !name.to_ascii_lowercase().contains(q)
@@ -1150,6 +1182,7 @@ fn exec_tool(
                 }
             }
             let name = target.ok_or_else(|| anyhow::anyhow!("usage: piton tool schema <name> [--json]"))?;
+            check_cli_tool(name)?;
             let req_id = Value::String(next_rpc_id());
             let rpc_body = json!({
                 "jsonrpc": "2.0",
@@ -1218,6 +1251,7 @@ fn exec_tool(
             if positionals.is_empty() || positionals.len() > 2 {
                 anyhow::bail!("usage: piton tool call <name> [<json_args>] [--stdin] [--json]");
             }
+            check_cli_tool(positionals[0])?;
             let mut arguments =
                 parse_call_arguments(positionals.get(1).copied(), use_stdin, stdin_override)?;
             resolve_cli_relative_tool_paths(positionals[0], &mut arguments);
@@ -1378,6 +1412,27 @@ mod tests {
     use crate::http::{McpHttpServer, ToolsFactory};
     use crate::pool::{ExternalMcpPool, PoolFuture};
     use crate::tools::Tools;
+
+    #[test]
+    fn cli_session_tools_and_bridge_bypasses_fail_before_transport_or_stdin() {
+        let endpoint = ClientEndpoint::parse("http://127.0.0.1:9/mcp", "unused".into()).unwrap();
+        for name in CLI_UNAVAILABLE_TOOLS {
+            for args in [
+                vec!["schema".into(), name.to_uppercase(), "--json".into()],
+                vec!["call".into(), (*name).into(), "--stdin".into()],
+                vec!["call".into(), (*name).into(), r#"{"kind":"chat","peer":true}"#.into()],
+            ] {
+                let error = exec_tool(&endpoint, &args, Some("not JSON"), &mut Vec::new(), &mut Vec::new())
+                    .unwrap_err().to_string();
+                assert!(error.contains("CLI") || error.contains("MCP bridge"), "{name}: {error}");
+            }
+            assert!(run_tool_command(&["schema".into(), (*name).into()]).is_err());
+        }
+        for name in ["whoami", "run_command", "command_output", "stop_command", "list_commands",
+            "wait_on_background", "show_visual", "show_image", "mcp_call", "mcp_tools", "plugin.slack.send_message"] {
+            assert!(!unavailable_cli_tool(name), "{name}");
+        }
+    }
     use crate::zeron::{Origin, Zeron};
 
     struct FakePool;
@@ -1557,6 +1612,11 @@ mod tests {
             let text = String::from_utf8(out).unwrap();
             assert!(text.contains("slack_send_message"), "{text}");
             assert!(!text.contains("slack_add_reaction"), "{text}");
+
+            let mut out = Vec::new();
+            exec_mcp(&ep, &["call".into(), "slack".into(), "create_chat".into()],
+                Some(""), &mut out, &mut err).unwrap();
+            assert!(!out.is_empty(), "an external tool can share a blocked builtin's name");
 
             let mut out = Vec::new();
             exec_mcp(
@@ -1773,6 +1833,14 @@ mod tests {
             assert!(text.contains("whoami"), "{text}");
             assert!(text.contains("list_devices"), "{text}");
             assert!(!text.contains("piton_discover"), "{text}");
+            for name in CLI_UNAVAILABLE_TOOLS {
+                assert!(!text.lines().any(|line| line.split('\t').next() == Some(*name)), "{name}: {text}");
+            }
+
+            let mut out = Vec::new();
+            exec_tool(&ep_for_mcp, &["list".into(), "--json".into()], Some(""), &mut out, &mut err).unwrap();
+            let listed: Value = serde_json::from_slice(&out).unwrap();
+            assert!(listed["tools"].as_array().unwrap().iter().all(|tool| !unavailable_cli_tool(tool["name"].as_str().unwrap())));
 
             let mut out = Vec::new();
             exec_tool(

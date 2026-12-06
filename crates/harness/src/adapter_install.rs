@@ -406,69 +406,6 @@ pub(crate) fn windows_handle_busy(error: &std::io::Error) -> bool {
     matches!(error.raw_os_error(), Some(5 | 32 | 33))
 }
 
-pub(crate) async fn ensure_installed(
-    pin: NpmPin,
-    bin_name: &str,
-    display_name: &str,
-) -> Result<PathBuf, HarnessError> {
-    if let Some(entry) = installed_entry(&pin, bin_name) {
-        return Ok(entry);
-    }
-    let _guard = install_lock().lock().await;
-    if let Some(entry) = installed_entry(&pin, bin_name) {
-        return Ok(entry);
-    }
-
-    let Some(npm) = find_npm() else {
-        return Err(HarnessError::NotInstalled(format!(
-            "npm (required to install the {display_name} ACP adapter {}; searched \
-             PATH, the login shell's PATH, and fnm/nvm/volta/pnpm/bun install dirs)",
-            pin.spec()
-        )));
-    };
-    let root = adapters_root().ok_or_else(|| {
-        HarnessError::Install("cannot locate a platform data directory for managed adapters".into())
-    })?;
-    let final_dir = install_dir_in(&root, &pin);
-    let tmp_dir = root.join(format!(
-        ".tmp-{}-{}-{}",
-        pin.dir_name(),
-        pin.version,
-        std::process::id()
-    ));
-    let cache_dir = root.join(".npm-cache");
-    let install = install_into(&npm, &pin, &tmp_dir, &cache_dir, display_name, false).await;
-    if let Err(e) = install {
-        let _ = std::fs::remove_dir_all(&tmp_dir);
-        return Err(e);
-    }
-    if bin_entry(&tmp_dir, &pin, bin_name).is_none() {
-        let _ = std::fs::remove_dir_all(&tmp_dir);
-        return Err(HarnessError::Install(format!(
-            "npm install {} completed but the package has no runnable bin entry",
-            pin.spec()
-        )));
-    }
-    std::fs::write(tmp_dir.join(OK_MARKER), pin.version)?;
-    if let Some(parent) = final_dir.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    if rename_into_place(&tmp_dir, &final_dir).await.is_err() {
-        if installed_entry(&pin, bin_name).is_none() {
-            let _ = std::fs::remove_dir_all(&final_dir);
-            rename_into_place(&tmp_dir, &final_dir).await?;
-        } else {
-            let _ = std::fs::remove_dir_all(&tmp_dir);
-        }
-    }
-    installed_entry(&pin, bin_name).ok_or_else(|| {
-        HarnessError::Install(format!(
-            "install of {} finished but its bin entry did not resolve",
-            pin.spec()
-        ))
-    })
-}
-
 pub(crate) fn installed_shim(pin: &NpmPin, shim_name: &str, contents: &str) -> Option<PathBuf> {
     let dir = install_dir(pin)?;
     if !dir.join(OK_MARKER).exists() {

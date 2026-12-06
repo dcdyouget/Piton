@@ -8,12 +8,19 @@ use zeron_harness::{AcpHarness, Harness, HarnessError, RunControls};
 use zeron_proto::{RunRequest, SandboxLevel};
 
 #[tokio::test]
-async fn silent_npm_enoent_death_surfaces_decoded_error() {
+async fn missing_provider_never_invokes_npm() {
     let dir = tempfile::tempdir().unwrap();
     let bin = dir.path().join("bin");
     std::fs::create_dir(&bin).unwrap();
     let npm = bin.join("npm");
-    std::fs::write(&npm, "#!/bin/sh\nexit 254\n").unwrap();
+    std::fs::write(
+        &npm,
+        format!(
+            "#!/bin/sh\n: > '{}'\nexit 254\n",
+            dir.path().join("npm-ran").display()
+        ),
+    )
+    .unwrap();
     std::fs::set_permissions(&npm, std::fs::Permissions::from_mode(0o755)).unwrap();
 
     unsafe {
@@ -59,16 +66,15 @@ async fn silent_npm_enoent_death_surfaces_decoded_error() {
 
     let err = match harness.run(request, controls).await {
         Err(e) => e,
-        Ok(_) => panic!("run() must fail when the adapter install fails"),
+        Ok(_) => panic!("run() must fail when the provider is missing"),
     };
-    let HarnessError::Install(message) = &err else {
-        panic!("expected an Install error, got: {err}");
-    };
-    assert!(message.contains("exit code 254"), "{message}");
-    assert!(message.contains("ENOENT"), "{message}");
-    assert!(message.contains("failed silently"), "{message}");
+    assert!(matches!(err, HarnessError::NotInstalled(_)), "{err}");
     assert!(
-        message.contains("@xai-official/grok"),
-        "names the package: {message}"
+        !dir.path().join("npm-ran").exists(),
+        "provider discovery must not invoke npm"
+    );
+    assert!(
+        !dir.path().join("adapters").exists(),
+        "provider discovery must not create an install"
     );
 }

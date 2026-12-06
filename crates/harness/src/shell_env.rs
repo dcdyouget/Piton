@@ -2,7 +2,15 @@ use std::ffi::{OsStr, OsString};
 use std::sync::OnceLock;
 
 #[cfg_attr(not(unix), allow(dead_code))]
-const CAPTURED_VARS: [&str; 9] = [
+const CAPTURED_VARS: [&str; 17] = [
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
     "SSL_CERT_FILE",
     "SSL_CERT_DIR",
     "NODE_EXTRA_CA_CERTS",
@@ -51,6 +59,29 @@ pub(crate) fn user_path() -> Option<OsString> {
 }
 
 pub(crate) fn child_env_defaults() -> Vec<(OsString, OsString)> {
+    captured_env_defaults()
+        .into_iter()
+        .filter(|(key, _)| !is_proxy_key(key))
+        .collect()
+}
+
+pub(crate) fn proxy_env_defaults() -> Vec<(OsString, OsString)> {
+    captured_env_defaults()
+        .into_iter()
+        .filter(|(key, _)| is_proxy_key(key))
+        .collect()
+}
+
+fn is_proxy_key(key: &OsStr) -> bool {
+    key.to_str().is_some_and(|key| {
+        matches!(
+            key.to_ascii_uppercase().as_str(),
+            "HTTP_PROXY" | "HTTPS_PROXY" | "ALL_PROXY" | "NO_PROXY"
+        )
+    })
+}
+
+fn captured_env_defaults() -> Vec<(OsString, OsString)> {
     let captured = snapshot().map(|s| s.vars.as_slice()).unwrap_or_default();
     defaults_for(
         captured,
@@ -416,6 +447,36 @@ exit 1
             );
             let output = format!("{BEGIN_MARKER}\nLANG=C\n{END_MARKER}\n");
             assert!(parse_snapshot(output.as_bytes()).is_none());
+        }
+
+        #[test]
+        fn captures_proxy_routes_and_bypass_in_both_cases() {
+            let names = [
+                "HTTP_PROXY",
+                "HTTPS_PROXY",
+                "ALL_PROXY",
+                "NO_PROXY",
+                "http_proxy",
+                "https_proxy",
+                "all_proxy",
+                "no_proxy",
+            ];
+            let values = names
+                .iter()
+                .map(|name| format!("{name}=proxy-value\n"))
+                .collect::<String>();
+            let output =
+                format!("{BEGIN_MARKER}\nPATH=/bin\n{values}SECRET_TOKEN=hidden\n{END_MARKER}\n");
+            let snapshot = parse_snapshot(output.as_bytes()).unwrap();
+            assert_eq!(snapshot.vars.len(), names.len());
+            for name in names {
+                assert!(
+                    snapshot
+                        .vars
+                        .iter()
+                        .any(|(key, value)| key == name && value == "proxy-value")
+                );
+            }
         }
 
         #[test]

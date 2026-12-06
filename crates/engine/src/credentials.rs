@@ -160,7 +160,6 @@ pub struct BrokerConfig {
     pub github_repo: Option<String>,
     pub agents: AgentPaths,
     pub env_logins: BTreeSet<String>,
-    pub install_missing: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -241,7 +240,6 @@ impl BrokerConfig {
                 .filter(|name| env(name).is_some())
                 .map(str::to_owned)
                 .collect(),
-            install_missing: true,
             data_dir: data_dir.to_path_buf(),
             claude_config_file: claude_dir
                 .as_ref()
@@ -282,32 +280,10 @@ struct Inner {
     files: tokio::sync::Mutex<FileState>,
     git_identity: tokio::sync::Mutex<Option<(String, GitIdentity)>>,
     refresher: Mutex<Option<tokio::task::JoinHandle<()>>>,
-    codex_check: tokio::sync::Mutex<CodexCheck>,
-    installs: Mutex<HashMap<HarnessId, Arc<tokio::sync::Mutex<InstallCheck>>>>,
     usage_reported: Mutex<HashMap<String, (Instant, String)>>,
     antigravity_proxy: Mutex<Option<antigravity_proxy::AntigravityProxy>>,
     antigravity_proxy_init: tokio::sync::Mutex<()>,
 }
-
-#[derive(Default)]
-enum InstallCheck {
-    #[default]
-    Unchecked,
-    Passed,
-    FailedAt(Instant, String),
-}
-
-const INSTALL_RETRY: Duration = Duration::from_secs(10 * 60);
-
-#[derive(Default)]
-enum CodexCheck {
-    #[default]
-    Unchecked,
-    Passed,
-    FailedAt(Instant),
-}
-
-const CODEX_REPAIR_RETRY: Duration = Duration::from_secs(10 * 60);
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
@@ -334,8 +310,6 @@ impl CredentialBroker {
                 files: tokio::sync::Mutex::new(FileState::default()),
                 git_identity: tokio::sync::Mutex::new(None),
                 refresher: Mutex::new(None),
-                codex_check: tokio::sync::Mutex::new(CodexCheck::Unchecked),
-                installs: Mutex::new(HashMap::new()),
                 usage_reported: Mutex::new(HashMap::new()),
                 antigravity_proxy: Mutex::new(None),
                 antigravity_proxy_init: tokio::sync::Mutex::new(()),
@@ -741,9 +715,6 @@ impl CredentialBroker {
             }
             GrantOutcome::Unavailable(_) => {}
         }
-        if harness == HarnessId::Codex {
-            self.ensure_codex_starts().await;
-        }
         match harness {
             HarnessId::Codex => match self.codex_home().await {
                 Some(home) => {
@@ -762,7 +733,6 @@ impl CredentialBroker {
                 None => return Err(CLAUDE_NOT_SIGNED_IN.into()),
             },
             other if !cloud_credentials(other).is_empty() => {
-                self.ensure_installed(other).await?;
                 self.prepare_agent(other, request).await?;
             }
             _ => {}
@@ -955,26 +925,6 @@ impl CredentialBroker {
             GrantOutcome::NotConnected(_) => Some("none".into()),
             GrantOutcome::Unavailable(_) => None,
         }
-    }
-
-    async fn ensure_codex_starts(&self) {
-        let mut check = self.inner.codex_check.lock().await;
-        match *check {
-            CodexCheck::Passed => return,
-            CodexCheck::FailedAt(at) if at.elapsed() < CODEX_REPAIR_RETRY => return,
-            _ => {}
-        }
-        *check = match zeron_harness::codex::npm_repair::repair().await {
-            Ok(zeron_harness::codex::npm_repair::Repair::NotNeeded) => CodexCheck::Passed,
-            Ok(zeron_harness::codex::npm_repair::Repair::Repaired { version }) => {
-                tracing::info!(%version, "reinstalled Codex with its native binary");
-                CodexCheck::Passed
-            }
-            Err(error) => {
-                tracing::warn!(%error, "Codex is missing its native binary and the reinstall failed");
-                CodexCheck::FailedAt(Instant::now())
-            }
-        };
     }
 
     fn codex_native_login(&self) -> bool {
@@ -1429,68 +1379,6 @@ struct AgentPlan {
 }
 
 impl CredentialBroker {
-    async fn ensure_installed(&self, harness: HarnessId) -> Result<(), String> {
-        if !self.inner.config.install_missing
-            || matches!(
-                harness,
-                HarnessId::ClaudeCode | HarnessId::Codex | HarnessId::Cursor | HarnessId::Mock
-            )
-        {
-            return Ok(());
-        }
-        let slot = lock(&self.inner.installs)
-            .entry(harness)
-            .or_default()
-            .clone();
-        let mut check = slot.lock().await;
-        match &*check {
-            InstallCheck::Passed => return Ok(()),
-            InstallCheck::FailedAt(at, why) if at.elapsed() < INSTALL_RETRY => {
-                return Err(why.clone());
-            }
-            _ => {}
-        }
-        let name = zeron_proto::providers::provider_name(harness);
-        if zeron_harness::install::installed(harness) {
-            *check = InstallCheck::Passed;
-            return Ok(());
-        }
-        if !zeron_harness::install::can_install(harness) {
-            let why = format!(
-                "{name} isn't installed on this Cloud machine, and it has no installer here."
-            );
-            *check = InstallCheck::FailedAt(Instant::now(), why.clone());
-            return Err(why);
-        }
-        tracing::info!(
-            harness = harness.as_str(),
-            "credentials: installing a missing agent CLI"
-        );
-        let started = Instant::now();
-        match zeron_harness::install::install_harness(
-            harness,
-            zeron_harness::CancellationToken::new(),
-        )
-        .await
-        {
-            Ok(()) => {
-                tracing::info!(
-                    harness = harness.as_str(),
-                    elapsed_s = started.elapsed().as_secs(),
-                    "credentials: installed the agent CLI"
-                );
-                *check = InstallCheck::Passed;
-                Ok(())
-            }
-            Err(error) => {
-                tracing::warn!(harness = harness.as_str(), %error, "credentials: installing the agent CLI failed");
-                let why = format!("Couldn't install {name} on this Cloud machine: {error}");
-                *check = InstallCheck::FailedAt(Instant::now(), why.clone());
-                Err(why)
-            }
-        }
-    }
-
     async fn write_agent_file(&self, harness: HarnessId, vault: VaultProvider, grant: &Grant) {
         let _files = self.inner.files.lock().await;
         let agents = self.inner.config.agents.clone();

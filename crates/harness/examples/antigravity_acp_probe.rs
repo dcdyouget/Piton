@@ -9,6 +9,21 @@ async fn main() {
     let harness = zeron_harness::AcpHarness::antigravity();
     println!("installed: {}", harness.installed());
     if std::env::args().any(|arg| arg == "--detect-only") {
+        if let Some(executable) = harness.executable_path() {
+            println!("executable: {}", executable.display());
+            let output = tokio::process::Command::new(&executable)
+                .arg("--version")
+                .env("AGY_CLI_DISABLE_AUTO_UPDATE", "1")
+                .output()
+                .await
+                .expect("read installed version");
+            let version = zeron_harness::acp::antigravity_build_version(&format!(
+                "{}\n{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            ));
+            println!("version: {}", version.as_deref().unwrap_or("unknown"));
+        }
         return;
     }
     if std::env::args().any(|arg| arg == "--managed") {
@@ -22,9 +37,9 @@ async fn main() {
         return;
     }
     let (server, args) = zeron_harness::AcpHarness::antigravity()
-        .resolve_program(true)
+        .resolve_program()
         .await
-        .expect("install or resolve server");
+        .expect("resolve installed server");
     let workspace = std::env::temp_dir().join("antigravity-acp-probe");
     std::fs::create_dir_all(&workspace).unwrap();
     let mut command = tokio::process::Command::new(&server);

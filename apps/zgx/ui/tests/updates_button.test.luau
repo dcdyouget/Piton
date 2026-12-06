@@ -78,7 +78,7 @@ test("the list goes by device, and offers what each row can do", function()
 	app:click("#updates-button")
 	app:frames(10)
 	expect(app:has('"metal"')).to_be(true)
-	expect(app:has('role:button "Update · Claude Code"')).to_be(true)
+	expect(app:has('role:button "View steps · Claude Code"')).to_be(true)
 	expect(app:has('role:button "View steps · Codex"')).to_be(true)
 	expect(app:has('"Offline"')).to_be(true)
 end)
@@ -117,27 +117,13 @@ test("another device's Piton says when it updates there, and what stopping costs
 	expect(app:has('role:button "Update · Piton"')).to_be(true)
 end)
 
-test("Update all says what it will do first, and what it can't reach", function()
-	local app = open({
-		row("here", "Claude Code", "claude-code", "update"),
-		row("metal", "Grok", "grok", "update"),
-		row("metal", "Codex", "codex", "steps"),
-		row("away", "Pi", "pi", "update", false),
-	})
+test("provider reminders never offer update all, even for older engine actions", function()
+	local app = open({ row("here", "Codex", "codex", "update"), row("metal", "Grok", "grok", "update") })
 	app:click("#updates-button")
 	app:frames(10)
-	app:click("#updates-all")
-	app:frames(20)
-	expect(app:has("#updates-review")).to_be(true)
-	expect(app:has('"Update all?"')).to_be(true)
-	expect(app:has('"2 updates across 2 devices"')).to_be(true)
-	expect(app:has('"Not included"')).to_be(true)
-	expect(app:has('"away · Offline"')).to_be(true)
-	expect(app:has('"Agents wait for what\'s running to finish"')).to_be(true)
-	app:click('role:button "Cancel"')
-	app:wait('"never shown, only waited past"', { timeout_ms = 200 })
-	app:frames(10)
-	expect(not app:has("#updates-review") or string.find(app:tree("#updates-review"), " hidden", 1, true) ~= nil).to_be(true)
+	expect(app:has("#updates-all")).to_be(false)
+	expect(app:has('role:button "View steps · Codex"')).to_be(true)
+	expect(app:has('role:button "Update · Codex"')).to_be(false)
 end)
 
 test("a device that says it can't update from here says why, and offers what to run", function()
@@ -189,7 +175,7 @@ test("a Mac another device updated offers to reopen on the new version", functio
 	expect(app:has('role:button "Restart · Piton"')).to_be(true)
 end)
 
-test("the list scrolls under the head, which stays and takes its own presses", function()
+test("provider reminders scroll without an update-all action", function()
 	local many = {}
 	for i = 1, 12 do
 		table.insert(many, row("here", `Agent {i}`, `agent-{i}`, "update"))
@@ -197,17 +183,10 @@ test("the list scrolls under the head, which stays and takes its own presses", f
 	local app = open(many)
 	app:click("#updates-button")
 	app:frames(20)
-	local function y_of(sel: string): number
-		return tonumber(string.match(string.match(app:tree(sel), "[^\n]+") or "", " %-?%d+,(%-?%d+) ")) or 0
-	end
-	local head = y_of("#updates-all")
-	local first = y_of('role:button "Update · Agent 1"')
-	expect(first > head).to_be(true)
-	app:scroll('role:button "Update · Agent 3"', 200)
+	expect(app:has("#updates-all")).to_be(false)
+	app:scroll('role:button "View steps · Agent 3"', 200)
 	app:frames(20)
-	expect(y_of("#updates-all")).to_be(head)
-	expect(y_of('role:button "Update · Agent 1"') < first).to_be(true)
-	expect(app:has('role:button "Update · Agent 12"')).to_be(true)
+	expect(app:has('role:button "View steps · Agent 12"')).to_be(true)
 end)
 
 local function some(n: number): { any }
@@ -247,17 +226,14 @@ test("skipping a row hides it until a newer version, and Undo brings it back", f
 	expect(app:tree("#updates-button")).to_contain("2 updates")
 end)
 
-test("skipping them all from the dialog puts the button away", function()
-	local app = open(some(3))
+test("failed provider updates offer a version check, never retry installation", function()
+	local failed = row("here", "Codex", "codex", "retry")
+	failed.phase = "failed"
+	local app = open({ failed })
 	app:click("#updates-button")
 	app:frames(10)
-	app:click("#updates-all")
-	app:frames(20)
-	app:click('role:button "Skip all"')
-	app:wait('"never shown, only waited past"', { timeout_ms = 300 })
-	app:frames(10)
-	expect(app:has("#updates-button")).to_be(false)
-	expect(app:has("#updates-review")).to_be(false)
+	expect(app:has('role:button "Check again · Codex"')).to_be(true)
+	expect(app:has('role:button "Retry · Codex"')).to_be(false)
 end)
 
 test("what's under way can't be skipped", function()
@@ -301,26 +277,20 @@ test("Skip sits before a row's action, and actions keep the row's end", function
 	local action_start, action_end = span("#update-action-here:codex")
 	expect(skip_end <= action_start).to_be(true)
 	local _, muse_end = span("#update-action-here:muse")
-	local _, grok_end = span("#update-action-here:grok")
 	expect(muse_end).to_be(action_end)
-	expect(grok_end).to_be(action_end)
+	expect(app:has("#update-action-here:grok")).to_be(false)
 	expect(app:has("#update-skip-here:grok")).to_be(false)
 end)
 
-test("no title: Update all alone over the list, and with nothing to run together, no room for it", function()
+test("provider rows keep the same top inset as notices arrive and leave", function()
 	local app = open({ row("here", "Codex", "codex", "update"), row("here", "Grok", "grok", "update") })
 	app:click("#updates-button")
 	app:frames(10)
-	expect(string.find(app:tree(), 'text "Updates"', 1, true)).to_be(nil)
-	expect(app:has("#updates-all")).to_be(true)
-	local function top(sel: string): number
-		return tonumber(string.match(string.match(app:tree(sel), "[^\n]+") or "", " %-?%d+,(%-?%d+) ")) or 0
-	end
-	local with_head = top("#update-row-here:codex")
+	expect(app:has("#updates-all")).to_be(false)
 	app:set_state("updates", { rows = { row("here", "Codex", "codex", "update") } })
 	app:frames(20)
 	expect(app:has("#updates-all")).to_be(false)
-	expect(top("#update-row-here:codex") < with_head).to_be(true)
+	expect(app:has("#update-row-here:codex")).to_be(true)
 end)
 
 test("the panel is as tall as its rows, up to its most", function()

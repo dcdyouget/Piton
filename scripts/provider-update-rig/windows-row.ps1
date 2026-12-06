@@ -4,28 +4,25 @@ param(
   [Parameter(Mandatory)] [string] $Target,
   [Parameter(Mandatory)] [string] $Launcher,
   [int] $Port = 27911,
-  [int] $Seconds = 240,
+  [int] $Seconds = 3,
   [string[]] $ExtraPath = @(),
-  [switch] $CheckOnly,
-  [string] $AfterApply = "",
   [string] $BeforeExe = ""
 )
 $ErrorActionPreference = "Stop"
-$rig = "$env:TEMP\zeron-rig"
+$rig = "$env:TEMP\piton-provider-checks"
 $repo = (Resolve-Path "$PSScriptRoot\..\..").Path
-$exe = if ($Label -eq "after") { "$repo\target\debug\zeron-engine.exe" } else { if ($BeforeExe) { $BeforeExe } else { "$repo\..\zeron-before\target-before\debug\zeron-engine.exe" } }
+$exe = if ($Label -eq "after") { "$repo\target\debug\piton-engine.exe" } else { if ($BeforeExe) { $BeforeExe } else { "$repo\..\zeron-before\target-before\debug\piton-engine.exe" } }
 $c = "$repo\scripts\provider-update-rig\rigclient\target\debug\rigclient.exe"
-if ($Port -eq 27654) { throw "never the real engine's port" }
+if ($Port -in @(27654, 27655, 27871, 28654, 28871)) { throw "never the real engine's port" }
 
-$run = "$rig\runs\$Label-$Row"
-if (Test-Path $run) { Remove-Item -Recurse -Force $run }
+$run = "$rig\runs\$Label-$Row-$([guid]::NewGuid().ToString('N'))"
 $data = "$run\data"; $home_ = "$run\home"
 foreach ($d in $data, $home_, "$home_\AppData\Roaming", "$home_\AppData\Local", "$run\tmp") { New-Item -ItemType Directory -Force $d | Out-Null }
 
 $vars = @{
-  ZERON_DATA_DIR = $data; ZERON_IPC_PORT = "$Port"
-  ZERON_EDGE_URL = "http://127.0.0.1:1"; ZERON_DISABLE_NOTIFICATIONS = "1"; ZERON_AUTO_UPDATE = "0"
-  ZERON_NO_LOGIN_SHELL = "1"
+  PITON_DATA_DIR = $data; PITON_IPC_PORT = "$Port"
+  PITON_EDGE_URL = "http://127.0.0.1:1"; PITON_DISABLE_NOTIFICATIONS = "1"
+  PITON_NO_LOGIN_SHELL = "1"
   USERPROFILE = $home_; HOME = $home_
   APPDATA = "$home_\AppData\Roaming"; LOCALAPPDATA = "$home_\AppData\Local"
   TEMP = "$run\tmp"; TMP = "$run\tmp"
@@ -40,13 +37,21 @@ foreach ($h in $pins.Keys) { $vars[$pins[$h]] = if ($h -eq $Target) { $Launcher 
 $saved = @{}
 foreach ($k in $vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
 $t0 = Get-Date
-$engine = Start-Process -PassThru -NoNewWindow $exe -RedirectStandardOutput "$run\engine.out.log" -RedirectStandardError "$run\engine.err.log"
-foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+try {
+  $engine = Start-Process -PassThru -NoNewWindow $exe -RedirectStandardOutput "$run\engine.out.log" -RedirectStandardError "$run\engine.err.log"
+} finally {
+  foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+}
 "engine pid $($engine.Id) ($Label, $exe) port $Port"
 $engine.Id | Out-File "$run\engine.pid"
 
 $ErrorActionPreference = "Continue"
-function Rc { param([Parameter(ValueFromRemainingArguments)] $rest) $a = $rest | ForEach-Object { "$_".Replace('"', '\"') }; & $c @a 2>&1 | ForEach-Object { "$_" } }
+function Rc {
+  param([Parameter(ValueFromRemainingArguments)] $rest)
+  $a = $rest | ForEach-Object { "$_".Replace('"', '\"') }
+  & $c @a 2>&1 | ForEach-Object { "$_" }
+  if ($LASTEXITCODE -ne 0) { throw "rigclient failed: $($rest[0])" }
+}
 try {
 foreach ($h in "claude-code","codex","cursor","devin","grok","hermes","pi","opencode","antigravity","muse","fx") {
   $on = if ($h -eq $Target) { 'true' } else { 'false' }
@@ -56,22 +61,22 @@ $sw = [Diagnostics.Stopwatch]::StartNew()
 $check = Rc call $Port $data CheckHarnessUpdates "{`"harness`":`"$Target`"}"
 "CHECK ({0:N2}s): {1}" -f $sw.Elapsed.TotalSeconds, ($check -join " ")
 if ("$check" -match 'panicked') { throw "check call failed" }
-if (-not $CheckOnly) {
-  if ($AfterApply) {
-    $job = Start-Job -ScriptBlock { param($c,$p,$d,$t,$s) & $c applywatch $p $d $t $s 2>&1 | ForEach-Object { "$_" } } -ArgumentList $c,$Port,$data,$Target,$Seconds
-    & ([scriptblock]::Create($AfterApply))
-    Receive-Job -Wait -AutoRemoveJob $job | ForEach-Object { "APPLYWATCH $_" }
-  } else {
-    Rc applywatch $Port $data $Target $Seconds
-  }
-}
+$status = ($check -join " ") | ConvertFrom-Json -ErrorAction Stop
+$targetStatus = $status | Where-Object { $_.harness -eq $Target }
+if (-not $targetStatus) { throw "check returned no status for $Target" }
+if ($targetStatus.canApply) { throw "provider check offered an in-app update" }
+Rc watch $Port $data WatchHarnessUpdates "{}" $Seconds $Target
+
 } finally {
   $null = & $c call $Port $data StopEngine "{}"
   if (-not $engine.WaitForExit(20000)) { "engine didn't stop; killing pid $($engine.Id)"; Stop-Process -Id $engine.Id -Force }
   "engine exited after {0:N1}s" -f ((Get-Date) - $t0).TotalSeconds
 }
-$oldPath = $env:PATH; $env:PATH = (@($ExtraPath) + @("C:\Windows\System32", "C:\Windows")) -join ";"
-$va = if ($Target -eq "grok") { "version" } else { "--version" }
-"LAUNCHER AFTER: " + ((& $Launcher $va 2>&1) -join " ")
-$env:PATH = $oldPath
+foreach ($k in $vars.Keys) { [Environment]::SetEnvironmentVariable($k, $vars[$k]) }
+try {
+  $va = if ($Target -eq "grok") { "version" } else { "--version" }
+  "INSTALLED VERSION: " + ((& $Launcher $va 2>&1) -join " ")
+} finally {
+  foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) }
+}
 

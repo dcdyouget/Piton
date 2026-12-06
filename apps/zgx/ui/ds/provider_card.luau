@@ -149,8 +149,6 @@ export type CardProps = {
 	active: () -> string?,
 	settings: boolean?,
 	on_settings: (() -> ())?,
-	on_update: (() -> ())?,
-	updating: (() -> boolean)?,
 	on_add: (() -> ())?,
 	on_code: ((code: string) -> ())?,
 	settle: (next: string) -> (),
@@ -1254,17 +1252,7 @@ function M.Card(c: CardProps): Node
 		control = ui.row {
 			gap = "$space.3",
 			items = "center",
-			ui.show(function()
-				return not c.fixed and (latest() ~= nil or (c.updating ~= nil and c.updating()))
-			end, Button {
-				locale.t("ds.provider_card.update"),
-				tone = "secondary",
-				size = "sm",
-				busy = function(): boolean
-					return c.updating ~= nil and c.updating()
-				end,
-				on_click = c.on_update,
-			}),
+
 			if c.settings ~= false
 				then IconButton {
 					icon = "settings-minimalistic",
@@ -1336,31 +1324,11 @@ function M.Card(c: CardProps): Node
 	}
 end
 
-function M.InstallRow(p: { name: string, mark: string, manual: boolean? }, installing: (() -> boolean)?, on_install: (() -> ())?): Node
-	local function busy(): boolean
-		return installing ~= nil and installing()
-	end
-	local control: Node? = nil
-	if not p.manual then
-		control = ui.row {
-			items = "center",
-			ui.show(busy, ui.row {
-				gap = "$space.2",
-				items = "center",
-				color = "$text.tertiary",
-				progress.ProgressRing { size = 12, tone = "neutral", label = locale.s("ds.provider_card.installing_named", { name = p.name }) },
-				ui.text { locale.t("ds.provider_card.installing"), text_size = "$font.size.sm", line_height = "$font.line.sm" },
-			}),
-			ui.show(function()
-				return not busy()
-			end, Button { locale.t("ds.provider_card.install"), tone = "secondary", size = "sm", on_click = on_install }),
-		}
-	end
+function M.ManualRow(p: { name: string, mark: string }): Node
 	return Settings.Row {
 		label = p.name,
-		description = if p.manual then locale.t("ds.provider_card.manual", { name = p.name }) else nil,
+		description = locale.t("ds.provider_card.manual", { name = p.name }),
 		lead = Mark { name = p.mark :: any, size = 32 },
-		control = control,
 	}
 end
 

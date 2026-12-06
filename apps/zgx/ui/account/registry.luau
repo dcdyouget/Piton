@@ -17,7 +17,6 @@ export type Agent = {
 	checksum: boolean?,
 	built_in: string?,
 	added: string?,
-	adding: boolean,
 	delisted: boolean,
 	own: boolean?,
 	icon: string?,
@@ -28,10 +27,6 @@ M.now = ui.shared("acp_registry", { state = "looking", offline = false, agents =
 
 function M.load(refresh: boolean?)
 	ui.invoke("acp_registry.load", refresh == true)
-end
-
-function M.add(id: string): any
-	return ui.call("acp_registry.add", id)
 end
 
 function M.remove(id: string): any

@@ -6,7 +6,7 @@ use std::{
 };
 
 use serde_json::{Value as Json, json};
-use zeron_proto::{HarnessId, HarnessUpdateFailureKind, HarnessUpdatePhase as Phase, HarnessUpdateStatus};
+use zeron_proto::{HarnessId, HarnessUpdatePhase as Phase, HarnessUpdateStatus};
 use zgx_script::{ScriptHost, Shared, Value};
 
 use crate::auth::text;
@@ -352,8 +352,6 @@ fn wait_reasons_of(item: &Json) -> BTreeMap<String, String> {
 
 fn method_of(action: &str) -> Option<&'static str> {
     Some(match action {
-        "update" | "retry" => "ApplyHarnessUpdate",
-        "cancel" => "CancelHarnessUpdate",
         "check" => "CheckHarnessUpdates",
         _ => return None,
     })
@@ -484,16 +482,9 @@ fn active(status: &HarnessUpdateStatus) -> bool {
     )
 }
 
-fn install_failed(status: &HarnessUpdateStatus) -> bool {
-    status.error.as_ref().is_some_and(|error| error.kind == HarnessUpdateFailureKind::Install)
-}
-
 fn action_of(status: &HarnessUpdateStatus) -> Option<&'static str> {
     match status.phase {
-        Phase::Available if status.can_apply => Some("update"),
         Phase::Available => Some("steps"),
-        Phase::WaitingForIdle | Phase::Preparing | Phase::Downloading => Some("cancel"),
-        Phase::Failed if status.can_apply && install_failed(status) => Some("retry"),
         Phase::Failed => Some("check"),
         _ => None,
     }
@@ -546,10 +537,14 @@ mod tests {
     }
 
     #[test]
-    fn a_row_offers_what_the_shipping_app_s_does() {
-        assert_eq!(action_of(&status("available", true)), Some("update"));
+    fn provider_rows_only_offer_manual_steps_or_checks() {
+        for action in ["update", "retry", "cancel"] {
+            assert_eq!(method_of(action), None);
+        }
+        assert_eq!(method_of("check"), Some("CheckHarnessUpdates"));
+        assert_eq!(action_of(&status("available", true)), Some("steps"));
         assert_eq!(action_of(&status("available", false)), Some("steps"));
-        assert_eq!(action_of(&status("downloading", true)), Some("cancel"));
+        assert_eq!(action_of(&status("downloading", true)), None);
         assert_eq!(action_of(&status("installing", true)), None);
         assert_eq!(action_of(&status("failed", false)), Some("check"));
         assert!(active(&status("verifying", true)));

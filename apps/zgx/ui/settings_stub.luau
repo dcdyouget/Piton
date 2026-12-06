@@ -326,9 +326,6 @@ local answers: { [string]: (arg: any) -> any } = {
 		end
 		return r
 	end,
-	["agents.update"] = function()
-		return settled(nil)
-	end,
 	["agents.set_update_policy"] = function()
 		return settled(nil)
 	end,
@@ -434,11 +431,9 @@ local function agents_of(target: string?): any
 				name = name,
 				mark = mark,
 				installed = true,
-				can_install = false,
 				can_add = true,
 				enabled = #accounts > 0,
 				version = nil,
-				installing = false,
 				login = "idle",
 				accounts = accounts,
 				groups = { group },
@@ -466,10 +461,8 @@ local function agents_of(target: string?): any
 				name = name,
 				mark = if target then "openai" else "claude",
 				installed = true,
-				can_install = true,
 				enabled = true,
 				version = "1.0.0",
-				installing = false,
 				login = "idle",
 				accounts = {},
 			},

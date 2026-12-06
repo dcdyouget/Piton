@@ -20,32 +20,30 @@ async fn main() {
             match client.call(&a[4], params).await {
                 Ok(v) => println!("{}", serde_json::to_string(&v).unwrap()),
                 Err(e) => {
-                    println!("{}", serde_json::json!({"error": e.to_string()}));
+                    eprintln!("{e}");
+                    std::process::exit(1);
                 }
             }
         }
-        "watch" | "applywatch" => {
-            let (method, params, secs, harness) = if a[1] == "watch" {
-                (a[4].clone(), serde_json::from_str(&a[5]).unwrap(), a[6].parse::<u64>().unwrap(), a.get(7).cloned())
-            } else {
-                ("WatchHarnessUpdates".to_string(), serde_json::json!({}), a[5].parse::<u64>().unwrap(), Some(a[4].clone()))
-            };
+        "watch" => {
+            let method = a[4].clone();
+            let params = serde_json::from_str(&a[5]).unwrap();
+            let secs = a[6].parse::<u64>().unwrap();
+            let harness = a.get(7).cloned();
             let mut rx = client.subscribe(&method, params).await.unwrap();
             let want = harness.clone();
             let filter = move |v: &serde_json::Value| -> serde_json::Value {
                 match &want {
-                    Some(h) => v.as_array().into_iter().flatten().find(|s| s["harness"] == h.as_str()).cloned().unwrap_or_default(),
+                    Some(h) => v
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .find(|s| s["harness"] == h.as_str())
+                        .cloned()
+                        .unwrap_or_default(),
                     None => v.clone(),
                 }
             };
-            if let Some(h) = harness.filter(|_| a[1] == "applywatch") {
-                let c2 = client.clone();
-                tokio::spawn(async move {
-                    let t = Instant::now();
-                    let r = c2.call("ApplyHarnessUpdate", serde_json::json!({"harness": h})).await;
-                    println!("[{:7.2}s] APPLY RESULT {}", t.elapsed().as_secs_f64(), match r { Ok(v) => v.to_string(), Err(e) => format!("error: {e}") });
-                });
-            }
             let mut last = String::new();
             let end = tokio::time::sleep(Duration::from_secs(secs));
             tokio::pin!(end);

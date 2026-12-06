@@ -2,7 +2,6 @@ local registry = require("@account/registry")
 local agents = require("@account/agents")
 
 local calls = ui.state("registry_stub_calls", {} :: { string })
-local fail_next = ui.state("registry_stub_fail_next", false)
 
 local GEMINI = [[<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><path fill="currentColor" d="M11.04 19.32Q12 21.51 12 24q0-2.49.93-4.68.96-2.19 2.58-3.81t3.81-2.55Q21.51 12 24 12q-2.49 0-4.68-.93a12.3 12.3 0 0 1-3.81-2.58 12.3 12.3 0 0 1-2.58-3.81Q12 2.49 12 0q0 2.49-.96 4.68-.93 2.19-2.55 3.81a12.3 12.3 0 0 1-3.81 2.58Q2.49 12 0 12q2.49 0 4.68.96 2.19.93 3.81 2.55t2.55 3.81"/></svg>]]
 local KIMI = [[<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24"><path fill="currentColor" d="M19.514 7.342C19.711 7.862 19.814 8.413 19.816 8.969C19.816 12.494 15.998 14.697 12.946 12.934C11.529 12.116 10.657 10.605 10.657 8.969C10.657 5.646 14.085 3.431 17.115 4.793C15.26 3.373 12.99 2.607 10.655 2.612C4.772 2.614 0.005 7.381 0 13.265C0.002 19.148 4.772 23.918 10.655 23.92C16.538 23.916 21.306 19.147 21.31 13.265C21.312 11.155 20.687 9.095 19.514 7.342ZM14.841 4.666C14.841 8.191 18.657 10.395 21.709 8.632C23.127 7.814 24 6.302 24 4.666C24 1.14 20.184-1.061 17.13 0.699C15.714 1.519 14.841 3.03 14.841 4.666"/></svg>]]
@@ -12,7 +11,6 @@ local function agent(fields: any): registry.Agent
 		harness = `acp.{fields.id}`,
 		by = "",
 		readiness = "ready",
-		adding = false,
 		delisted = false,
 	}
 	for k, v in fields do
@@ -103,9 +101,7 @@ local function list_agent(a: any, on: boolean)
 			latest = if a.added and a.added ~= "" and a.added ~= a.version then a.version else nil,
 			icon = a.icon,
 			installed = true,
-			can_install = false,
 			enabled = true,
-			installing = false,
 			login = "idle",
 			accounts = {},
 		})
@@ -119,21 +115,16 @@ stub.load = function(_refresh: boolean?)
 	calls:push("registry.load")
 	publish()
 end
-stub.add = function(id: string): any
-	calls:push(`registry.add:{id}`)
-	local a = find(id)
-	if not a then
-		return settled("not in the registry")
-	end
-	if fail_next:peek() then
-		fail_next:set(false)
-		return settled("Kimi CLI's download doesn't match the registry's checksum")
-	end
-	a.added = a.version
-	publish()
-	list_agent(a, true)
-	return settled(nil)
-end
+ui.command {
+	id = "registry_stub.installed",
+	title = "Find an already installed Gemini CLI",
+	run = function()
+		local a = find("gemini")
+		a.added = a.version
+		publish()
+		list_agent(a, true)
+	end,
+}
 local envs: { [string]: string } = {}
 stub.env_get = function(id: string): any
 	calls:push(`registry.env_get:{id}`)
@@ -389,13 +380,6 @@ ui.command {
 	end,
 }
 
-ui.command {
-	id = "registry_stub.fail_next",
-	title = "The next add fails",
-	run = function()
-		fail_next:set(true)
-	end,
-}
 ui.command {
 	id = "registry_stub.newer",
 	title = "The registry has a newer Gemini CLI",

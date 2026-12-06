@@ -297,4 +297,4 @@ piton template list|use <id>|create <id> [--from F]|status <id>|delete <id>
 
 ## Packaging and updates
 
-Only the macOS Piton scripts are in the first-release path. `scripts/package-piton-macos.sh` bundles `Piton.app/Contents/MacOS/{piton,Piton Engine}` and UI/plugin resources, checks identity/version, and creates local artifacts. See BUILD.md for signing and validation status. Application self-update and upstream publishing are disabled; Provider CLI updates remain available.
+Only the macOS Piton scripts are in the first-release path. `scripts/package-piton-macos.sh` bundles `Piton.app/Contents/MacOS/{piton,Piton Engine}` and UI/plugin resources, checks identity/version, and creates local artifacts. See BUILD.md for signing and validation status. Application self-update and upstream publishing are disabled; Provider CLI version checks and update reminders remain available; install and update providers outside Piton.

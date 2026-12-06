@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -40,7 +40,6 @@ pub struct Listing {
     pub built_in: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub added: Option<String>,
-    pub adding: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub delisted: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -70,7 +69,6 @@ pub struct AcpRegistry {
     dir: PathBuf,
     cache: Mutex<Cache>,
     refreshing: tokio::sync::Mutex<()>,
-    adding: Mutex<HashSet<String>>,
 }
 
 static SERVICE: OnceLock<Arc<AcpRegistry>> = OnceLock::new();
@@ -103,17 +101,6 @@ pub(crate) async fn latest_version(harness: HarnessId) -> Result<String, String>
         .ok_or_else(|| "it's no longer in the ACP registry".into())
 }
 
-pub(crate) async fn install_latest(agent: RegistryAgent, expected: Option<&str>) -> Result<(), String> {
-    let service = service().map_err(|e| e.to_string())?;
-    let current = service.cache().entries.iter().find(|e| e.id == agent.registry_id()).map(|e| e.version.clone());
-    if let (Some(expected), Some(current)) = (expected, current.as_deref())
-        && expected != current
-    {
-        return Err("the registry has another version now; check again".into());
-    }
-    service.add(agent.registry_id()).await.map(drop).map_err(|e| e.to_string())
-}
-
 fn service() -> Result<Arc<AcpRegistry>, RpcError> {
     SERVICE
         .get()
@@ -125,7 +112,6 @@ pub(crate) fn handles(method: &str) -> bool {
     matches!(
         method,
         methods::LIST_ACP_REGISTRY
-            | methods::ADD_ACP_AGENT
             | methods::REMOVE_ACP_AGENT
             | methods::GET_ACP_AGENT_ENV
             | methods::SET_ACP_AGENT_ENV
@@ -221,26 +207,6 @@ pub(crate) async fn dispatch(
                 "offline": offline,
                 "platform": reg::platform(),
             }))
-        }
-        methods::ADD_ACP_AGENT => {
-            let p: IdParams = parse(params)?;
-            let agent = agent_of(&p.id)?;
-            let harness = HarnessId::Registry(agent);
-            let record = match (reg::record(agent), updates) {
-                (Some(_), Some(updates)) => {
-                    updates.check_one(harness).await.map_err(RpcError::Failed)?;
-                    updates.apply(harness).await.map_err(RpcError::Failed)?;
-                    reg::record(agent).ok_or_else(|| RpcError::Failed("the update didn't land".into()))?
-                }
-                _ => service.add(&p.id).await?,
-            };
-            registry.register_registry_agent(&record);
-            if let Some(updates) = updates {
-                updates.track(harness);
-            }
-            let cache = service.cache();
-            let agent = service.listings(&cache).into_iter().find(|l| l.id == p.id);
-            RpcReply::value(&json!({ "agent": agent, "harnesses": registry.descriptors_for(true) }))
         }
         methods::REMOVE_ACP_AGENT => {
             let p: IdParams = parse(params)?;
@@ -341,7 +307,6 @@ impl AcpRegistry {
             dir,
             cache: Mutex::new(Cache::default()),
             refreshing: tokio::sync::Mutex::new(()),
-            adding: Mutex::new(HashSet::new()),
         }
     }
 
@@ -444,7 +409,6 @@ impl AcpRegistry {
     fn listings(&self, cache: &Cache) -> Vec<Listing> {
         let records: BTreeMap<String, reg::Record> =
             reg::records().into_iter().map(|r| (r.id.clone(), r)).collect();
-        let adding = self.adding.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let mut out: Vec<Listing> = cache
             .entries
             .iter()
@@ -474,7 +438,6 @@ impl AcpRegistry {
                     checksum: reg::checksum(e),
                     built_in: reg::built_in(&e.id).map(str::to_owned),
                     added: records.get(&e.id).map(|r| r.version.clone()),
-                    adding: adding.contains(&e.id),
                     delisted: false,
                     own: false,
                     icon: cache.icons.get(&e.id).cloned(),
@@ -501,7 +464,6 @@ impl AcpRegistry {
                 checksum: None,
                 built_in: None,
                 added: Some(record.version.clone()),
-                adding: adding.contains(&record.id),
                 delisted: record.kind != reg::Kind::Own,
                 own: record.kind == reg::Kind::Own,
                 icon: record.icon_svg.clone(),
@@ -509,40 +471,6 @@ impl AcpRegistry {
         }
         out.sort_by_key(|l| l.name.to_lowercase());
         out
-    }
-
-    async fn add(&self, id: &str) -> Result<reg::Record, RpcError> {
-        if reg::built_in(id).is_some() {
-            return Err(RpcError::Failed("Piton drives this agent itself".into()));
-        }
-        let mut entry = self.cache().entries.iter().find(|e| e.id == id).cloned();
-        if entry.is_none() {
-            let _ = self.refresh(true).await;
-            entry = self.cache().entries.iter().find(|e| e.id == id).cloned();
-        }
-        let entry = entry.ok_or_else(|| RpcError::Failed(format!("{id} isn't in the registry")))?;
-        {
-            let mut adding = self.adding.lock().unwrap_or_else(PoisonError::into_inner);
-            if !adding.insert(id.to_owned()) {
-                return Err(RpcError::Failed("already adding".into()));
-            }
-        }
-        struct Done<'a>(&'a AcpRegistry, String);
-        impl Drop for Done<'_> {
-            fn drop(&mut self) {
-                self.0.adding.lock().unwrap_or_else(PoisonError::into_inner).remove(&self.1);
-            }
-        }
-        let _done = Done(self, id.to_owned());
-        let kept = self.cache().icons.get(id).cloned();
-        let icon = match kept {
-            Some(icon) => Some(icon),
-            None => match &entry.icon {
-                Some(url) => reg::fetch_icon(url).await,
-                None => None,
-            },
-        };
-        reg::install(&entry, icon).await.map_err(|e| RpcError::Failed(e.to_string()))
     }
 }
 
@@ -553,7 +481,7 @@ mod tests {
     #[test]
     fn registry_methods_are_handled_here() {
         assert!(handles(methods::LIST_ACP_REGISTRY));
-        assert!(handles(methods::ADD_ACP_AGENT));
+        assert!(!handles("AddAcpAgent"));
         assert!(handles(methods::REMOVE_ACP_AGENT));
         assert!(!handles(methods::LIST_HARNESSES));
     }

@@ -31,10 +31,8 @@ export type Agent = {
 	name: string,
 	mark: string?,
 	installed: boolean,
-	can_install: boolean,
 	enabled: boolean,
 	version: string?,
-	installing: boolean,
 	login: string,
 	accounts: { Account },
 	groups: { Group }?,
@@ -138,10 +136,6 @@ end
 
 function M.remove(id: string, account: string)
 	ui.call("agents.remove", { id = id, account = account }):after(function() end, quietly())
-end
-
-function M.install(id: string)
-	ui.call("agents.install", id):after(function() end, quietly())
 end
 
 function M.use_reset(account: string, credit: string)

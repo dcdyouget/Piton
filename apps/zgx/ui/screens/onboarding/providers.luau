@@ -172,11 +172,7 @@ local function install(): Node
 					ui.show(function()
 						return top() ~= a.id
 					end, ds.Settings.Rule()),
-					ds.ProviderCard.InstallRow({ name = a.name, mark = a.mark :: string, manual = not a.can_install }, function()
-						return row:get().installing
-					end, function()
-						agents.install(a.id)
-					end),
+					ds.ProviderCard.ManualRow { name = a.name, mark = a.mark :: string },
 				}
 			end, { key = by_id }),
 		},
@@ -230,5 +226,10 @@ return function(props: Props): Node
 			end,
 		},
 		ui.presence(kind, body, { w_full = true, enter = { opacity = { 0, 1 }, duration = 140 }, exit = { opacity = 0, duration = 80 }, mode = "wait" }),
+		ui.show(function() return kind() == "install" end, ds.Button {
+			ui.t("settings.providers.refresh"),
+			tone = "secondary",
+			on_click = agents.load,
+		}),
 	}
 end

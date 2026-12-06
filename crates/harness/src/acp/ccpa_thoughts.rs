@@ -35,23 +35,37 @@ impl ThoughtsProxy {
 
     pub(crate) async fn start(
         run_env: &BTreeMap<String, String>,
+        proxy_env: &BTreeMap<String, String>,
     ) -> std::io::Result<Option<Self>> {
         if is_disabled(run_env) {
             return Ok(None);
         }
         let fixed_upstream = configured_upstream(run_env);
-        Self::start_with_upstream(fixed_upstream).await.map(Some)
+        Self::start_with_client(
+            fixed_upstream,
+            super::proxy_env::client_builder(proxy_env).map_err(std::io::Error::other)?,
+        )
+        .await
+        .map(Some)
     }
 
+    #[cfg(test)]
     pub(crate) async fn start_with_upstream(
         fixed_upstream: Option<String>,
+    ) -> std::io::Result<Self> {
+        Self::start_with_client(fixed_upstream, reqwest::Client::builder().no_proxy()).await
+    }
+
+    async fn start_with_client(
+        fixed_upstream: Option<String>,
+        client: reqwest::ClientBuilder,
     ) -> std::io::Result<Self> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let addr: SocketAddr = listener.local_addr()?;
         let base_url = format!("http://{addr}");
         let shutdown = CancellationToken::new();
         let (activity_tx, activity_rx) = watch::channel(0u64);
-        let client = reqwest::Client::builder()
+        let client = client
             .connect_timeout(Duration::from_secs(30))
             .build()
             .map_err(std::io::Error::other)?;
@@ -230,12 +244,7 @@ async fn read_chunked_body<R: tokio::io::AsyncBufRead + Unpin>(
         if reader.read_line(&mut size_line).await? == 0 {
             break;
         }
-        let size_hex = size_line
-            .trim()
-            .split(';')
-            .next()
-            .unwrap_or("")
-            .trim();
+        let size_hex = size_line.trim().split(';').next().unwrap_or("").trim();
         let size = usize::from_str_radix(size_hex, 16).map_err(|_| {
             std::io::Error::new(std::io::ErrorKind::InvalidData, "invalid chunk size")
         })?;
@@ -344,10 +353,7 @@ fn maybe_inject_include_thoughts(
     skip_models: &HashSet<String>,
 ) -> Option<(Vec<u8>, Option<String>)> {
     let mut root: Value = serde_json::from_slice(body).ok()?;
-    let model = root
-        .get("model")
-        .and_then(Value::as_str)
-        .map(str::to_owned);
+    let model = root.get("model").and_then(Value::as_str).map(str::to_owned);
     if let Some(m) = model.as_deref()
         && skip_models.contains(m)
     {
@@ -362,8 +368,7 @@ fn maybe_inject_include_thoughts(
         .entry("thinkingConfig")
         .or_insert_with(|| Value::Object(Map::new()))
         .as_object_mut()?;
-    if thinking_cfg.contains_key("includeThoughts")
-        || thinking_cfg.contains_key("include_thoughts")
+    if thinking_cfg.contains_key("includeThoughts") || thinking_cfg.contains_key("include_thoughts")
     {
         return None;
     }
@@ -399,7 +404,9 @@ fn is_hop_by_hop_response_header(name: &str) -> bool {
 
 fn looks_like_thinking_rejection(body: &[u8]) -> bool {
     let text = String::from_utf8_lossy(body).to_ascii_lowercase();
-    text.contains("thinking") || text.contains("include_thoughts") || text.contains("includethoughts")
+    text.contains("thinking")
+        || text.contains("include_thoughts")
+        || text.contains("includethoughts")
 }
 
 async fn send_upstream(
@@ -520,13 +527,13 @@ async fn handle_connection(mut stream: TcpStream, state: Arc<ProxyState>) -> std
     };
     let url = format!("{upstream_base}{target}");
 
-    let injected = if req.method.eq_ignore_ascii_case("POST") && is_generate_content_path(&req.target)
-    {
-        let skip = state.skip_models.lock().await;
-        maybe_inject_include_thoughts(&req.body, &skip)
-    } else {
-        None
-    };
+    let injected =
+        if req.method.eq_ignore_ascii_case("POST") && is_generate_content_path(&req.target) {
+            let skip = state.skip_models.lock().await;
+            maybe_inject_include_thoughts(&req.body, &skip)
+        } else {
+            None
+        };
 
     let (send_body, injected_model) = match injected {
         Some((modified, model)) => (modified, Some(model)),
@@ -593,7 +600,10 @@ mod tests {
         let (out, model) = maybe_inject_include_thoughts(&body, &HashSet::new()).unwrap();
         assert_eq!(model.as_deref(), Some("gemini-4-neon-high"));
         let parsed: Value = serde_json::from_slice(&out).unwrap();
-        assert_eq!(parsed["request"]["generationConfig"]["maxOutputTokens"], 65535);
+        assert_eq!(
+            parsed["request"]["generationConfig"]["maxOutputTokens"],
+            65535
+        );
         assert_eq!(
             parsed["request"]["generationConfig"]["thinkingConfig"]["includeThoughts"],
             true
@@ -715,10 +725,13 @@ mod tests {
         let proxy = ThoughtsProxy::start_with_upstream(Some(format!("http://{upstream_addr}")))
             .await
             .unwrap();
-        let client = reqwest::Client::new();
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
 
         let r1 = client
-            .post(format!("{}/v1internal:streamGenerateContent?alt=sse", proxy.base_url()))
+            .post(format!(
+                "{}/v1internal:streamGenerateContent?alt=sse",
+                proxy.base_url()
+            ))
             .json(&json!({
                 "project": "proj",
                 "model": "gemini-4-neon-high",
@@ -733,7 +746,10 @@ mod tests {
         assert!(text1.contains("\"text\":\"answer\""));
 
         let r2 = client
-            .post(format!("{}/v1internal:streamGenerateContent?alt=sse", proxy.base_url()))
+            .post(format!(
+                "{}/v1internal:streamGenerateContent?alt=sse",
+                proxy.base_url()
+            ))
             .json(&json!({
                 "project": "proj",
                 "model": "rejects-thoughts",
@@ -745,7 +761,10 @@ mod tests {
         assert_eq!(r2.status(), 200);
 
         let r3 = client
-            .post(format!("{}/v1internal:streamGenerateContent?alt=sse", proxy.base_url()))
+            .post(format!(
+                "{}/v1internal:streamGenerateContent?alt=sse",
+                proxy.base_url()
+            ))
             .json(&json!({
                 "project": "proj",
                 "model": "rejects-thoughts",

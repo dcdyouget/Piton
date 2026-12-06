@@ -130,3 +130,21 @@ test("Connect GitHub changes in place as its account and repositories do", funct
 	local kept = seen(tree, "text", "3 repositories")
 	expect(kept and kept.id).to_be(count and count.id)
 end)
+
+
+test("provider setup directs external installation and offers refresh", function()
+	local app = mount("providers_fixture.luau")
+	app:resize(680, 700)
+	app:frames(10)
+	app:set_state("agents", { state = "ready", list = {
+		{ id = "codex", name = "Codex", mark = "openai", installed = false, can_install = true, enabled = true, login = "idle", accounts = {} },
+	} })
+	app:frames(20)
+	expect(app:has('role:button "Install"')).to_be(false)
+	expect(app:has('"Install Codex outside Piton, then refresh to use it."')).to_be(true)
+	expect(app:has('role:button "Refresh"')).to_be(true)
+	local before = app:state("calls")
+	app:click('role:button "Refresh"')
+	app:frames(10)
+	expect(app:state("calls")).to_be(before .. ",load")
+end)

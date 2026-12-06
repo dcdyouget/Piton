@@ -2542,6 +2542,11 @@ fn antigravity_detection_and_missing_server_never_install() {
     use std::os::unix::fs::PermissionsExt;
     for scenario in [
         "cli-only",
+        "cli-home",
+        "cli-antigravity-override",
+        "ide-only",
+        "cli-preferred",
+        "cli-managed-preferred",
         "partial",
         "server",
         "par",
@@ -2557,12 +2562,41 @@ fn antigravity_detection_and_missing_server_never_install() {
             "par" => "agy_acp_server.par",
             "exe" => "agy_acp_server.exe",
             "override" => "custom-server",
+            "cli-antigravity-override" | "ide-only" => "antigravity",
+            "partial" => "unrelated",
             _ => "agy",
         };
-        let exe = bin.join(name);
-        std::fs::write(&exe, "#!/bin/sh\nexit 0\n").unwrap();
+        let install_dir = if scenario == "cli-home" {
+            let local = dir.path().join(".local/bin");
+            std::fs::create_dir_all(&local).unwrap();
+            local
+        } else {
+            bin.clone()
+        };
+        let exe = install_dir.join(name);
+        std::fs::write(
+            &exe,
+            "#!/bin/sh\n[ \"$1\" = --version ] && echo 1.5.24\nexit 0\n",
+        )
+        .unwrap();
         std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
         let adapters = dir.path().join("adapters");
+        if scenario == "cli-preferred" {
+            let legacy = bin.join("agy_acp_server");
+            std::fs::write(&legacy, "#!/bin/sh\nexit 0\n").unwrap();
+            std::fs::set_permissions(&legacy, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        if scenario == "cli-managed-preferred" {
+            let managed = adapters.join("antigravity-acp/1.5.15");
+            std::fs::create_dir_all(&managed).unwrap();
+            let marker = if cfg!(target_os = "macos") || cfg!(target_os = "windows") {
+                "google-code-signature".to_owned()
+            } else {
+                format!("manifest-sha512:{}", "a".repeat(128))
+            };
+            std::fs::write(managed.join(".piton-install-ok"), marker).unwrap();
+            std::fs::write(managed.join("antigravity"), "#!/bin/sh\nexit 0\n").unwrap();
+        }
         if scenario == "partial" {
             let partial = adapters.join("antigravity-acp/1.2.1");
             std::fs::create_dir_all(&partial).unwrap();
@@ -2576,8 +2610,10 @@ fn antigravity_detection_and_missing_server_never_install() {
             .env("SHELL", "/nonexistent-shell")
             .env("PITON_ADAPTERS_DIR", &adapters)
             .env("PITON_TEST_DETECTION", scenario)
+            .env("PITON_NO_LOGIN_SHELL", "1")
+            .env("PITON_TEST_EXPECTED_EXECUTABLE", &exe)
             .env_remove("ANTIGRAVITY_ACP_EXECUTABLE");
-        if scenario == "override" {
+        if matches!(scenario, "override" | "cli-antigravity-override") {
             child.env("ANTIGRAVITY_ACP_EXECUTABLE", &exe);
         }
         if scenario == "invalid-override" {
@@ -2600,18 +2636,39 @@ async fn antigravity_detection_subprocess() {
         return;
     };
     let harness = AcpHarness::antigravity();
-    let installed = matches!(scenario.as_str(), "server" | "par" | "exe" | "override");
+    let installed = !matches!(scenario.as_str(), "partial" | "invalid-override" | "ide-only");
     assert_eq!(harness.installed(), installed);
     if installed {
-        assert!(harness.resolve_program(false).await.is_ok());
+        let expected = PathBuf::from(std::env::var_os("PITON_TEST_EXPECTED_EXECUTABLE").unwrap());
+        assert_eq!(harness.executable_path().as_ref(), Some(&expected));
+        let (program, args) = harness.resolve_program().await.unwrap();
+        assert_eq!(program, expected);
+        if scenario.starts_with("cli-") {
+            assert_eq!(args, ["acp", "--disable-telemetry"]);
+            let output = std::process::Command::new(program)
+                .arg("--version")
+                .output()
+                .unwrap();
+            assert_eq!(
+                zeron_harness::acp::antigravity_build_version(&String::from_utf8_lossy(&output.stdout))
+                    .as_deref(),
+                Some("1.5.24")
+            );
+        }
+        if scenario == "cli-managed-preferred" {
+            std::fs::remove_file(&expected).unwrap();
+            let adapters = PathBuf::from(std::env::var_os("PITON_ADAPTERS_DIR").unwrap());
+            assert_eq!(
+                harness.executable_path(),
+                Some(adapters.join("antigravity-acp/1.5.15/antigravity"))
+            );
+        }
         return;
     }
-    for block in [false, true] {
-        assert!(matches!(
-            harness.resolve_program(block).await,
-            Err(HarnessError::NotInstalled(_))
-        ));
-    }
+    assert!(matches!(
+        harness.resolve_program().await,
+        Err(HarnessError::NotInstalled(_))
+    ));
     assert!(matches!(
         harness.models().await,
         Err(HarnessError::NotInstalled(_))

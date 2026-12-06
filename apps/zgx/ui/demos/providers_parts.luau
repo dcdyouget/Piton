@@ -18,7 +18,6 @@ function M.device_name(): string
 end
 
 M.view = ui.state("ex_pv_view", "agents")
-M.adding = ui.state("ex_pv_adding", "idle")
 M.query = ui.state("ex_pv_query", "")
 
 M.enabled = {
@@ -218,7 +217,7 @@ function M.settings_dialog(provider: any): Node
 			},
 			ds.Settings.Row {
 				label = "Native subagents",
-				description = "Off, it delegates through side chats.",
+				description = "Allow this provider to delegate tasks to its own subagents.",
 				control = ds.Switch { value = subagents, label = "Native subagents" },
 			},
 			ds.Settings.Row {
@@ -314,14 +313,14 @@ function M.cards(): Node
 	return ui.column { w_full = true, gap = "$space.4", table.unpack(cards) }
 end
 
-M.install_row = Card.InstallRow
+M.manual_row = Card.ManualRow
 M.loading = Card.Loading
 M.unavailable = Card.Unavailable
 
 function M.more(): Node
 	local rows: { Node } = {}
 	for _, p in M.MORE do
-		table.insert(rows, M.install_row(p))
+		table.insert(rows, M.manual_row(p))
 	end
 	table.insert(rows, ds.Settings.Row {
 		label = "Add another agent",
@@ -333,7 +332,7 @@ function M.more(): Node
 	})
 	return ds.Settings.Section {
 		title = "More agents",
-		description = "Install one and it appears above, ready to sign in.",
+		description = "Install agents outside Piton, then refresh to connect their accounts.",
 		ds.Settings.Group(rows :: any),
 	}
 end
@@ -376,7 +375,6 @@ function M.registry_page(): Node
 						lead = M.registry_tile(e, 32),
 						badge = ds.Badge { e.by },
 						on_click = function()
-							M.adding:set("idle")
 							M.view:set(`agent:{e.id}`)
 						end,
 					})
@@ -430,7 +428,6 @@ function M.sub_page(where: Node, page: Node): Node
 end
 
 function M.agent_page(e: Entry): Node
-	local where = M.device_name()
 	local facts: { any } = {
 		{ key = "Version", value = e.version },
 		{ key = "License", value = e.license },
@@ -441,49 +438,6 @@ function M.agent_page(e: Entry): Node
 	table.insert(facts, { key = "Runs", value = M.needs(e) })
 	table.insert(facts, { key = "Models", value = `{e.name}'s own, once it's added.` })
 	table.insert(facts, { key = "Sign-in", value = "Its own, the first time you use it, or a key in its settings." })
-	local function outcome(state: string): Node
-		if state == "added" then
-			return ds.Callout {
-				tone = "success",
-				title = `{e.name} is ready`,
-				body = `It's in your providers on {where}, switched on.`,
-				action = {
-					label = "Open Providers",
-					on_click = function()
-						M.view:set("agents")
-					end,
-				},
-			}
-		elseif state == "failed" then
-			return ds.Callout {
-				tone = "danger",
-				title = `Couldn't add {e.name}`,
-				body = `The download didn't finish. Nothing was changed on {where}.`,
-				action = {
-					label = "Try again",
-					on_click = function()
-						M.adding:set("adding")
-					end,
-				},
-			}
-		end
-		return ui.row {
-			w_full = true,
-			justify = "end",
-			gap = "$space.2",
-			items = "center",
-			ui.show(function()
-				return state == "adding"
-			end, ds.ProgressRing { size = 16, tone = "neutral", label = "Adding" }),
-			ds.Button {
-				if state == "adding" then `Adding {e.name}…` else `Add to {where}`,
-				disabled = state == "adding",
-				on_click = function()
-					M.adding:set("adding")
-				end,
-			},
-		}
-	end
 	return M.sub_page(back("Add an agent", "add"), ds.Settings.Page {
 		title = e.name,
 		description = e.about,
@@ -493,9 +447,7 @@ function M.agent_page(e: Entry): Node
 				ui.column { w_full = true, px = "$space.4", py = "$space.3", ds.KeyValue { items = facts, key_width = 80 } },
 			},
 		},
-		ui.presence(function(): string
-			return M.adding:get()
-		end, outcome, { w_full = true, enter = { opacity = { 0, 1 }, duration = 120 }, exit = { opacity = 0, duration = 60 }, mode = "wait" }),
+		ds.Hint { `Install {e.name} outside Piton, then connect its command using Run your own agent.` },
 	})
 end
 

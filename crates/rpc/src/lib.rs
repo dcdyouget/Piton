@@ -32,10 +32,7 @@ pub mod methods {
     pub const CANCEL_VOICE_ATTEMPT_V2: &str = "CancelVoiceAttemptV2";
     pub const WATCH_PREVIEWS: &str = "WatchPreviews";
     pub const LIST_HARNESSES: &str = "ListHarnesses";
-    pub const CANCEL_INSTALL: &str = "CancelInstall";
-    pub const INSTALL_HARNESS: &str = "InstallHarness";
     pub const LIST_ACP_REGISTRY: &str = "ListAcpRegistry";
-    pub const ADD_ACP_AGENT: &str = "AddAcpAgent";
     pub const REMOVE_ACP_AGENT: &str = "RemoveAcpAgent";
     pub const GET_ACP_AGENT_ENV: &str = "GetAcpAgentEnv";
     pub const SET_ACP_AGENT_ENV: &str = "SetAcpAgentEnv";
@@ -206,8 +203,6 @@ pub mod methods {
     pub const APPLY_UPDATE: &str = "ApplyUpdate";
     pub const WATCH_HARNESS_UPDATES: &str = "WatchHarnessUpdates";
     pub const CHECK_HARNESS_UPDATES: &str = "CheckHarnessUpdates";
-    pub const APPLY_HARNESS_UPDATE: &str = "ApplyHarnessUpdate";
-    pub const CANCEL_HARNESS_UPDATE: &str = "CancelHarnessUpdate";
     pub const DISMISS_HARNESS_UPDATE: &str = "DismissHarnessUpdate";
     pub const SET_HARNESS_UPDATE_POLICY: &str = "SetHarnessUpdatePolicy";
     pub const CLOUD_STATUS: &str = "CloudStatus";

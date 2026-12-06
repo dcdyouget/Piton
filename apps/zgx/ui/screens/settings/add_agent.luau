@@ -305,13 +305,6 @@ local function facts(a: registry.Agent, device: string): Node
 	}
 end
 
-function M.visit(id: string)
-	local phase = ui.state(`settings_add_agent_phase_{id}`, "idle")
-	if phase:peek() ~= "adding" then
-		phase:set("idle")
-	end
-end
-
 function M.agent_page(id: string, nav: Nav): Node
 	local first = registry.find(id)
 	if not first then
@@ -327,132 +320,36 @@ function M.agent_page(id: string, nav: Nav): Node
 	end
 	local a = first :: registry.Agent
 	local device = nav.device()
-	local phase = ui.state(`settings_add_agent_phase_{id}`, "idle")
-	local reason = ui.state(`settings_add_agent_reason_{id}`, "")
 	local removing = ui.state(`settings_add_agent_removing_{id}`, false)
 	local function now(): registry.Agent
 		return registry.find(id) or a
 	end
-	local function add()
-		phase:set("adding")
-		registry.add(id):after(function()
-			phase:set("added")
-		end, function(err: any)
-			local m = if type(err) == "table" then err.message else tostring(err)
-			reason:set(if m == "offline" then "" else m or "")
-			phase:set("failed")
-		end)
-	end
-	local function busy(): boolean
-		return phase:get() == "adding" or now().adding
-	end
 	local function shown(): string
-		local p = phase:get()
-		if p == "added" or p == "failed" then
-			return p
-		end
-		local now_a = now()
-		if busy() or not now_a.added then
-			return "offer"
-		end
-		return if now_a.added ~= now_a.version then "outdated" else "on_device"
+		local n = now()
+		return if not n.added then "offer" elseif n.added ~= n.version then "outdated" else "on_device"
 	end
 	local function outcome(k: string): Node
-		if k == "added" then
-			return ds.Callout {
-				tone = "success",
-				title = ui.t("settings.providers.add.added_title", { name = a.name }),
-				body = ui.t("settings.providers.add.added_body", { device = device }),
-				action = {
-					label = ui.t("settings.providers.add.open_providers"),
-					on_click = function()
-						nav.go("agents")
-					end,
-				},
-			}
-		elseif k == "failed" then
-			return ds.Callout {
-				tone = "danger",
-				title = ui.t("settings.providers.add.failed_title", { name = a.name }),
-				body = function(): string
-					local why = reason:get()
-					return if why == ""
-						then ui.t("settings.providers.add.failed_offline", { device = device }):get()
-						else ui.t("settings.providers.add.failed_body", { reason = why, device = device }):get()
-				end,
-				action = {
-					label = ui.t("settings.providers.add.try_again"),
-					on_click = add,
-				},
-			}
-		elseif k == "on_device" or k == "outdated" then
-			local outdated = k == "outdated"
-			return ds.Settings.Group {
-				ds.Settings.Row {
-					label = ui.t("settings.providers.add.on_device", { device = device }),
-					description = function(): string
-						local n = now()
-						return if outdated
-							then ui.t("settings.providers.add.outdated", { version = n.added or "", latest = n.version }):get()
-							else ui.t("settings.providers.add.installed", { version = n.added or "" }):get()
-					end,
-					lead = ds.ProviderCard.disc(ds.Icon { name = "check", size = 16 }, "success"),
-					control = ui.row {
-						gap = "$space.2",
-						items = "center",
-						ds.Button {
-							ui.t("settings.providers.add.remove"),
-							tone = "ghost",
-							size = "sm",
-							on_click = function()
-								removing:set(true)
-							end,
-						},
-						if outdated
-							then ds.Button {
-								ui.t("settings.providers.add.update_to", { version = a.version }),
-								tone = "secondary",
-								size = "sm",
-								on_click = add,
-							}
-							else nil,
-					},
-				},
-			}
+		if k == "offer" then
+			return ds.Hint { ui.t("settings.providers.add.manual_install", { name = a.name }) }
 		end
-		local ready = a.readiness == "ready"
-		return ui.column {
-			w_full = true,
-			gap = "$space.3",
-			ui.row {
-				w_full = true,
-				gap = "$space.2",
-				items = "start",
-				px = ds.Settings.inset(),
-				color = "$text.tertiary",
-				ds.Icon { name = "shield-check", size = 14, mt = 2 },
-				ui.text {
-					ui.t("settings.providers.add.consent", { name = a.name, device = device }),
-					grow = 1,
-					min_w = 0,
-					wrap = true,
-					text_size = "$font.size.sm",
-					line_height = "$font.line.sm",
+		return ds.Settings.Group {
+			ds.Settings.Row {
+				label = ui.t("settings.providers.add.on_device", { device = device }),
+				description = function(): string
+					local n = now()
+					return if k == "outdated"
+						then ui.t("settings.providers.add.outdated", { version = n.added or "", latest = n.version }):get()
+						else ui.t("settings.providers.add.installed", { version = n.added or "" }):get()
+				end,
+				lead = ds.ProviderCard.disc(ds.Icon { name = "check", size = 16 }, "success"),
+				control = ds.Button {
+					ui.t("settings.providers.add.remove"),
+					tone = "ghost",
+					size = "sm",
+					on_click = function() removing:set(true) end,
 				},
 			},
-			ui.row {
-				w_full = true,
-				justify = "end",
-				gap = "$space.3",
-				items = "center",
-				ui.show(busy, ui.text { ui.t("settings.providers.add.adding_hint"), text_size = "$font.size.sm", color = "$text.tertiary" }),
-				ds.Button {
-					ui.t("settings.providers.add.add", { device = device }),
-					disabled = not ready,
-					busy = busy,
-					on_click = add,
-				},
-			},
+			if k == "outdated" then ds.Hint { ui.t("settings.providers.add.manual_update", { name = a.name }) } else nil,
 		}
 	end
 	return ui.column {
@@ -475,12 +372,7 @@ function M.agent_page(id: string, nav: Nav): Node
 			confirm = {
 				label = ui.t("settings.providers.add.remove"),
 				on_click = function()
-					registry.remove(id):after(function()
-						phase:set("idle")
-					end, function()
-						reason:set("")
-						phase:set("idle")
-					end)
+					registry.remove(id):after(function() end, function() end)
 				end,
 			},
 		},

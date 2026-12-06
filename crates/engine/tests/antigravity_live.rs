@@ -602,41 +602,14 @@ async fn antigravity_live_neon_streams_reasoning_summaries() {
 }
 
 #[tokio::test]
-#[ignore = "live verification of unified Antigravity CLI manifest install, paste-login, and token refresh"]
-async fn antigravity_live_unified_cli_install_paste_login_and_refresh() {
+#[ignore = "live verification of installed unified Antigravity CLI paste-login and token refresh"]
+async fn antigravity_live_unified_cli_paste_login_and_refresh() {
     let tmp = tempfile::tempdir().expect("tempdir");
-    let adapters_dir = tmp.path().join("adapters");
-    std::fs::create_dir_all(&adapters_dir).expect("mkdir adapters");
-    let _adapters_guard = EnvGuard::set("PITON_ADAPTERS_DIR", &adapters_dir);
-
-    eprintln!("[1/4] Fetching live Antigravity manifest & installing verified release...");
-    let client = reqwest::Client::new();
-    let release = zeron_harness::acp::fetch_antigravity_release(&client)
-        .await
-        .expect("live Antigravity release manifest fetch");
-    eprintln!("Fetched release {}", release.version);
-    assert!(
-        release.installable(),
-        "expected release {} to be installable on this platform",
-        release.version
-    );
-    let installed_bin = zeron_harness::acp::install_antigravity_release(&release)
-        .await
-        .expect("live Antigravity release install");
-    assert!(
-        installed_bin.is_file(),
-        "installed binary missing at {}",
-        installed_bin.display()
-    );
-    assert!(
-        zeron_harness::acp::is_unified_antigravity_cli(&installed_bin),
-        "installed binary {} should be recognized as unified CLI",
-        installed_bin.display()
-    );
-    eprintln!(
-        "Installed and verified unified CLI at {}",
-        installed_bin.display()
-    );
+    eprintln!("[1/4] Finding the installed Antigravity CLI...");
+    let installed_bin = AcpHarness::antigravity()
+        .executable_path()
+        .expect("install Antigravity before running this live test");
+    assert!(zeron_harness::acp::is_unified_antigravity_cli(&installed_bin));
 
     eprintln!("[2/4] Testing live paste-code login start + cancel...");
     let login_home = tmp.path().join("paste-login-home");

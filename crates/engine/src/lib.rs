@@ -1142,9 +1142,6 @@ impl Engine {
         }
         core.set_updater(updater);
         tracing::info!(device_id = %core.device_id, "engine core assembled");
-        if !runner::is_cloud_platform() {
-            zeron_harness::acp::prewarm_managed_adapters();
-        }
 
         let host_relay = edge.as_ref().map(|edge| {
             let mut link_config =

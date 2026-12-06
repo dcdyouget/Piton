@@ -22,7 +22,6 @@ struct Registry {
     look: Cell<Look>,
     offline: Cell<bool>,
     agents: RefCell<Vec<Json>>,
-    adding: RefCell<Vec<String>>,
     target: RefCell<Option<String>>,
     loading: Cell<u64>,
 }
@@ -33,7 +32,6 @@ thread_local! {
         look: Cell::new(Look::Looking),
         offline: Cell::new(false),
         agents: RefCell::default(),
-        adding: RefCell::default(),
         target: RefCell::default(),
         loading: Cell::new(0),
     });
@@ -48,11 +46,6 @@ pub fn install(_cx: &mut WindowContext, host: &ScriptHost) {
         let r = r.clone();
         let refresh = matches!(refresh, Value::Bool(true));
         engine::get().spawn(async move { r.load(refresh).await });
-    });
-    let r = registry.clone();
-    host.async_action("acp_registry.add", move |id| {
-        let r = r.clone();
-        { let allowed = crate::plugins::preview::refuse("acp_registry.add"); async move { allowed?; r.add(text(&id)).await } }
     });
     let r = registry.clone();
     host.async_action("acp_registry.remove", move |id| {
@@ -119,7 +112,6 @@ impl Registry {
             Look::Ready => "ready",
             Look::Unavailable => "unavailable",
         };
-        let adding = self.adding.borrow();
         let agents: Vec<Value> = self
             .agents
             .borrow()
@@ -143,10 +135,6 @@ impl Registry {
                     ("checksum", a["checksum"].as_bool().map_or(Value::Nil, Value::Bool)),
                     ("built_in", opt(a["builtIn"].as_str())),
                     ("added", opt(a["added"].as_str())),
-                    (
-                        "adding",
-                        Value::Bool(a["adding"].as_bool().unwrap_or(false) || adding.iter().any(|x| x == id)),
-                    ),
                     ("delisted", Value::Bool(a["delisted"].as_bool().unwrap_or(false))),
                     ("own", Value::Bool(a["own"].as_bool().unwrap_or(false))),
                     ("icon", opt(a["icon"].as_str())),
@@ -209,31 +197,6 @@ impl Registry {
         match agents.iter_mut().find(|a| a["id"].as_str() == Some(id)) {
             Some(slot) => *slot = agent.clone(),
             None => agents.push(agent.clone()),
-        }
-    }
-
-    async fn add(self: Rc<Self>, id: String) -> Result<Value, String> {
-        if self.adding.borrow().contains(&id) {
-            return Err("already adding".into());
-        }
-        self.adding.borrow_mut().push(id.clone());
-        self.publish();
-        let result = engine::get()
-            .call("AddAcpAgent", self.addressed(json!({ "id": id })))
-            .await;
-        self.adding.borrow_mut().retain(|a| *a != id);
-        match result {
-            Ok(reply) => {
-                self.take(&reply["agent"]);
-                self.publish();
-                crate::agents::reload();
-                Ok(Value::Nil)
-            }
-            Err(error) => {
-                self.publish();
-                eprintln!("piton-zgx: acp registry: {id} wasn't added: {error}");
-                Err(reason(&error))
-            }
         }
     }
 

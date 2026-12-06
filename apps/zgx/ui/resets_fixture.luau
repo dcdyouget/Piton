@@ -35,10 +35,8 @@ local function agent(id: string, name: string, mark: string, accounts: { any }):
 		name = name,
 		mark = mark,
 		installed = true,
-		can_install = true,
 		enabled = true,
 		version = "1.0.0",
-		installing = false,
 		login = "idle",
 		accounts = accounts,
 	}

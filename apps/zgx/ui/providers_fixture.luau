@@ -13,10 +13,8 @@ local function agent(id: string, name: string, mark: string, accounts: { Account
 		name = name,
 		mark = mark,
 		installed = true,
-		can_install = true,
 		enabled = true,
 		version = "1.0.0",
-		installing = false,
 		login = "idle",
 		accounts = accounts,
 	}
@@ -67,7 +65,7 @@ local function note(what: string)
 	calls:set(table.concat(said, ","))
 end
 local stub = agents :: any
-stub.load = function() end
+stub.load = function() note("load") end
 stub.sign_in = function(id: string)
 	note(`sign_in:{id}`)
 	find(id).login = "waiting"
@@ -89,7 +87,6 @@ stub.set_enabled = function(id: string, on: boolean)
 end
 stub.switch = function() end
 stub.remove = function() end
-stub.install = function() end
 
 ui.command {
 	id = "add_account",

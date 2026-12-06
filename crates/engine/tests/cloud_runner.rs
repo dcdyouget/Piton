@@ -377,7 +377,6 @@ impl Rig {
             github_repo: Some("acme/app".into()),
             agents: AgentPaths::under(&self.home),
             env_logins: Default::default(),
-            install_missing: false,
         }
     }
 

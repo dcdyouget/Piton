@@ -90,6 +90,10 @@ local rows = ui.computed(function(): { any }
 	local passed = skipped:get()
 	local function add(r: any)
 		if r.kind == "piton" or r.kind == "zeron" then return end
+		if r.kind == "agent" then
+			r = table.clone(r)
+			r.action = if r.phase == "available" then "steps" elseif r.phase == "failed" then "check" else nil
+		end
 		local token = skip_token(r)
 		if token == nil or passed[r.id] ~= token then
 			table.insert(out, r)
@@ -298,7 +302,7 @@ local function act(r: any, close: () -> ())
 		ui.call("updates.apply_zeron", { device = r.device }):after(function() end, function(err: any)
 			failed(name, err)
 		end)
-	else
+	elseif a == "check" then
 		ui.call("updates.run", { device = r.device, harness = r.harness, action = a }):after(function() end, function(err: any)
 			failed(name, err)
 		end)
@@ -421,7 +425,7 @@ end
 local function plan(list: { any }): any
 	local out: any = { agents = {}, zerons = {}, here = nil, chats = 0, skipped = {} }
 	for _, r in list do
-		local go = r.connected and r.action == "update"
+		local go = r.kind ~= "agent" and r.connected and r.action == "update"
 		if go and r.kind == "agent" then
 			table.insert(out.agents, r)
 		elseif go and r.here then

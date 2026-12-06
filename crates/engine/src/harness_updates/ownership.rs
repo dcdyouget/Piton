@@ -16,15 +16,11 @@ pub(super) fn npm_package(harness: HarnessId, installed: Option<&str>) -> Option
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) enum PackageOwner {
-    Npm {
-        prefix: PathBuf,
-    },
+    Npm { prefix: PathBuf },
     Pnpm,
     Bun,
     Yarn,
-    Volta {
-        volta_home: PathBuf,
-    },
+    Volta { volta_home: PathBuf },
     Project,
 }
 
@@ -46,14 +42,6 @@ impl Manual {
             }
         }
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct PackageUpdate {
-    pub program: PathBuf,
-    pub args: Vec<String>,
-    pub owner: String,
-    pub env: Vec<(String, String)>,
 }
 
 fn slash(path: &Path) -> String {
@@ -186,142 +174,6 @@ fn npm_prefix(real: &str, package: &str) -> Option<PathBuf> {
     Some(PathBuf::from(if at == 0 { "/" } else { &real[..at] }))
 }
 
-pub(super) fn package_update(
-    owner: &PackageOwner,
-    resolved: &Path,
-    package: &str,
-    tag: &str,
-    pnpm_version: Option<&str>,
-) -> Result<PackageUpdate, String> {
-    let spec = format!("{package}@{tag}");
-    let found = |name: &str, near: &[PathBuf]| {
-        find_program(name, near).ok_or_else(|| format!("`{name}` was not found to update with"))
-    };
-    let launcher_dir = resolved
-        .parent()
-        .map(Path::to_path_buf)
-        .into_iter()
-        .collect::<Vec<_>>();
-    Ok(match owner {
-        PackageOwner::Npm { prefix } => {
-            let near = if cfg!(windows) {
-                vec![prefix.clone()]
-            } else {
-                vec![prefix.join("bin")]
-            };
-            PackageUpdate {
-                program: found("npm", &near)?,
-                args: vec![
-                    "install".into(),
-                    "-g".into(),
-                    "--prefix".into(),
-                    prefix.to_string_lossy().into_owned(),
-                    format!("--allow-scripts={package}"),
-                    "--include=optional".into(),
-                    "--no-audit".into(),
-                    "--no-fund".into(),
-                    spec,
-                ],
-                owner: format!("npm:{}", slash(prefix).to_ascii_lowercase()),
-                env: vec![
-                    ("npm_config_yes".into(), "true".into()),
-                    ("npm_config_update_notifier".into(), "false".into()),
-                ],
-            }
-        }
-        PackageOwner::Pnpm => {
-            let mut args = vec!["add".to_string(), "-g".to_string()];
-            if pnpm_version.is_some_and(|version| version_at_least(version, &[10, 4])) {
-                args.push(format!("--allow-build={package}"));
-            }
-            args.push(spec);
-            let home = real(resolved)
-                .parent()
-                .map(Path::to_path_buf)
-                .or_else(|| launcher_dir.first().cloned());
-            let mut env = vec![
-                ("npm_config_confirm_modules_purge".into(), "false".into()),
-            ];
-            if let Some(home) = &home {
-                env.push(("PNPM_HOME".into(), home.to_string_lossy().into_owned()));
-                env.push(("PATH".into(), home.to_string_lossy().into_owned()));
-            }
-            let mut near = launcher_dir.clone();
-            near.extend(home);
-            PackageUpdate {
-                program: found("pnpm", &near)?,
-                args,
-                owner: "pnpm-global".into(),
-                env,
-            }
-        }
-        PackageOwner::Bun => {
-            let bun_install = launcher_dir
-                .first()
-                .filter(|dir| dir.file_name().is_some_and(|name| name == "bin"))
-                .and_then(|dir| dir.parent())
-                .map(Path::to_path_buf);
-            PackageUpdate {
-                program: found("bun", &launcher_dir)?,
-                args: vec!["add".into(), "-g".into(), spec],
-                owner: "bun-global".into(),
-                env: bun_install
-                    .map(|dir| ("BUN_INSTALL".to_string(), dir.to_string_lossy().into_owned()))
-                    .into_iter()
-                    .collect(),
-            }
-        }
-        PackageOwner::Yarn => PackageUpdate {
-            program: found("yarn", &[])?,
-            args: vec!["global".into(), "add".into(), "--non-interactive".into(), spec],
-            owner: "yarn-global".into(),
-            env: Vec::new(),
-        },
-        PackageOwner::Volta { volta_home } => PackageUpdate {
-            program: found("volta", &[volta_home.join("bin")])?,
-            args: vec!["install".into(), spec],
-            owner: format!("volta:{}", slash(volta_home).to_ascii_lowercase()),
-            env: vec![("VOLTA_HOME".into(), volta_home.to_string_lossy().into_owned())],
-        },
-        PackageOwner::Project => return Err(Manual::Project.instruction().into()),
-    })
-}
-
-fn version_at_least(version: &str, minimum: &[u64]) -> bool {
-    let numbers: Vec<u64> = version
-        .trim()
-        .trim_start_matches('v')
-        .split(['.', '-', '+'])
-        .map_while(|part| part.parse().ok())
-        .collect();
-    numbers.as_slice() >= minimum
-}
-
-fn find_program(name: &str, near: &[PathBuf]) -> Option<PathBuf> {
-    let names: Vec<String> = if cfg!(windows) {
-        ["cmd", "exe", "ps1"]
-            .iter()
-            .map(|ext| format!("{name}.{ext}"))
-            .chain(std::iter::once(name.to_string()))
-            .collect()
-    } else {
-        vec![name.to_string()]
-    };
-    let mut dirs: Vec<PathBuf> = near.to_vec();
-    for path in [
-        std::env::var_os("PATH"),
-        zeron_harness::shell_env::login_shell_path().map(|p| p.to_os_string()),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        dirs.extend(std::env::split_paths(&path));
-    }
-    dirs.iter()
-        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-        .find(|candidate| candidate.is_file())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -438,78 +290,5 @@ mod tests {
                 volta_home: home.path().to_path_buf()
             })
         );
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn updates_run_the_owners_own_tool_into_its_own_place() {
-        use std::os::unix::fs::PermissionsExt;
-        let prefix = tempfile::tempdir().unwrap();
-        let npm = prefix.path().join("bin/npm");
-        std::fs::create_dir_all(npm.parent().unwrap()).unwrap();
-        std::fs::write(&npm, "").unwrap();
-        std::fs::set_permissions(&npm, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let owner = PackageOwner::Npm {
-            prefix: prefix.path().to_path_buf(),
-        };
-        let update =
-            package_update(&owner, Path::new("/x/claude"), CLAUDE, "stable", None).unwrap();
-        assert_eq!(update.program, npm);
-        assert_eq!(
-            update.args,
-            [
-                "install",
-                "-g",
-                "--prefix",
-                prefix.path().to_str().unwrap(),
-                "--allow-scripts=@anthropic-ai/claude-code",
-                "--include=optional",
-                "--no-audit",
-                "--no-fund",
-                "@anthropic-ai/claude-code@stable",
-            ]
-        );
-        assert!(update.owner.starts_with("npm:"));
-
-        let bun_home = tempfile::tempdir().unwrap();
-        let bun = bun_home.path().join("bun");
-        std::fs::write(&bun, "").unwrap();
-        let update = package_update(
-            &PackageOwner::Bun,
-            &bun_home.path().join("claude"),
-            CLAUDE,
-            "latest",
-            None,
-        )
-        .unwrap();
-        assert_eq!(update.program, bun);
-        assert_eq!(
-            update.args,
-            ["add", "-g", "@anthropic-ai/claude-code@latest"]
-        );
-
-        let pnpm_home = tempfile::tempdir().unwrap();
-        std::fs::write(pnpm_home.path().join("pnpm"), "").unwrap();
-        let launcher = pnpm_home.path().join("claude");
-        let args = |version| {
-            package_update(&PackageOwner::Pnpm, &launcher, CLAUDE, "latest", version)
-                .unwrap()
-                .args
-        };
-        assert_eq!(
-            args(Some("10.4.1")),
-            [
-                "add",
-                "-g",
-                "--allow-build=@anthropic-ai/claude-code",
-                "@anthropic-ai/claude-code@latest"
-            ]
-        );
-        assert_eq!(
-            args(Some("9.15.0")),
-            ["add", "-g", "@anthropic-ai/claude-code@latest"]
-        );
-
-        assert!(package_update(&PackageOwner::Project, &launcher, CLAUDE, "latest", None).is_err());
     }
 }

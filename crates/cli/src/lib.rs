@@ -89,7 +89,7 @@ enum Command {
         command: Option<McpCommand>,
     },
     #[command(
-        about = "Call Piton's own agent tools statelessly (`list`, `schema`, `call`) from an agent shell using `PITON_RUN_FILE` (or `PITON_MCP_URL` + token)."
+        about = "Call Piton's own agent tools statelessly (`list`, `schema`, `call`) using `PITON_RUN_FILE` (or `PITON_MCP_URL` + token). Chat/session operations are unavailable through this CLI; use your provider's native subagents for delegation."
     )]
     Tool {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]

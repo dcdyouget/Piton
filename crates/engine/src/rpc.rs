@@ -1750,11 +1750,6 @@ impl EngineRpc {
                 }
                 Err(err)
             }
-            Err(_) if method == methods::APPLY_HARNESS_UPDATE => {
-                Err(RpcError::Failed(
-                    "The update is still running on that device. Its row shows how it ends.".into(),
-                ))
-            }
             Err(_) => {
                 links.invalidate(target);
                 Err(RpcError::Transport(format!(
@@ -2273,89 +2268,6 @@ fn change_request_rpc_error(error: ChangeRequestError) -> RpcError {
     RpcError::Capability(code.into())
 }
 
-#[derive(Default)]
-pub(crate) struct Installations(
-    std::sync::Mutex<std::collections::HashMap<HarnessId, zeron_harness::CancellationToken>>,
-);
-
-struct Installing<'a> {
-    installs: &'a Installations,
-    harness: HarnessId,
-    cancel: zeron_harness::CancellationToken,
-}
-impl Drop for Installing<'_> {
-    fn drop(&mut self) {
-        self.cancel.cancel();
-        self.installs
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&self.harness);
-    }
-}
-impl Installations {
-    fn begin(&self, harness: HarnessId) -> Result<Installing<'_>, RpcError> {
-        let mut installs = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if installs.contains_key(&harness) {
-            return Err(RpcError::Failed("already installing".into()));
-        }
-        let cancel = zeron_harness::CancellationToken::new();
-        installs.insert(harness, cancel.clone());
-        Ok(Installing {
-            installs: self,
-            harness,
-            cancel,
-        })
-    }
-    fn cancel(&self, harness: HarnessId) {
-        if let Some(cancel) = self
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .get(&harness)
-        {
-            cancel.cancel();
-        }
-    }
-}
-
-async fn run_requested_install(
-    harness: HarnessId,
-    cancel: zeron_harness::CancellationToken,
-) -> Result<(), zeron_harness::HarnessError> {
-    #[cfg(test)]
-    if let Ok(script) = std::env::var(format!("PITON_INSTALLER_COMMAND_{harness:?}").to_uppercase())
-    {
-        return zeron_harness::install::install_with_command(harness, &script, cancel).await;
-    }
-    zeron_harness::install::install_harness(harness, cancel).await
-}
-
-async fn install_harness_with<F, Fut>(
-    registry: &HarnessRegistry,
-    harness: HarnessId,
-    install: F,
-) -> Result<Vec<crate::registry::HarnessDescriptor>, RpcError>
-where
-    F: FnOnce() -> Fut,
-    Fut: std::future::Future<Output = Result<(), zeron_harness::HarnessError>>,
-{
-    if !registry.is_registered(harness) {
-        return Err(RpcError::Failed(format!(
-            "{harness:?} is not available on this device"
-        )));
-    }
-    if !zeron_harness::install::can_install(harness) {
-        return Err(RpcError::Failed(
-            "No supported installer or required tools available on this device".into(),
-        ));
-    }
-    install()
-        .await
-        .map_err(|error| RpcError::Failed(error.to_string()))?;
-    Ok(registry.descriptors())
-}
-
 fn include_registry(params: &serde_json::Value) -> bool {
     params
         .get("includeRegistry")
@@ -2375,11 +2287,9 @@ fn forward_deadline(method: &str) -> std::time::Duration {
         methods::CLONE_REPO | methods::FETCH_ALL | methods::APPLY_UPDATE => {
             Duration::from_secs(15 * 60)
         }
-        methods::INSTALL_HARNESS | methods::ADD_ACP_AGENT => Duration::from_secs(15 * 60),
         methods::LIST_ACP_REGISTRY => Duration::from_secs(60),
         methods::GET_ACP_AGENT_SIGN_IN | methods::SIGN_OUT_ACP_AGENT => Duration::from_secs(90),
         methods::CHECK_HARNESS_UPDATES => Duration::from_secs(4 * 60),
-        methods::APPLY_HARNESS_UPDATE => crate::harness_updates::APPLY_REPLY_DEADLINE,
         methods::CREATE_WORKTREE => Duration::from_secs(120),
         methods::RUN_COMMAND => crate::commands::MAX_TIMEOUT + Duration::from_secs(30),
         methods::LIST_MODELS | methods::LIST_COMMANDS => Duration::from_secs(100),
@@ -2425,7 +2335,6 @@ fn forwardable(method: &str) -> bool {
         methods::FORK_SIDE_CHAT
             | methods::LIST_HARNESSES
             | methods::LIST_ACP_REGISTRY
-            | methods::ADD_ACP_AGENT
             | methods::REMOVE_ACP_AGENT
             | methods::GET_ACP_AGENT_ENV
             | methods::SET_ACP_AGENT_ENV
@@ -2433,8 +2342,6 @@ fn forwardable(method: &str) -> bool {
             | methods::SIGN_OUT_ACP_AGENT
             | methods::SET_ACP_AGENT_KEY
             | methods::ADD_OWN_AGENT
-            | methods::INSTALL_HARNESS
-            | methods::CANCEL_INSTALL
             | methods::GET_TITLE_SETTINGS
             | methods::SET_TITLE_SETTINGS
             | methods::GET_COMMIT_CREDIT
@@ -2548,8 +2455,6 @@ fn forwardable(method: &str) -> bool {
             | methods::APPLY_UPDATE
             | methods::WATCH_HARNESS_UPDATES
             | methods::CHECK_HARNESS_UPDATES
-            | methods::APPLY_HARNESS_UPDATE
-            | methods::CANCEL_HARNESS_UPDATE
             | methods::DISMISS_HARNESS_UPDATE
             | methods::SET_HARNESS_UPDATE_POLICY
             | methods::LIST_PLUGINS
@@ -3342,20 +3247,6 @@ impl RpcService for EngineRpc {
             methods::ENGINE_READY => RpcReply::value(&serde_json::json!({ "ready": true })),
             methods::LIST_HARNESSES => {
                 RpcReply::value(&self.registry.descriptors_for(include_registry(&params)))
-            }
-            methods::INSTALL_HARNESS => {
-                let p: ListModelsParams = parse_params(params)?;
-                let installing = self.registry.installs.begin(p.harness)?;
-                let descriptors = install_harness_with(&self.registry, p.harness, || {
-                    run_requested_install(p.harness, installing.cancel.clone())
-                })
-                .await?;
-                RpcReply::value(&descriptors)
-            }
-            methods::CANCEL_INSTALL => {
-                let p: ListModelsParams = parse_params(params)?;
-                self.registry.installs.cancel(p.harness);
-                RpcReply::value(&serde_json::json!({}))
             }
             methods::GET_TITLE_SETTINGS => RpcReply::value(&self.registry.title_settings()),
             methods::GET_COMMIT_CREDIT => match self.registry.commit_credit() {
@@ -4321,27 +4212,6 @@ impl RpcService for EngineRpc {
                 })?
                 .map_err(RpcError::Failed)?;
                 RpcReply::value(&statuses)
-            }
-            methods::APPLY_HARNESS_UPDATE => {
-                let p: HarnessUpdateParams = parse_params(params)?;
-                let harness = p
-                    .harness
-                    .ok_or_else(|| RpcError::BadParams("harness is required".into()))?;
-                let version = self
-                    .harness_updates()?
-                    .apply(harness)
-                    .await
-                    .map_err(RpcError::Failed)?;
-                RpcReply::value(&serde_json::json!({ "ok": true, "version": version }))
-            }
-            methods::CANCEL_HARNESS_UPDATE => {
-                let p: HarnessUpdateParams = parse_params(params)?;
-                let harness = p
-                    .harness
-                    .ok_or_else(|| RpcError::BadParams("harness is required".into()))?;
-                RpcReply::value(&serde_json::json!({
-                    "cancelled": self.harness_updates()?.cancel(harness),
-                }))
             }
             methods::DISMISS_HARNESS_UPDATE => {
                 let p: DismissHarnessUpdateParams = parse_params(params)?;
@@ -6170,266 +6040,35 @@ mod tests {
         core.sessions.shutdown().await;
     }
 
-    #[cfg(unix)]
-    async fn installer_rpc_fixture(mode: &str) {
-        use std::{os::unix::fs::PermissionsExt, sync::Arc};
-        if std::env::var_os("PITON_INSTALL_FIXTURE_CHILD").is_none() {
-            let root = tempfile::tempdir().unwrap();
-            let bin = root.path().join("bin");
-            std::fs::create_dir(&bin).unwrap();
-            let script = match mode {
-                "success" => {
-                    "test -z \"$PITON_INSTALL_FIXTURE_CHILD\" && test -z \"$CLAUDECODE\" && printf '#!/bin/sh\\necho 99.0.0\\n' > \"$CODEX_EXECUTABLE\" && /bin/chmod +x \"$CODEX_EXECUTABLE\""
-                }
-                "failure" => "echo 'fixture failure api_key=private' >&2; exit 7",
-                "missing" => "exit 0",
-                "cancel" => "echo ready > \"$READY_FILE\"; sleep 60",
-                "npm" => "npm install -g @openai/codex",
-                _ => unreachable!(),
-            };
-            let test = format!("rpc::tests::installer_rpc_{mode}");
-            let output = tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args(["--exact", &test, "--nocapture", "--include-ignored"])
-                .env("PITON_INSTALL_FIXTURE_CHILD", root.path())
-                .env("PITON_INSTALLER_COMMAND_CODEX", script)
-                .env("PITON_NO_LOGIN_SHELL", "1")
-                .env("HOME", root.path())
-                .env("XDG_CONFIG_HOME", root.path().join("config"))
-                .env("CODEX_EXECUTABLE", bin.join("codex"))
-                .env("CLAUDECODE", "nested-test")
-                .env("READY_FILE", root.path().join("ready"))
-                .env("npm_config_prefix", root.path())
-                .env("npm_config_cache", root.path().join("npm-cache"))
-                .env(
-                    "PATH",
-                    std::env::join_paths(
-                        std::iter::once(bin)
-                            .chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
-                    )
-                    .unwrap(),
-                )
-                .output()
-                .await
-                .unwrap();
-            assert!(
-                output.status.success(),
-                "{}\n{}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            );
-            println!("{}", String::from_utf8_lossy(&output.stdout));
-            return;
-        }
-        let root =
-            std::path::PathBuf::from(std::env::var_os("PITON_INSTALL_FIXTURE_CHILD").unwrap());
-        let registry = Arc::new(HarnessRegistry::new());
-        registry.register(Arc::new(zeron_harness::CodexHarness::new()));
+    #[tokio::test]
+    async fn provider_mutations_are_not_supported_or_forwarded() {
+        let temp = tempfile::tempdir().unwrap();
         let core = crate::EngineCore::assemble(
-            &root.join("engine"),
-            registry.clone(),
-            HarnessId::Codex,
+            temp.path(),
+            std::sync::Arc::new(HarnessRegistry::new()),
+            HarnessId::Mock,
             None,
         )
         .unwrap();
         let rpc = core.rpc_service();
-        let params = serde_json::json!({"harness": "codex"});
-        assert!(!registry.descriptors()[0].installed);
-        assert_eq!(registry.descriptors()[0].enabled, Some(false));
-        let result = if mode == "cancel" {
-            let rpc = rpc.clone();
-            let task = tokio::spawn(async move {
+        for method in [
+            "InstallHarness",
+            "CancelInstall",
+            "ApplyHarnessUpdate",
+            "CancelHarnessUpdate",
+            "AddAcpAgent",
+        ] {
+            assert!(!forwardable(method));
+            assert!(
                 rpc.handle(
-                    methods::INSTALL_HARNESS,
-                    serde_json::json!({"harness": "codex"}),
+                    method,
+                    serde_json::json!({ "harness": "codex", "id": "codex" })
                 )
                 .await
-            });
-            tokio::time::timeout(std::time::Duration::from_secs(5), async {
-                while !root.join("ready").exists() {
-                    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-                }
-            })
-            .await
-            .unwrap();
-            let other = core.rpc_service();
-            assert!(
-                matches!(other.handle(methods::INSTALL_HARNESS, params.clone()).await, Err(RpcError::Failed(e)) if e == "already installing")
+                .is_err()
             );
-            other.handle(methods::CANCEL_INSTALL, params).await.unwrap();
-            tokio::time::timeout(std::time::Duration::from_secs(5), task)
-                .await
-                .unwrap()
-                .unwrap()
-        } else {
-            rpc.handle(methods::INSTALL_HARNESS, params).await
-        };
-        match mode {
-            "success" | "npm" => {
-                let RpcReply::Value(value) = result.unwrap() else {
-                    panic!("expected descriptors");
-                };
-                let list: Vec<crate::registry::HarnessDescriptor> =
-                    serde_json::from_value(value).unwrap();
-                assert!(list[0].installed);
-                assert_eq!(list[0].enabled, Some(true));
-                assert!(list[0].can_install);
-                let path = root.join("bin/codex");
-                assert!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o111 != 0);
-                println!(
-                    "InstallHarness ({mode}): installed=false/enabled=false -> installed=true/enabled=true; {}",
-                    path.display()
-                );
-            }
-            "failure" => assert!(
-                matches!(result, Err(RpcError::Failed(e)) if e.contains("fixture failure") && e.contains("[REDACTED]") && !e.contains("private"))
-            ),
-            "missing" => assert!(
-                matches!(result, Err(RpcError::Failed(e)) if e.contains("installer finished but `codex` was not found on PATH"))
-            ),
-            "cancel" => {
-                assert!(matches!(result, Err(RpcError::Failed(e)) if e.contains("cancelled")));
-                assert!(registry.installs.begin(HarnessId::Codex).is_ok());
-            }
-            _ => unreachable!(),
         }
-        assert!(forwardable(methods::CANCEL_INSTALL));
         core.shutdown().await;
-    }
-
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn installer_rpc_success() {
-        installer_rpc_fixture("success").await;
-    }
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn installer_rpc_failure() {
-        installer_rpc_fixture("failure").await;
-    }
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn installer_rpc_missing() {
-        installer_rpc_fixture("missing").await;
-    }
-    #[cfg(unix)]
-    #[tokio::test]
-    async fn installer_rpc_cancel() {
-        installer_rpc_fixture("cancel").await;
-    }
-    #[cfg(unix)]
-    #[tokio::test]
-    #[ignore = "downloads the official npm package into an isolated temporary prefix"]
-    async fn installer_rpc_npm() {
-        installer_rpc_fixture("npm").await;
-    }
-
-    #[tokio::test]
-    async fn explicit_install_rpc_verifies_archive_and_refreshes_descriptors() {
-        use sha2::{Digest, Sha512};
-        use std::io::Write;
-        use tokio::io::{AsyncReadExt, AsyncWriteExt};
-        use zeron_harness::archive_install::{ArchivePin, ensure_installed, installed_entry};
-        if std::env::var_os("PITON_INSTALL_RPC_TEST").is_none() {
-            let root = tempfile::tempdir().unwrap();
-            let output = tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "rpc::tests::explicit_install_rpc_verifies_archive_and_refreshes_descriptors",
-                    "--nocapture",
-                ])
-                .env("PITON_INSTALL_RPC_TEST", "1")
-                .env("PITON_ADAPTERS_DIR", root.path())
-                .output()
-                .await
-                .unwrap();
-            assert!(
-                output.status.success(),
-                "{} {}",
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr)
-            );
-            return;
-        }
-        if !zeron_harness::acp::can_install(HarnessId::Antigravity) {
-            return;
-        }
-        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
-        zip.start_file("server", zip::write::SimpleFileOptions::default())
-            .unwrap();
-        zip.write_all(b"#!/bin/sh\nexit 0\n").unwrap();
-        let bytes = zip.finish().unwrap().into_inner();
-        let digest = Box::leak(format!("{:x}", Sha512::digest(&bytes)).into_boxed_str());
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = Box::leak(
-            format!("http://{}/archive.zip", listener.local_addr().unwrap()).into_boxed_str(),
-        );
-        let server = tokio::spawn(async move {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut headers = Vec::new();
-            let mut buf = [0; 4096];
-            while !headers.windows(4).any(|bytes| bytes == b"\r\n\r\n") {
-                let count = socket.read(&mut buf).await.unwrap();
-                assert!(count > 0, "archive request closed before its headers");
-                headers.extend_from_slice(&buf[..count]);
-            }
-            socket
-                .write_all(
-                    format!(
-                        "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                        bytes.len()
-                    )
-                    .as_bytes(),
-                )
-                .await
-                .unwrap();
-            socket.write_all(&bytes).await.unwrap();
-        });
-        let pin = ArchivePin {
-            name: "explicit-install-test",
-            version: "1",
-            url,
-            entry: "server",
-            sha512: digest,
-        };
-        let registry = HarnessRegistry::new();
-        let descriptor = serde_json::from_value(serde_json::json!({
-            "id": "antigravity", "name": "Antigravity", "supportsSteering": true,
-            "steeringMode": "turn-boundary", "reasoningLevels": [], "installed": false
-        }))
-        .unwrap();
-        registry.register_lazy(
-            descriptor,
-            Box::new(move || installed_entry(&pin).is_some()),
-            Box::new(|| panic!("installation must not spawn the harness")),
-        );
-        assert!(!registry.descriptors()[0].installed);
-        let result = install_harness_with(&registry, HarnessId::Antigravity, || async {
-            ensure_installed(pin, "Test adapter").await.map(|_| ())
-        })
-        .await
-        .unwrap();
-        assert!(result[0].installed);
-        assert_eq!(result[0].enabled, Some(true));
-        assert!(result[0].can_install);
-        assert!(installed_entry(&pin).unwrap().is_file());
-        server.await.unwrap();
-        install_harness_with(&registry, HarnessId::Antigravity, || async {
-            ensure_installed(pin, "Test adapter").await.map(|_| ())
-        })
-        .await
-        .unwrap();
-        assert!(
-            install_harness_with(&registry, HarnessId::Mock, || async {
-                panic!("unsupported harness must not invoke an installer")
-            })
-            .await
-            .is_err()
-        );
-        assert!(forwardable(methods::INSTALL_HARNESS));
-        assert_eq!(
-            forward_deadline(methods::INSTALL_HARNESS),
-            std::time::Duration::from_secs(15 * 60)
-        );
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -6663,7 +6302,6 @@ mod tests {
         assert!(forwardable(methods::WATCH_HARNESS_UPDATES));
         assert!(is_stream_method(methods::WATCH_HARNESS_UPDATES));
         assert!(forwardable(methods::CHECK_HARNESS_UPDATES));
-        assert!(forwardable(methods::APPLY_HARNESS_UPDATE));
         assert!(forwardable(methods::LIST_CHANGE_REQUEST_PAGE));
         assert!(!is_stream_method(methods::LIST_CHANGE_REQUEST_PAGE));
         assert!(forwardable(methods::GET_CHANGE_REQUEST_REPOSITORY));
@@ -6698,10 +6336,6 @@ mod tests {
         assert_eq!(
             forward_deadline(methods::CLONE_REPO),
             Duration::from_secs(15 * 60)
-        );
-        assert!(
-            forward_deadline(methods::APPLY_HARNESS_UPDATE)
-                > crate::harness_updates::UPDATE_TIMEOUT
         );
         assert_eq!(
             forward_deadline(methods::CHECK_HARNESS_UPDATES),

@@ -6,10 +6,9 @@ use zeron_harness::acp_registry as reg;
 use zeron_proto::RegistryAgent;
 
 #[tokio::test]
-#[ignore = "downloads agents from the live ACP registry"]
-async fn live_registry_agents_install_and_answer_initialize() {
+#[ignore = "uses already installed agents from the live ACP registry"]
+async fn live_installed_registry_agents_answer_initialize() {
     let root = tempfile::tempdir().unwrap();
-    unsafe { std::env::set_var("PITON_AGENTS_DIR", root.path()) };
     let (bytes, etag) = reg::fetch_index(reg::INDEX_URL, None).await.expect("the index");
     let entries = reg::parse_index(&bytes.expect("a body")).expect("a usable index");
     eprintln!("{} agents listed (etag {etag:?})", entries.len());
@@ -26,23 +25,8 @@ async fn live_registry_agents_install_and_answer_initialize() {
             eprintln!("{id}: skipped, this machine can't run it");
             continue;
         }
-        let icon = match &entry.icon {
-            Some(url) => reg::fetch_icon(url).await,
-            None => None,
-        };
-        let started = std::time::Instant::now();
-        let record = reg::install(entry, icon.clone()).await.unwrap_or_else(|e| panic!("{id}: {e}"));
-        eprintln!(
-            "{id}: installed {} ({:?}, checked {}) in {:.1}s → {}",
-            record.version,
-            record.kind,
-            record.verified,
-            started.elapsed().as_secs_f32(),
-            record.program.display()
-        );
-        assert_eq!(record.icon_svg.is_some(), icon.is_some());
         let agent = RegistryAgent::new(id).unwrap();
-        assert!(reg::installed(agent));
+        assert!(reg::installed(agent), "install and connect {id} before this live test");
 
         let (program, args, env) = reg::launch(agent).unwrap();
         let mut child = tokio::process::Command::new(&program)
@@ -87,13 +71,11 @@ async fn live_registry_agents_install_and_answer_initialize() {
         drop(stdin);
         let _ = child.kill().await;
 
-        reg::remove(agent).unwrap();
-        assert!(!reg::installed(agent));
     }
 }
 
 #[tokio::test]
-#[ignore = "downloads agents and starts their sign-ins"]
+#[ignore = "starts sign-ins for already installed agents"]
 async fn live_registry_sign_ins_report_their_page() {
     let root = tempfile::tempdir().unwrap();
     let home = root.path().join("home");
@@ -105,16 +87,13 @@ async fn live_registry_sign_ins_report_their_page() {
         use std::os::unix::fs::PermissionsExt;
         std::fs::set_permissions(&browser, std::fs::Permissions::from_mode(0o755)).unwrap();
     }
-    unsafe {
-        std::env::set_var("PITON_AGENTS_DIR", root.path().join("agents"));
-    }
     let (bytes, _) = reg::fetch_index(reg::INDEX_URL, None).await.unwrap();
     let entries = reg::parse_index(&bytes.unwrap()).unwrap();
     let wanted = std::env::var("PITON_LIVE_ACP_SIGNIN").unwrap_or_else(|_| "factory-droid".into());
     for id in wanted.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         let entry = entries.iter().find(|e| e.id == id).unwrap();
-        reg::install(entry, None).await.unwrap();
         let agent = RegistryAgent::new(id).unwrap();
+        assert!(reg::installed(agent), "install and connect {id} before this live test");
         let _ = std::fs::remove_file(&opened);
         let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
         let log = seen.clone();

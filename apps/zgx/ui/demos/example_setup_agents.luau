@@ -14,7 +14,7 @@ local MEASURE = 560
 
 local function none_installed(): boolean
 	local s = shown:get()
-	return s == "none" or s == "installing"
+	return s == "none"
 end
 
 local function checked(): boolean
@@ -47,13 +47,7 @@ local function install(): Node
 		table.insert(all, p)
 	end
 	for _, p in all do
-		table.insert(rows, parts.install_row(p, function()
-			return p.id == "claude" and shown:get() == "installing"
-		end, function()
-			if p.id == "claude" then
-				shown:set("installing")
-			end
-		end))
+		table.insert(rows, parts.manual_row(p))
 	end
 	return ds.Settings.Group(rows :: any)
 end
@@ -81,7 +75,7 @@ end
 return {
 	id = "ex_setup_agents",
 	title = "Your agents",
-	about = "This device's last numbered setup step, on Settings → Providers' own cards: each agent with its version and switch, its accounts with plan and usage, and Add account at its foot, so several can be connected here as in Settings. A sign-in waiting or failed in the foot's row; looking, none installed (install one, or skip), an install under way, and this Mac couldn't be checked. The list scrolls under a title that holds still.",
+	about = "This device's last numbered setup step, on Settings → Providers' own cards: each agent with its version and switch, its accounts with plan and usage, and Add account at its foot, so several can be connected here as in Settings. A sign-in waiting or failed in the foot's row; looking, none installed (install externally, or skip), and this Mac couldn't be checked. The list scrolls under a title that holds still.",
 	demo = function()
 		ui.effect(function()
 			local s = shown:get()
@@ -106,7 +100,7 @@ return {
 				form = {
 					measure = MEASURE,
 					title = function()
-						return if none_installed() then "Install an agent" else "Your agents"
+						return if none_installed() then "Set up an agent" else "Your agents"
 					end :: any,
 					body = function()
 						local s = shown:get()
@@ -115,7 +109,7 @@ return {
 						elseif s == "unavailable" then
 							return "Piton runs the coding agents you already use."
 						elseif none_installed() then
-							return "None are on this Mac yet. Install one to continue."
+							return "No agents found. Install one outside Piton, then refresh, or skip for now."
 						end
 						return `Found {#parts.INSTALLED} agents on this Mac. Sign in to any you'd like to use.`
 					end,
@@ -133,7 +127,6 @@ return {
 				{ value = "signing", label = "Signing in" },
 				{ value = "failed", label = "Sign-in failed" },
 				{ value = "none", label = "None installed" },
-				{ value = "installing", label = "Installing" },
 				{ value = "unavailable", label = "Couldn't check" },
 			},
 			state = shown,

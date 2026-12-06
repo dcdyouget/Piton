@@ -136,10 +136,6 @@ end
 
 local view = ui.state("settings_providers_view", "agents")
 local function go(v: string)
-	local id = string.match(v, "^agent:(.+)$")
-	if id then
-		add_agent.visit(id)
-	end
 	view:set(v)
 	if v ~= "agents" then
 		registry.load()
@@ -291,9 +287,6 @@ local function card(row: State<agents.Agent>): Node
 		latest = function()
 			return (row:get() :: any).latest
 		end,
-		updating = function()
-			return (row:get() :: any).updating == true
-		end,
 		sign_in_only = from_registry,
 		fixed = cloud_card,
 		login_note = function(): string?
@@ -346,17 +339,6 @@ local function card(row: State<agents.Agent>): Node
 					device_name = device_name(),
 				}
 			end
-		end,
-		on_update = function()
-			host.call("agents.update", id):after(function() end, function(err: any)
-				toast.show {
-					title = ui.t("settings.providers.couldnt_update", { name = first.name }):get(),
-					body = if err.message == "offline"
-						then ui.t("settings.providers.cant_reach", { device = device_name() }):get()
-						else ui.t("settings.providers.try_later"):get(),
-					tone = "danger",
-				}
-			end)
 		end,
 		accounts = function()
 			return row:get().accounts :: any
@@ -512,11 +494,7 @@ local function more(): Node
 							ui.show(function()
 								return top() ~= a.id
 							end, ds.Settings.Rule()),
-							ds.ProviderCard.InstallRow({ name = a.name, mark = a.mark :: string, manual = not a.can_install }, function()
-								return row:get().installing
-							end, function()
-								agents.install(a.id)
-							end),
+							ds.ProviderCard.ManualRow { name = a.name, mark = a.mark :: string },
 						}
 					end, { key = by_id }),
 					ui.show(function()
@@ -558,13 +536,11 @@ end
 local function POLICIES(): { any }
 	return {
 		{ value = "notify", label = ui.t("settings.providers.policy.notify"):get() },
-		{ value = "auto-when-idle", label = ui.t("settings.providers.policy.auto"):get() },
 		{ value = "off", label = ui.t("settings.providers.policy.off"):get() },
 	}
 end
 local POLICY_NOTE: { [string]: string } = {
 	notify = "settings.providers.policy.notify_note",
-	["auto-when-idle"] = "settings.providers.policy.auto_note",
 	off = "settings.providers.policy.off_note",
 }
 
@@ -890,7 +866,17 @@ local function agents_page(): Node
 	return ds.Settings.Page {
 		title = ui.t("settings.providers.title"),
 		description = ui.t("settings.providers.description"),
-		trail = devices_page.picker(shown_device, choose_device, cloud_choice),
+		trail = ui.row {
+			gap = "$space.2",
+			items = "center",
+			ui.show(function() return not on_cloud() end, ds.Button {
+				ui.t("settings.providers.refresh"),
+				tone = "ghost",
+				size = "sm",
+				on_click = function() agents.load(); registry.load(true) end,
+			}),
+			devices_page.picker(shown_device, choose_device, cloud_choice),
+		},
 		trail_top = true,
 		ui.presence(kind, body, { w_full = true, enter = { opacity = { 0, 1 }, duration = 120 }, exit = { opacity = 0, duration = 60 }, mode = "wait" }),
 	}

@@ -60,7 +60,6 @@ struct Agents {
     target: RefCell<Option<String>>,
     device_accounts: RefCell<BTreeMap<String, DeviceAccounts>>,
     device_shared: RefCell<Vec<Shared>>,
-    installing: RefCell<Vec<String>>,
     logins: RefCell<HashMap<String, Login>>,
     sign_ins: RefCell<HashMap<String, SignIn>>,
     updates: RefCell<Option<Watch>>,
@@ -187,23 +186,12 @@ pub fn install(host: &ScriptHost) {
     }
 
     let a = agents.clone();
-    host.async_action("agents.update", move |id| {
-        let params = a.addressed(json!({ "harness": text(&id) }));
-        async move {
-            engine::get()
-                .call("ApplyHarnessUpdate", params)
-                .await
-                .map(|_| Value::Nil)
-                .map_err(|error| engine::outcome(&error).to_string())
-        }
-    });
-    let a = agents.clone();
     host.async_action("agents.set_update_policy", move |args| {
         let id = args.field("id").map(text).unwrap_or_default();
         let policy = args.field("policy").map(text).unwrap_or_default();
         let params = a.addressed(json!({ "harness": id, "policy": policy }));
         async move {
-            if !matches!(policy.as_str(), "notify" | "auto-when-idle" | "off") {
+            if !matches!(policy.as_str(), "notify" | "off") {
                 return Err("invalid".to_string());
             }
             engine::get()
@@ -326,16 +314,6 @@ pub fn install(host: &ScriptHost) {
         let a = a.clone();
         let (id, account) = harness_and_account(&args);
         { let allowed = crate::plugins::preview::refuse("agents.remove"); async move { allowed?; a.account_call("ForgetAgentAccount", id, account).await.map_err(String::from) } }
-    });
-    let a = agents.clone();
-    host.async_action("agents.install", move |id| {
-        let a = a.clone();
-        { let allowed = crate::plugins::preview::refuse("agents.install"); async move { allowed?; a.install(text(&id)).await.map_err(String::from) } }
-    });
-    let a = agents.clone();
-    host.action("agents.cancel_install", move |id| {
-        let id = text(&id);
-        a.spawn_call("CancelInstall", json!({ "harness": id }));
     });
     let a = agents.clone();
     host.async_action("agents.use_reset", move |args| {
@@ -527,7 +505,6 @@ impl Agents {
             target: RefCell::default(),
             device_accounts: RefCell::default(),
             device_shared: RefCell::default(),
-            installing: RefCell::default(),
             logins: RefCell::default(),
             sign_ins: RefCell::default(),
             updates: RefCell::default(),
@@ -547,7 +524,6 @@ impl Agents {
         };
         let versions = self.versions.borrow();
         let updates = self.update_status.borrow();
-        let installing = self.installing.borrow();
         let accounts = self.accounts.borrow();
         let logins = self.logins.borrow();
         let sign_ins = self.sign_ins.borrow();
@@ -621,7 +597,6 @@ impl Agents {
                     ("registry", Value::Bool(id.starts_with("acp."))),
                     ("icon", h["icon"].as_str().map_or(Value::Nil, Value::from)),
                     ("installed", Value::Bool(h["installed"].as_bool().unwrap_or(true))),
-                    ("can_install", Value::Bool(h["canInstall"].as_bool().unwrap_or(false))),
                     ("enabled", Value::Bool(h["enabled"].as_bool().unwrap_or(true))),
                     ("version", versions.get(id).map_or(Value::Nil, |v| Value::from(v.as_str()))),
                     (
@@ -632,8 +607,6 @@ impl Agents {
                         "update_policy",
                         Value::from(updates.get(id).map_or("notify", |u| u.policy.as_str())),
                     ),
-                    ("updating", Value::Bool(updates.get(id).is_some_and(|u| u.updating))),
-                    ("installing", Value::Bool(installing.iter().any(|i| i == id))),
                     ("login", Value::from(login)),
                     (
                         "login_page",
@@ -751,7 +724,6 @@ impl Agents {
         self.accounts.borrow_mut().clear();
         self.versions.borrow_mut().clear();
         self.update_status.borrow_mut().clear();
-        self.installing.borrow_mut().clear();
         self.logins.borrow_mut().clear();
         self.sign_ins.borrow_mut().clear();
         self.resets.borrow_mut().clear();
@@ -1375,33 +1347,6 @@ impl Agents {
             None => Ok(Value::from(state)),
         }
     }
-
-    async fn install(&self, id: String) -> Result<Value, Outcome> {
-        if self.installing.borrow().contains(&id) {
-            return Err("failed");
-        }
-        self.installing.borrow_mut().push(id.clone());
-        self.publish();
-        let result = engine::get().call("InstallHarness", self.addressed(json!({ "harness": id }))).await;
-        self.installing.borrow_mut().retain(|i| *i != id);
-        match result {
-            Ok(Json::Array(list)) => {
-                remember_icons(&list);
-                *self.harnesses.borrow_mut() = list;
-                self.publish();
-                Ok(Value::Nil)
-            }
-            Ok(_) => {
-                self.publish();
-                Ok(Value::Nil)
-            }
-            Err(error) => {
-                eprintln!("piton-zgx: agents: {id} didn't install: {error}");
-                self.publish();
-                Err(fail(&error))
-            }
-        }
-    }
 }
 
 fn fail(error: &str) -> Outcome {
@@ -2006,17 +1951,15 @@ fn addressed_to(target: Option<&str>, mut params: Json) -> Json {
 struct Update {
     latest: Option<String>,
     policy: String,
-    updating: bool,
 }
 
 impl Update {
     fn from(status: &Json) -> Self {
         let phase = status["phase"].as_str().unwrap_or_default();
-        let ready = phase == "available" && status["canApply"].as_bool() != Some(false);
+        let ready = phase == "available";
         Self {
             latest: if ready { status["latestVersion"].as_str().map(Into::into) } else { None },
-            policy: status["policy"].as_str().unwrap_or("notify").into(),
-            updating: matches!(phase, "waiting-for-idle" | "preparing" | "downloading" | "installing" | "verifying"),
+            policy: if status["policy"] == "off" { "off" } else { "notify" }.into(),
         }
     }
 }

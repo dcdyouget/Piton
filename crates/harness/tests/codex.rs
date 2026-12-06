@@ -1737,7 +1737,7 @@ async fn title_run_preserves_read_only_and_replaces_coding_instructions() {
     assert!(
         events
             .iter()
-            .any(|e| matches!(e, AgentEvent::TextDelta { text } if text == "Fix Login Flow")),
+            .any(|e| matches!(e, AgentEvent::TextDelta { text } if text == "修复登录流程")),
         "{events:?}"
     );
     assert!(
