@@ -27,7 +27,7 @@ bash scripts/build-piton-macos.sh
 bash scripts/package-piton-macos.sh
 ```
 
-Install the first update-capable version (1.0.0) manually. For subsequent releases,
+Install 1.0.1 manually if upgrading from 0.3.24. On 1.0.0 or later,
 open **Settings → About & updates** in the desktop app to download the verified archive and
 restart. Android Settings can check for a release and open its GitHub artifact.
 Download the ZIP, extract the signed APK and confirm installation on the phone.

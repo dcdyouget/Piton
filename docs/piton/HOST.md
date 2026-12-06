@@ -22,7 +22,7 @@
 | 插件 | `piton-plugin.json` / `.piton-plugin`；其实际安装根继续来自隔离的 engine 数据目录 |
 | 主题 | 查找 `piton-dark` / `piton-light`，内建 catalog ID `piton` |
 | 深链 | `piton://`、`piton-chat:`、`piton-invoke:`、`piton-annotation:`、`piton-attachment:`、`piton-file:` |
-| 应用更新 | About 只读取 `EngineInfo`，显示版本、构建及手动安装提示；不再创建 Updater、订阅 UpdateStatus、下载/应用更新或退出时安装 |
+| 应用更新 | macOS arm64 和 Windows x64 在「关于与更新」检查 Piton 稳定版；用户可下载、校验并在本机空闲时重启安装 |
 | 远程应用更新 | `updates.rs` 不注册应用更新 action、不订阅应用 UpdateStatus；Provider harness 仅保留安装状态、版本和更新可用性检查；安装与更新执行入口已移除 |
 | 账户设置 | `settings.rs` 删除账户、组织、邀请、公开照片、WorkOS step-up 等 actions 和相应实现 |
 | Hosted GitHub | `github.rs` 删除 Cloud/Vault provisioning；独立的 `plugins/github.rs` 仓库能力保留 |

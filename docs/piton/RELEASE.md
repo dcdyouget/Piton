@@ -1,11 +1,14 @@
 # Piton 三平台发布
 
-## 从 1.0.0 开始更新
+## 1.0.1 更新内容
 
-0.3.24 用户需要手动安装一次 1.0.0。下一个补丁版本为 1.0.1，按下文「后续发版」发布。
-发布成功后，已安装的 1.0.0 桌面客户端可以从「设置 → 关于与更新」检查更新，下载对应平台的归档包并重启。
-客户端只通过内置的 Piton OSS HTTPS 地址读取稳定版目录，使用目录中的大小和 SHA-256 校验下载内容。
-Android 从设置里打开对应版本的 GitHub Actions 下载页，登录后下载 ZIP，解压签名 APK 并覆盖安装。
+- 桌面版可在「设置 → 关于与更新」下载并校验 Piton 新版。运行中的会话、命令和终端结束后，可以重启安装。
+- Android 设置可检查新版，打开有效的 GitHub Actions 下载链接。登录 GitHub、下载 ZIP 并解压签名 APK 后，在手机上确认安装。
+- 提供商 CLI 由用户通过各自的安装工具管理。Piton 可检测本机版本、显示安装步骤和升级提醒。之前保存的「空闲时自动更新」设置会转换为通知。
+- 改进 Antigravity 可执行文件的发现和代理支持，包括从 Finder 启动时的路径查找与 macOS 系统代理。
+- `piton tool` 不再提供内置聊天与会话管理命令。并行任务可使用提供商的原生子智能体，外部 MCP 工具仍可使用。
+
+运行 0.3.24 的设备可直接手动安装 1.0.1。已安装 1.0.0 的 Mac 或 Windows 电脑可在应用内更新。正式产物和校验值见[稳定版下载目录](https://buddy-release.oss-cn-beijing.aliyuncs.com/piton/channels/stable.json)。
 
 本仓库保留两个手动发布入口：`.github/workflows/piton-release.yml`（**Piton release**）构建新版本，`.github/workflows/piton-publish-existing.yml`（**Piton publish existing**）复用已有构建恢复发布。两者只接受 `workflow_dispatch`，先校验 `main`；恢复入口另行核验源 run 的仓库、分支及原生三平台构建结果。原上游工作流保存在 `.github/upstream-workflows/*.disabled`，不会触发原版云部署。
 

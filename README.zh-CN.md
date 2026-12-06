@@ -25,7 +25,7 @@ bash scripts/build-piton-macos.sh
 bash scripts/package-piton-macos.sh
 ```
 
-从 0.3.24 升级时，先手动安装 1.0.0。后续桌面版可在「设置 → 关于与更新」检查新版，下载校验后重启安装。Android 可在设置中检查新版并打开对应的 GitHub 下载页，登录后下载 ZIP、解压 APK，在手机上确认安装。详见[发版说明](docs/piton/RELEASE.md)。
+从 0.3.24 升级时，可直接手动安装 1.0.1。后续桌面版可在「设置 → 关于与更新」检查新版，下载校验后重启安装。Android 可在设置中检查新版并打开对应的 GitHub 下载页，登录后下载 ZIP、解压 APK，在手机上确认安装。详见[发版说明](docs/piton/RELEASE.md)。
 
 云端采用 workerd 与 SQLite Durable Objects，独立认证入口复用原版同步与控制协议。生产链接要求 HTTPS，加入密钥和管理密钥分开。部署、备份与回滚见[自托管说明](docs/piton/EDGE.md)。
 
