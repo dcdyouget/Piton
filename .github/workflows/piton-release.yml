@@ -33,11 +33,11 @@ jobs:
       version: ${{ steps.source.outputs.version }}
       commit: ${{ steps.source.outputs.commit }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22
       - name: Validate main, version and exact source commit
@@ -73,11 +73,11 @@ jobs:
     runs-on: [self-hosted, Linux, X64, piton-oss-publisher]
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22
       - name: Verify OSS configuration and isolated write/read/delete access
@@ -104,11 +104,11 @@ jobs:
       PITON_APP_TARGET_DIR: ${{ github.workspace }}/target/piton/app
       PITON_PACKAGE_KIND: release
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22
       - name: Verify ARM64 and install Rust/CMake
@@ -123,13 +123,13 @@ jobs:
       # Ghostty's native archive and Zig caches live outside Cargo's target dirs.
       # Use an exact key: no incompatible native archive fallback across locks/tools.
       - name: Cache Ghostty and Zig native build outputs
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: |
             .local/cache/ghostty
             .local/cache/zig
           key: piton-native-v1-${{ runner.os }}-${{ runner.arch }}-zig-0.16.0-${{ hashFiles('apps/zgx/Cargo.lock', 'scripts/piton-build-env.sh') }}
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: piton-release-macos-arm64
           cache-on-failure: true
@@ -150,7 +150,7 @@ jobs:
           mkdir -p "$root/macos-arm64"
           cp "target/piton/package/$installer" "target/piton/package/$archive" "$root/macos-arm64/"
           node scripts/release/publish-oss.mjs metadata --root "$root" --platform macos-arm64 --version "$PITON_VERSION" --commit "$RELEASE_COMMIT" --file "installer=$installer" --file "archive=$archive"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: macos-arm64
           path: target/piton/release-artifacts/macos-arm64/
@@ -171,14 +171,14 @@ jobs:
       PITON_ANDROID_PROFILE: mobile-dist
       PITON_ANDROID_VERSION_CODE: ${{ github.run_number }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22
-      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
           java-version: 21
@@ -190,7 +190,7 @@ jobs:
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --target aarch64-linux-android
           sudo apt-get update -q
           sudo apt-get install -y -q cmake ninja-build librsvg2-bin
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
         with:
           key: piton-release-android-arm64
           cache-on-failure: true
@@ -223,7 +223,7 @@ jobs:
       - name: Remove Android signing material
         if: always()
         run: rm -f "$RUNNER_TEMP/piton-release-$GITHUB_RUN_ID.jks"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: android-arm64
           path: |
@@ -245,11 +245,11 @@ jobs:
       RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
       RELEASE_COMMIT: ${{ needs.prepare.outputs.commit }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: 22
       - name: Resolve original Android artifact download and expiry
@@ -259,7 +259,7 @@ jobs:
           SOURCE_RUN_ID: ${{ github.run_id }}
         run: python3 scripts/release/github-artifacts.py
       - name: Download the verified macOS and Android artifacts
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           github-token: ${{ github.token }}
           repository: ${{ github.repository }}
