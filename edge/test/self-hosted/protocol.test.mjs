@@ -177,6 +177,62 @@ async function closeCleanly(socket, code, reason = '') {
   }
 }
 
+test('standalone admin hides deleted devices while registry retains sync tombstones', { timeout: 30000 }, async t => {
+  const dir = await mkdtemp(resolve(tmpdir(), 'piton-admin-delete-'));
+  const base = `http://127.0.0.1:${await port()}`;
+  let child;
+  t.after(async () => {
+    if (child && child.exitCode === null) {
+      const exited = once(child, 'exit');
+      child.kill();
+      const timeout = setTimeout(() => child.kill('SIGKILL'), 2000);
+      await exited;
+      clearTimeout(timeout);
+    }
+    await rm(dir, { recursive: true, force: true });
+  });
+  await initialize(dir);
+  await buildWorker();
+  const key = (await readFile(resolve(dir, 'link-key'), 'utf8')).trim();
+  const adminKey = (await readFile(resolve(dir, 'admin-key'), 'utf8')).trim();
+  const config = await configure(dir, Number(new URL(base).port));
+  child = spawn(workerd, ['serve', config], { stdio: ['ignore', 'ignore', 'pipe'] });
+  child.stderr.on('data', data => t.diagnostic(String(data)));
+  await until(async () => { try { return (await fetch(base + '/health')).ok; } catch { return false; } });
+  const call = async (path, options = {}, bearer = key) => {
+    const response = await fetch(base + path, {
+      signal: AbortSignal.timeout(4000), ...options,
+      headers: { Authorization: `Bearer ${bearer}`, 'content-type': 'application/json' },
+    });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const { spaceId } = await call('/link/identity');
+  const push = (batch, ops) => call(`/registry/${spaceId}/push?device=admin-test`, {
+    method: 'POST', body: JSON.stringify({ batch, ops }),
+  });
+  const admin = () => call('/admin/status', {}, adminKey);
+  const stamp = Date.now();
+  const created = await push('create-devices', ['removed-device', 'kept-device'].map(id => ({
+    kind: 'devices', id, op: 'upsert', hlc: `${stamp}-000001-admin-test`,
+    set: { id, name: id, platform: 'macos' },
+  })));
+  assert.equal(created.applied, 2);
+  assert.deepEqual((await admin()).devices.map(row => row.id).sort(), ['kept-device', 'removed-device']);
+  const deleted = await push('delete-device', [{
+    kind: 'devices', id: 'removed-device', op: 'delete', hlc: `${stamp}-000002-admin-test`,
+  }]);
+  assert.equal(deleted.applied, 1);
+  const registry = await call(`/registry/${spaceId}/rows`);
+  const tombstone = registry.rows.find(row => row.kind === 'devices' && row.id === 'removed-device');
+  assert.equal(tombstone?.deleted, true, 'sync clients still receive the deletion');
+  assert.ok(tombstone.seq > created.seq);
+  assert.equal(registry.rows.find(row => row.id === 'kept-device')?.deleted, false);
+  const visible = (await admin()).devices;
+  assert.deepEqual(visible.map(row => row.id), ['kept-device']);
+  assert.equal(visible[0].connection.hostConnected, false, 'an undeleted offline device stays visible');
+});
+
 test('standalone workerd acknowledges peer WebSocket closes and retains disconnect cleanup', { timeout: 60000 }, async t => {
   const dir = await mkdtemp(resolve(tmpdir(), 'piton-ws-close-'));
   const listener = createServer().listen(0, '127.0.0.1');

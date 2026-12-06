@@ -1,6 +1,7 @@
 import type { Env } from "../env";
 import { ChatRoom as UpstreamChatRoom } from "../chat-room";
 import { RegistryRoom as UpstreamRegistryRoom } from "../registry-room";
+import type { Row } from "../registry-core";
 import { chatRoute } from "../chat-route";
 import { deviceParam, forward } from "../forward";
 import { handleAttachmentBlob, handleToolSidecarBlob } from "../attachment-blobs";
@@ -68,8 +69,8 @@ export default {
       }
       if (url.pathname === "/admin/status" && request.method === "GET") {
         const response = await forward(env.REGISTRY_ROOMS, `reg1/${auth.orgId}/${auth.userId}`, request, auth, "/rows", "");
-        const registry = await response.json<{ rows: Array<{ kind: string; id: string; data: unknown }> }>();
-        const devices = await Promise.all(registry.rows.filter(r => r.kind === "devices").slice(0, 256).map(async row => {
+        const registry = await response.json<{ rows: Row[] }>();
+        const devices = await Promise.all(registry.rows.filter(r => r.kind === "devices" && !r.deleted).slice(0, 256).map(async row => {
           const status = await forward(env.DEVICE_ROOMS, `d2/${row.id}`, request, auth, "/status", "");
           return { ...row, connection: status.ok ? await status.json() : { hostConnected: false } };
         }));
