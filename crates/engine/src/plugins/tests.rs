@@ -1,3 +1,5 @@
+use serde_json::json;
+
 use super::keys::Lookup;
 use super::keys::tests::FakeDirectory;
 use super::*;
@@ -1093,6 +1095,45 @@ async fn plugins_install_from_a_package_waits_for_consent_unless_yours() {
     assert!(!f.plugins.plugins_dir().join("evil").exists());
     let path = package_file(&f, "x.piton-plugin", b"{}");
     assert_eq!(call(&f.plugins, methods::INSTALL_PLUGIN, serde_json::json!({ "path": path })).await.unwrap_err(), install::WORDS.not_a_package);
+}
+
+#[tokio::test]
+async fn update_check_rpcs_are_passive_while_install_and_update_actions_are_interactive() {
+    let f = fixture();
+    let fake = Arc::new(FakeDirectory::default());
+    let ada = someone(&f, &fake, "ada");
+    let path = package_file(&f, "focus.piton-plugin", &signed_package(&ada, "focus", "1.0.0", &["ui.add"], "return 1"));
+    call(&f.plugins, methods::INSTALL_PLUGIN, json!({ "path": path })).await.unwrap();
+    let source = json!({ "kind": "release", "url": "https://github.com/fixture/release", "version": "1.0.0" });
+    std::fs::write(f.plugins.plugins_dir().join("focus").join(install::SOURCE_FILE), source.to_string()).unwrap();
+
+    let templates = f.data.join(TEMPLATES_DIR);
+    std::fs::create_dir_all(templates.join(super::templates::ZERON_DIR)).unwrap();
+    let template = templates.join("midnight");
+    std::fs::create_dir_all(&template).unwrap();
+    std::fs::write(template.join(super::templates::MANIFEST), json!({ "id": "midnight", "name": "Midnight", "version": "1.0.0" }).to_string()).unwrap();
+    std::fs::write(template.join(template_packages::IMPORTED), json!({ "key": ada.public(), "hash": "fixture-hash", "source": source }).to_string()).unwrap();
+
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    install::RELEASE_MODE_PROBE.scope(seen.clone(), async {
+        // These are the same RPCs the Plugins and Templates pages issue on mount.
+        for method in [methods::CHECK_PLUGIN_UPDATES, methods::CHECK_TEMPLATE_UPDATES] {
+            let reply = call(&f.plugins, method, json!({})).await.unwrap();
+            assert!(reply["errors"].as_array().is_some_and(|errors| !errors.is_empty()), "the fixture must reach its release backend: {reply}");
+        }
+        assert_eq!(*seen.lock().unwrap(), vec![
+            (install::EXTENSION.to_owned(), install::FetchMode::Background),
+            (template_packages::EXTENSION.to_owned(), install::FetchMode::Background),
+        ]);
+        assert!(call(&f.plugins, methods::UPDATE_PLUGIN, json!({ "id": "focus" })).await.unwrap_err().contains("fixture release unavailable"));
+        assert!(call(&f.plugins, methods::IMPORT_TEMPLATE, json!({ "url": "https://github.com/fixture/release" })).await.unwrap_err().contains("fixture release unavailable"));
+    }).await;
+    assert_eq!(*seen.lock().unwrap(), vec![
+        (install::EXTENSION.to_owned(), install::FetchMode::Background),
+        (template_packages::EXTENSION.to_owned(), install::FetchMode::Background),
+        (install::EXTENSION.to_owned(), install::FetchMode::Interactive),
+        (template_packages::EXTENSION.to_owned(), install::FetchMode::Interactive),
+    ]);
 }
 
 #[tokio::test]

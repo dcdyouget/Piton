@@ -21,7 +21,7 @@ const GIT_TIMEOUT: Duration = Duration::from_secs(120);
 const HTTP_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// Automatic checks must never launch a credential helper or unlock a keychain.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum FetchMode {
     Interactive,
     Background,
@@ -428,7 +428,17 @@ pub async fn download(url: &str) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    /// Records the fetch mode reached through real RPC dispatch, then stops before credentials or HTTP.
+    pub(super) static RELEASE_MODE_PROBE: std::sync::Arc<std::sync::Mutex<Vec<(String, FetchMode)>>>;
+}
+
 pub(super) async fn release_asset_of(repo: &str, tag: Option<&str>, extension: &str, mode: FetchMode) -> Result<String, String> {
+    #[cfg(test)]
+    if RELEASE_MODE_PROBE.try_with(|seen| seen.lock().unwrap().push((extension.to_owned(), mode))).is_ok() {
+        return Err("fixture release unavailable".into());
+    }
     let api = match tag {
         Some(tag) => format!("https://api.github.com/repos/{repo}/releases/tags/{tag}"),
         None => format!("https://api.github.com/repos/{repo}/releases/latest"),

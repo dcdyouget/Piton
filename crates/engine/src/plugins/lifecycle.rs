@@ -313,7 +313,8 @@ impl Plugins {
     }
 
     pub(super) async fn check_updates(&self, only: Option<&str>) -> Value {
-        self.check_updates_with_mode(only, install::FetchMode::Interactive).await
+        // Settings pages call this on mount as well as when checking explicitly.
+        self.check_updates_with_mode(only, install::FetchMode::Background).await
     }
 
     async fn check_updates_with_mode(&self, only: Option<&str>, mode: install::FetchMode) -> Value {
@@ -396,7 +397,8 @@ impl Plugins {
     }
 
     pub(super) async fn check_template_updates(&self, only: Option<&str>) -> Value {
-        self.check_template_updates_with_mode(only, install::FetchMode::Interactive).await
+        // Merely restoring the Templates page must not unlock credentials.
+        self.check_template_updates_with_mode(only, install::FetchMode::Background).await
     }
 
     async fn check_template_updates_with_mode(&self, only: Option<&str>, mode: install::FetchMode) -> Value {
@@ -438,7 +440,7 @@ impl Plugins {
         }
         let mut found = install::found(&self.inner.plugins_dir, id, &entry.item.hash);
         if found.is_none() {
-            let checked = self.check_updates(Some(id)).await;
+            let checked = self.check_updates_with_mode(Some(id), install::FetchMode::Interactive).await;
             if let Some(error) = checked["errors"].as_array().and_then(|e| e.first()) {
                 return Err(failed(error["error"].as_str().unwrap_or("Couldn't check for an update").to_owned()));
             }

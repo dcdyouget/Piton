@@ -8,7 +8,7 @@
 
 - 账号列表与用量刷新 → Claude 自动检测 → `/usr/bin/security find-generic-password`；Antigravity 的自动检测也可能查询钥匙串。原 `security` 调用超时后没有终止子进程，可能留下等待授权的孤儿请求。
 - GitHub 插件会话轮询、PR 标记订阅、恢复 Board/Viewer 页面、Git 历史装饰 → `gh` → 系统凭据存储。
-- 插件/模板自动更新 → `gh auth token` 或 Git credential helper；只有关闭终端 prompt 不足以禁止系统钥匙串提示。
+- 插件/模板自动更新，以及恢复设置页后自动发出的检查更新 RPC → `gh auth token` 或 Git credential helper；只有关闭终端 prompt 不足以禁止系统钥匙串提示。
 
 原 Zeron 后台也独立存在同类调用，但它不能解释或排除 Piton 的上述缺陷。本轮只修复 Piton。
 
@@ -18,10 +18,12 @@
 - 纯文件配置的 Provider 凭据继续按原方式导入和刷新。用户主动登录、切换、退出 Provider 的原有流程保留；这些明确操作仍可能触发 Provider 的系统授权。
 - 需要运行的 `security` 子进程设置 `kill_on_drop(true)`，取消或超时后不继续挂起。
 - GitHub 被动查询只使用明确提供的 `GH_TOKEN` / `GITHUB_TOKEN`，缺失时不启动 `gh`，保留缓存或返回认证不可用。后台仓库识别只读本地 Git remote；被动 GraphQL 限定 github.com。用户主动刷新、切换查询或执行 GitHub 操作保留原认证方式。
-- 自动更新的 release 请求使用环境 token、进程内已缓存 token 或匿名 HTTP，不自行运行 `gh auth token`；后台 Git 禁用 credential helper、askpass 和 SSH Keychain。手动安装与更新仍可使用原认证。
+- 自动更新和纯检查更新的 release 请求使用环境 token、进程内已缓存 token 或匿名 HTTP，不自行运行 `gh auth token`；后台 Git 禁用 credential helper、askpass 和 SSH Keychain。设置页恢复时的检查采用同一限制；手动安装与实际更新仍可使用原认证。
 - `nonInteractiveCredentials` 是内部命令选项，不新增用户授权开关；canonical SDK 与各副本一致，打包复制 SDK 后仍保留该选项。
 
 代价是仅存在于系统钥匙串中的外部 Provider 登录不再被自动导入；缺少环境 token 时 GitHub 后台数据不会自动刷新。CLI 本身及用户主动操作仍可使用其原有认证。
+
+引擎启动还会运行第三方 Provider CLI 的版本检查。本次复审未在仓库内发现这些版本检查通向 `security` 的调用链，但不对第三方二进制内部行为作未验证的保证。
 
 ## 运行验证
 
